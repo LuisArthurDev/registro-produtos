@@ -861,3 +861,39 @@ button.primary.icon-action--labeled .icon-action-svg{width:18px!important;height
 .sidebar .nav-item.nav-has-new::after{content:"";display:block;flex:none;width:8px;height:8px;border-radius:50%;background:#ffca69;box-shadow:0 0 0 2px #101a2b; margin-left:auto;}
 .sidebar-collapsed .sidebar .nav-item.nav-has-new::after{position:absolute;right:1px;top:3px;margin:0;width:8px;height:8px;z-index:2;}
 .sidebar .nav-item.nav-has-new:focus-visible::after{outline:2px solid #fff;outline-offset:2px;}
+
+/* V89 — importação assistida por foto e lançamento rápido, sem mudanças nos temas existentes. */
+.foto-mapa-dialog{width:min(96vw,1100px);max-width:1100px;max-height:94vh;overflow:auto}
+.foto-mapa-workspace{min-width:0;width:100%;max-width:none}
+.foto-mapa-header{display:flex;justify-content:space-between;gap:1rem;align-items:flex-start}
+.foto-mapa-header h2{margin:0 0 .4rem}
+.foto-mapa-inputs{display:flex;flex-wrap:wrap;align-items:end;gap:1rem;margin:1rem 0}
+.foto-mapa-inputs>label{flex:1 1 205px;min-width:170px}
+.foto-mapa-inputs>button{flex:none}
+.foto-mapa-cols{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin:1rem 0}
+.foto-mapa-cols>div{min-width:0;overflow:hidden}
+#foto-mapa-preview{width:100%;max-height:360px;object-fit:contain;background:#111827;border-radius:10px}
+#foto-mapa-texto{width:100%;min-height:170px;resize:vertical}
+.foto-mapa-tabela{overflow-x:auto;max-width:100%;margin-top:1rem}
+.foto-tabela{border-collapse:collapse;width:100%;min-width:710px}
+.foto-tabela th,.foto-tabela td{padding:.45rem;border-bottom:1px solid rgba(150,160,180,.18);text-align:left}
+.foto-tabela td input:not([type=checkbox]){width:100%;min-width:75px;max-width:210px}
+.foto-tabela td:nth-child(3) input{min-width:95px}
+.foto-tabela td:nth-child(4) input{min-width:105px}
+.foto-tabela td:nth-child(5) input{max-width:90px;min-width:70px}
+.launch-recent{margin-top:1rem;font-size:.88rem}
+.launch-recent h3{font-size:.94rem;margin:.5rem 0}
+.launch-recent ol{padding-left:1.4rem;line-height:1.8}
+@media(max-width:650px){.foto-mapa-cols{grid-template-columns:1fr}.foto-mapa-dialog{width:100vw;max-height:100dvh}.foto-mapa-inputs{display:grid;grid-template-columns:1fr}}
+
+/* V91: leitura do acompanhamento mensal e edição do último lançamento. */
+#dash-ciclo-mensal .page-head{align-items:flex-end;gap:12px;flex-wrap:wrap}
+#dash-ciclo-mensal .page-head label{display:flex;flex-direction:column;gap:5px;min-width:150px}
+#dash-ciclo-mensal th,#dash-ciclo-mensal td{vertical-align:middle}
+#dash-ciclo-mensal td:last-child{min-width:160px}
+.launch-monthly-check{margin-top:14px}
+.launch-monthly-check h3{margin:0 0 8px;font-size:1.02rem}
+.launch-monthly-check p{margin:0 0 12px}
+#launch-recent li{line-height:1.8}
+#launch-recent [data-corrigir-ultimo]{display:inline-flex;vertical-align:middle;padding:5px 9px;margin-left:8px;font-size:.82rem;min-height:30px}
+@media(max-width:700px){#dash-ciclo-mensal .page-head{align-items:stretch}#dash-ciclo-mensal .page-head label{width:100%}}

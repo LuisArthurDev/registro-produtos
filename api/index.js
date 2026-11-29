@@ -1,6 +1,7 @@
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { tratarNotificacoes } from './notificacoes.js';
 import { reconhecerMapaOCRSpace } from './ocr-space.js';
+import { inicioCicloMapa, fimCicloMapa } from './ciclo-mapa.js';
 import { elegivelTentativaVenda } from '../public/assets/tentativa.js';
 import { chaveSecao, secaoPadraoIgnorada, secaoNaoVisivel, filtrarSecoes } from './secoes.js';
 import { ordenarSugestoesQueima } from './sugestoes-queima.js';
@@ -1507,6 +1508,27 @@ async function handle(req){
   if(pathname==='/login'&&req.method==='POST')return login(body);
   if(pathname.startsWith('/notificacoes/'))return tratarNotificacoes(req,{pathname,body,query,db,rows,one,authenticate,admin,actorLoja,audit});
   const {actor,sessao}=await authenticate(req);
+  // Acompanhamento mensal: ciclo 20 -> 19, independente do mês de validade.
+  if(pathname==='/mapa-ciclo' && ['GET','POST'].includes(req.method)){
+    if(!['admin','gerente','funcionario'].includes(actor.perfil))throw bad('Acesso não permitido.',403);
+    const inicioAtual=inicioCicloMapa(hojeSaoPaulo());
+    if(req.method==='GET'){
+      const periodo=norm(query.get('ciclo'))||inicioAtual;
+      if(!/^\d{4}-(0[1-9]|1[0-2])-20$/.test(periodo)||periodo>inicioAtual)
+        throw bad('Ciclo inválido ou ainda não iniciado.',422);
+      const filtro=actor.perfil==='funcionario'?actor.id:null;
+      const lista=await db('rpc/resumo_ciclo_mapa_v91',{method:'POST',body:{p_loja:actor.loja_id,p_inicio:periodo,p_usuario:filtro}});
+      return {sucesso:true,inicio:periodo,fim:fimCicloMapa(periodo),atual:periodo===inicioAtual,funcionarios:lista||[]};
+    }
+    if(actor.perfil!=='funcionario')throw bad('A finalização deve ser sinalizada pelo próprio funcionário.',403);
+    if(body.confirmar!==true)throw bad('Confirme a conclusão do mapa.',422);
+    const ja=await one('mapa_fechamentos',{loja_id:`eq.${actor.loja_id}`,funcionario_id:`eq.${actor.id}`,ciclo_inicio:`eq.${inicioAtual}`,select:'finalizado_em'});
+    if(ja)return {sucesso:true,jaFinalizado:true,finalizado_em:ja.finalizado_em};
+    const gravado=await db('mapa_fechamentos',{method:'POST',body:{loja_id:actor.loja_id,funcionario_id:actor.id,ciclo_inicio:inicioAtual},params:{on_conflict:'loja_id,funcionario_id,ciclo_inicio'},prefer:'resolution=ignore-duplicates,return=representation'});
+    const final=gravado?.[0]||await one('mapa_fechamentos',{loja_id:`eq.${actor.loja_id}`,funcionario_id:`eq.${actor.id}`,ciclo_inicio:`eq.${inicioAtual}`});
+    await audit(actor,'finalizar_mapa_mensal',{ciclo_inicio:inicioAtual});
+    return {sucesso:true,finalizado_em:final?.finalizado_em};
+  }
   if(actor.perfil==='gerente'){
     const permitidasLeitura=['/sessao','/abas/novidades','/mapas','/mapas/sinalizacoes-queima','/produtos','/produtos/secoes','/produtos/formulas','/organizacao-secoes','/vencidos','/queima','/sinalizacoes','/transferencias','/estoque','/pendencias'];
     const consulta=req.method==='GET'&&permitidasLeitura.some(v=>pathname===v||pathname.startsWith(v+'/'));
@@ -1579,6 +1601,8 @@ async function handle(req){
     const inicio=norm(query.get('inicio')),fim=norm(query.get('fim'));
     if((inicio&&!dataValida(inicio))||(fim&&!dataValida(fim))||(inicio&&fim&&inicio>fim))throw bad('Período inválido.',422);
     const parametros={loja_id:`eq.${loja}`,select:'id,acao,dados,criado_em,usuario_id,usuarios(nome)',order:'criado_em.desc',limit:String(tamanho+1),offset:String((pagina-1)*tamanho)};
+    const tipo=norm(query.get('tipo'));if(tipo&&tipo!=='importacoes')throw bad('Filtro de operações inválido.',422);
+    if(tipo==='importacoes')parametros.or='(acao.ilike.*import*,acao.ilike.*concili*,acao.ilike.*relatorio*)';
     if(inicio)parametros.criado_em=`gte.${inicio}T00:00:00-03:00`;
     if(fim)parametros.and=`(criado_em.lt.${new Date(Date.parse(fim+'T00:00:00-03:00')+86400000).toISOString()})`;
     const registros=await db('auditoria',{params:parametros});
