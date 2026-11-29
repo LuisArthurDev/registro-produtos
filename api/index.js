@@ -1,5 +1,6 @@
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { tratarNotificacoes } from './notificacoes.js';
+import { reconhecerMapaOCRSpace } from './ocr-space.js';
 import { elegivelTentativaVenda } from '../public/assets/tentativa.js';
 import { chaveSecao, secaoPadraoIgnorada, secaoNaoVisivel, filtrarSecoes } from './secoes.js';
 import { ordenarSugestoesQueima } from './sugestoes-queima.js';
@@ -1516,6 +1517,11 @@ async function handle(req){
     if(!(consulta||lancamento||secoes||loginPin||sair))throw bad('A operação não faz parte das permissões de Gerente.',403);
   }
   // Indicadores pequenos: consultar apenas o lançamento mais recente por aba, sem carregar listas completas.
+  // Reconhecimento assistido de mapas manuscritos. Apenas consulta: nunca grava lançamentos.
+  if(pathname==='/mapas/foto-ocr'&&req.method==='POST'){
+    if(!['admin','geral'].includes(actor.perfil))throw bad('Somente o conferente autorizado pode importar mapas por foto.',403);
+    return reconhecerMapaOCRSpace({imagem:body.imagem,apikey:process.env.OCR_SPACE_API_KEY});
+  }
   if(pathname==='/abas/novidades'&&req.method==='GET'){
     admin(actor);
     const loja=actorLoja(actor,query.get('loja'));

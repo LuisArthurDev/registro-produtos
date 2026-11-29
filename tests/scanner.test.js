@@ -21,8 +21,8 @@ test('formulário compartilhado inclui botão de scanner e leitura não envia ma
   const app=readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
   const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
   assert.match(app,/id=\\?"scan-ean\\?"/);
-  assert.match(app,/abrirScannerEAN\(\{input:f\.elements\.ean/);
-  assert.match(app,/f\.querySelector\('#lookup-product'\)\?\.click\(\)/);
+  assert.match(app,/abrirScannerEAN\(\{input:codigoEntrada/);
+  assert.match(app,/codigoEntrada\.dispatchEvent\(new Event\('input'/);
   assert.match(html,/id="ean-scanner-dialog"/);
   assert.match(html,/id="ean-scanner-view"/);
 });

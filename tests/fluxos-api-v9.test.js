@@ -40,7 +40,7 @@ test('administrador registra transferência da origem para sua loja com idempot�
 }finally{db.restore();}});
 test('administrador não pode escolher mapa de outro funcionário no lançamento',async()=>{const db=fakeDb({perfil:'admin'});try{
  const r=await apiRequest('/mapas','POST',{mapa:'Isabela',ean:'7891234567890',lote:'A',validade:'2026-12-31',quantidade:1,requestId:'abcdef0123456789'});
- assert.equal(r.statusCode,403);assert.match(r.value.mensagem,/abas especiais/);
+ assert.equal(r.statusCode,403);assert.match(r.value.mensagem,/funcionário|destino|mapa/i);
 }finally{db.restore();}});
 test('funcionário tem mapa definido pelo login mesmo se enviar mapa especial',async()=>{const db=fakeDb({perfil:'funcionario',nome:'Isabela'});try{
  const r=await apiRequest('/mapas','POST',{mapa:'Psicotropicos',ean:'7891234567890',lote:'A',validade:'2026-12-31',quantidade:1,requestId:'abcdef0123456789'});

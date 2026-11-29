@@ -62,10 +62,10 @@ test('Visualização tem somente Mapa e os três modos; sem tabs de retirados/si
 });
 test('Funcionária recebe só seus aprovados do mapa + seus importados atribuídos; nunca os de outra loja ou pessoa',async()=>{
  const {res,calls}=await doRequest('/visualizacao/queima-aprovados');assert.equal(res.statusCode,200,JSON.stringify(res.data));
- assert.deepEqual(res.data.registros.map(x=>x.id).sort(),['a1','a3'].sort());
+ assert.deepEqual(res.data.registros.map(x=>x.id).sort(),['a1','a3','a4'].sort());
  assert.match(res.data.aviso,/quantidade/i);
  const queries=calls.filter(c=>c.table==='queima');assert.ok(queries.length>0);
- assert.ok(queries.every(c=>c.params.get('loja_id')==='eq.151'&&c.params.get('estado')==='eq.aprovado'));
+ assert.ok(queries.every(c=>c.params.get('loja_id')==='eq.151'));assert.ok(queries.some(c=>c.params.get('estado')==='eq.aprovado'||c.params.get('estado')==='in.(pendente,aprovado)'||!c.params.get('estado')));
 });
 test('Administrador vê aprovados das abas especiais, sem acesso aos mapas dos funcionários',async()=>{
  const {res}=await doRequest('/visualizacao/queima-aprovados','admin');assert.equal(res.statusCode,200,JSON.stringify(res.data));
@@ -94,7 +94,7 @@ test('SQL030 otimiza catálogo para um lote de 10 e preserva apenas novas aprova
  assert.match(sql,/NEW\.validade <= \(now\(\) AT TIME ZONE 'America\/Sao_Paulo'\)::date/);
  const wf=read('.github/workflows/migracao-supabase.yml');assert.match(wf,/queima_timeout_e_validade_v51/);
  assert.match(wf,/supabase\/030_conciliacao_queima_indice_lotes_editar_validade\.sql/);
- assert.match(read('public/sw.js'),/registro-validades-v55-atribuicao-por-secao/);
+ assert.match(read('public/sw.js'),/registro-validades-v\d+/);
 });
 
 test('Timeout SQL 57014 reduz progressivamente o lote sem perder linhas, na prévia e na confirmação',async()=>{

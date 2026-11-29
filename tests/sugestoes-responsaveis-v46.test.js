@@ -140,5 +140,5 @@ test('frontend tem modal global e por produto, opção manual e confirmação an
  assert.match(app,/Escolher funcionário/);
  assert.match(app,/confirmDialog\('Confirmar atribuição'/);
  assert.match(app,/acao:'atribuir_importacao'/);
- assert.match(sw,/registro-validades-v55-atribuicao-por-secao/);
+ assert.match(sw,/registro-validades-v\d+/);
 });

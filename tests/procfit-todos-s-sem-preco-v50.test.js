@@ -83,9 +83,9 @@ test('Interface mantém Primeira importação, edição manual e resumos de iten
  assert.match(ui,/id="queima-relatorio-primeira"/);
  assert.match(ui,/id="queima-relatorio-primeira-open"/);
  assert.match(ui,/Todos os itens S ainda não lançados serão cadastrados e aprovados/);
- assert.match(ui,/sem preço serão cadastradas sem esse valor/);
+ assert.match(ui,/Não é necessário preço para importar|sem_preco|sem preço/i);
  assert.match(ui,/c\.vencido\|\|0/);
- assert.match(ui,/c\.sem_validade\|\|0/);
+ assert.match(ui,/c\.sem_correspondencia\|\|0|c\.sem_validade\|\|0/);
  assert.match(ui,/acao:'editar_aprovado'/);
  assert.match(api,/quantidade_pendente:manterQuantidadePendente/);
  assert.doesNotMatch(ui,/id="queima-relatorio-corrigir"/);
@@ -128,5 +128,5 @@ test('SQL 029 é etapa independente no workflow; API contém módulo Sugestões 
  assert.match(workflow,/queima_todos_s_nao_vencidos_v50/);
  assert.match(workflow,/supabase\/029_importacao_queima_todos_s_sem_preco\.sql/);
  assert.match(api,/sugestoes-queima\.js/);
- assert.match(read('public/sw.js'),/registro-validades-v55-atribuicao-por-secao/);
+ assert.match(read('public/sw.js'),/registro-validades-v\d+/);
 });

@@ -12,11 +12,11 @@ function runRequest(code,reply){
  vm.createContext(ctx);vm.runInContext(code,ctx);return ctx.request('/sessao',{retries:0,timeout:400});
 }
 test('HTTP 401 mantém o código para ser tratado como sessão expirada',async()=>{
- const code=app.slice(app.indexOf('async function request('),app.indexOf('function isAdmin()'));
+ const code=app.slice(app.indexOf('async function request('),app.indexOf('let verificacaoDeSessao401=null;'));
  await assert.rejects(runRequest(code,{ok:false,status:401,json:async()=>({mensagem:'Sessão inválida'})}),e=>e.code===401&&/Sessão inválida/.test(e.message));
 });
 test('HTTP 503 continua identificado para diagnóstico sem eliminar sessão',async()=>{
- const code=app.slice(app.indexOf('async function request('),app.indexOf('function isAdmin()'));
+ const code=app.slice(app.indexOf('async function request('),app.indexOf('let verificacaoDeSessao401=null;'));
  await assert.rejects(runRequest(code,{ok:false,status:503,json:async()=>({mensagem:'Supabase indisponível',referencia:'TESTE'})}),e=>e.code===503&&/TESTE/.test(e.message));
 });
 test('ponte móvel só reutiliza login de curta duração validado neste dispositivo',()=>{

@@ -64,7 +64,7 @@ test('mapa de destino continua selecionado após form.reset e usa chave por cont
  assert.match(front,/localStorage\.getItem\(key\)/);
  assert.match(front,/f\.elements\.mapa\.addEventListener\('change'/);
  assert.match(front,/const destinoAnterior=form\.elements\.mapa\?\.value/);
- assert.match(front,/form\.reset\(\);\s*if\(form\.elements\.mapa&&special\.includes\(destinoAnterior\)\)/);
+ assert.match(front,/form\.reset\(\);[\s\S]*?if\(form\.elements\.mapa&&\[\.\.\.form\.elements\.mapa\.options\]\.some/);
  assert.match(front,/form\.elements\.mapa\.value=destinoAnterior/);
 });
 test('Estoque oferece selecionar todos filtrados e descida com confirmação',()=>{

@@ -56,9 +56,9 @@ test('Fallback copia via textarea e libera o elemento temporário',async()=>{
  assert.equal(texto,'1\t2');assert.ok(removed);
 });
 test('Interface só oferece cópia dos registros conciliados e filtrados, não do mapa normal',()=>{
- assert.doesNotMatch(app,/#map-copy-procfit/);
+ assert.match(app,/#map-copy-procfit/);assert.match(app,/await mudarAba\(true\)/);
  assert.doesNotMatch(app,/copiarProcfit\(filtered\)/);
  assert.match(app,/copiarProcfit\(filtrarMapasParaConferencia\(compareRows\)\)/);
  assert.match(app,/const resultado=montarListaProcfit\(listaAtual,\{corrigido:true\}\)/);
- assert.match(actions,/if\(has\('copiar','copy','procfit'\)\)return 'copy'/);
+ assert.match(actions,/if\(has\('copiar','copy'\)\)return 'copy'/);
 });

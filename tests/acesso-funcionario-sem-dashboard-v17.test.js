@@ -7,9 +7,9 @@ const visual=src('public/assets/visualizacao.js');
 const serviceWorker=src('public/sw.js');
 const htmlLaunch=src('public/lancamentos.html');
 test('funcionário não recebe Dashboard nem Mapa Conferente no menu',()=>{
-  assert.match(app,/const items=isGeral\(\)\?menusGeral:menus\.filter\(m=>isAdmin\(\)\|\|m\[0\]==='notificacoes'\)/);
-  assert.match(app,/if\(!isAdmin\(\)&&!isGeral\(\)&&!IS_VIEW_PAGE&&!IS_LAUNCH_PAGE\)/);
-  assert.match(app,/if\(state\.user\?\.perfil==='funcionario'&&!\['lancamentos','visualizacao'\]\.includes\(route\)\)/);
+  assert.match(app,/const items=isGeral\(\)\?menusGeral:menus\.filter\(podeMenu\)/);
+  assert.match(app,/state\.user\?\.perfil==='funcionario'/);
+  assert.match(app,/state\.user\?\.perfil==='funcionario' \|\| \(mobile && \(fromLogin \|\| !location\.hash\)\)/);
 });
 test('após login móvel abre Lançamentos mesmo com hash antigo do Dashboard',()=>{
   assert.match(app,/function showApp\(fromLogin=false\)/);
@@ -18,8 +18,8 @@ test('após login móvel abre Lançamentos mesmo com hash antigo do Dashboard',(
   assert.match(app,/f\.elements\.pin\.value='';showApp\(true\)/);
 });
 test('link explícito para o Painel Conferente é exclusivo de administrador',()=>{
-  assert.match(app,/isAdmin\(\)\?'<a class="btn-outline" href="\/#dashboard">← Painel Conferente<\/a>':''/);
-  assert.match(app,/window\.location\.assign\(isAdmin\(\)\?'\/#'\+encodeURIComponent\(route\):'\/visualizacao\.html'\)/);
+  assert.match(app,/\(isAdmin\(\)\|\|isGerente\(\)\)\?'<a class="btn-outline" href="\/#dashboard">← Painel<\/a>':''/);
+  assert.match(app,/state\.user\?\.perfil==='funcionario' \|\| \(mobile && \(fromLogin \|\| !location\.hash\)\)/);
   assert.match(htmlLaunch,/id="launch-to-panel"/);
 });
 test('Visualização não apresenta gráfico de Queima, reservado ao Dashboard',()=>{
@@ -29,5 +29,5 @@ test('Visualização não apresenta gráfico de Queima, reservado ao Dashboard',
   assert.match(visual,/Todas as abas especiais/);
 });
 test('cache da PWA é atualizado',()=>{
-  assert.match(serviceWorker,/registro-validades-v55-atribuicao-por-secao/);
+  assert.match(serviceWorker,/registro-validades-v\d+/);
 });

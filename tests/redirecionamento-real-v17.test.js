@@ -7,7 +7,7 @@ const snippet=app.slice(app.indexOf('function showApp(fromLogin=false){'),app.in
 function simulate(perfil,mobile,{hash='',fromLogin=false}={}){
  let route='',bridge=0;
  const ctx={
-   IS_LAUNCH_PAGE:false,IS_VIEW_PAGE:false,state:{user:{perfil}},
+   IS_LAUNCH_PAGE:false,IS_VIEW_PAGE:false,state:{user:{perfil}},document:{documentElement:{classList:{remove(){}}}},
    isGeral:()=>perfil==='geral',isAdmin:()=>perfil==='admin',
    window:{matchMedia:()=>({matches:mobile}),location:{replace:to=>{route=to;}}},
    location:{hash},criarPonteDeLogin:()=>{bridge++;},

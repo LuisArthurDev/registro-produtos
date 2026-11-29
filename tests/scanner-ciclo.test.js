@@ -54,7 +54,7 @@ test('alternativa para Safari preenche EAN e encerra o leitor sem depender de Ba
  globalThis.Html5QrcodeSupportedFormats={EAN_13:1,EAN_8:2,UPC_A:3,UPC_E:4,CODE_128:5,CODE_39:6,ITF:7};
  globalThis.Html5Qrcode=class{
    constructor(id){assert.equal(id,'ean-scanner-view');}
-   async start(_camera,_options,found){found('7891234567890');}
+   async start(_camera,_options,found){for(let n=0;n<5;n++)setTimeout(()=>found('7891234567890'),n*110);}
    async stop(){stopCount++;}
    clear(){clearCount++;}
  };

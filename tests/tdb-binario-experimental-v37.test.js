@@ -23,19 +23,19 @@ test('v37: modelo TDB público sanitizado não contém dados privados do registr
 });
 test('v37: TDB tem cabeçalho e item ligados, com apenas seis campos da Queima + chaves internas, aprovação nula',async()=>{
  const p=preparar([registro()]);const {bytes,items,solicitacaoTeste,paginas}=await gerar(p);
- assert.equal(items,1);assert.equal(paginas,1);assert.equal(solicitacaoTeste,730000001);
+ assert.equal(items,1);assert.equal(paginas,1);assert.equal(solicitacaoTeste,null);
  assert.equal(bytes.length,90492);assert.equal(new TextDecoder().decode(bytes.subarray(0,17)),'ABS0LUTEDATABASEL');
  assert.equal(new TextDecoder().decode(bytes.subarray(header(16),header(16)+4)),'ABSP');
  assert.equal(r32(bytes,pay(8)+10+76-4),1);assert.equal(r32(bytes,pay(14)+10+220-4),1);
  assert.equal(r16(bytes,pay(15)+14),1);assert.equal(r32(bytes,pay(15)+18),16);assert.equal(r16(bytes,pay(15)+22),1);
  const hi=pay(10)+8,ii=pay(16)+2;
- assert.equal(r64(bytes,hi+1),solicitacaoTeste);
- assert.equal(r64(bytes,ii+4),solicitacaoTeste+100000);
- assert.equal(r64(bytes,ii+44),solicitacaoTeste); // ponte: QUEIMA_ESTOQUE
+ assert.equal(r64(bytes,hi+1),0);
+ assert.equal(r64(bytes,ii+4),0);
+ assert.equal(r64(bytes,ii+44),0); // ponte: QUEIMA_ESTOQUE
  assert.equal(r64(bytes,ii+66),97362); // PRODUTO: 4 flags + six 8-byte doubles + 14 EAN
  assert.equal(new TextDecoder('windows-1252').decode(bytes.subarray(ii+52,ii+65)).replace(/\0+$/,''),'0789896271147');
  assert.equal(r64(bytes,ii+98),2); // QUANTIDADE após validade
- assert.equal(r64(bytes,ii+134),4); // MOTIVO 4
+ assert.equal(r64(bytes,ii+134),0); // MOTIVO automático permanece nulo no TDB experimental descontinuado
  assert.ok(bytes[ii+1] & 0x20); // APROVADO (índice 13) nulo
 });
 test('v37: 17 produtos ocupam duas páginas e atualizam index + bitmap de ocupação',async()=>{
@@ -81,7 +81,7 @@ test('v37: o botão está habilitado e realiza download de um TDB binário exper
  const app=readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
  const index=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
  const sw=readFileSync(new URL('../public/sw.js',import.meta.url),'utf8');
- assert.match(app,/Gerar arquivo \.TDB \(teste\)/);assert.match(app,/gerarTdbExperimental\(resultado/);
- assert.match(index,/Gerar e baixar \.TDB de teste/);assert.match(index,/id="procfit-export-download"/);
+ assert.doesNotMatch(app,/Gerar arquivo \.TDB \(teste\)/);
+ assert.doesNotMatch(index,/Gerar e baixar \.TDB de teste/);
  assert.match(sw,/procfit-modelo-teste\.tdb/);
 });

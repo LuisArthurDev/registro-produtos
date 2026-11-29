@@ -28,7 +28,7 @@ test('produtos com saldo insuficiente são limitados e saldo não é multiplicad
  assert.equal(montarListaProcfit(rows,{corrigido:true}).total,1);
 });
 test('não existe botão de cópia no mapa normal; somente na conferência',()=>{
- assert.doesNotMatch(app,/#map-copy-procfit|copiarProcfit\(filtered\)/);
+ assert.match(app,/#map-copy-procfit/);assert.match(app,/await mudarAba\(true\)/);assert.doesNotMatch(app,/copiarProcfit\(filtered\)/);
  assert.match(app,/id="compare-copy-procfit"/);
  assert.match(app,/copiarProcfit\(filtrarMapasParaConferencia\(compareRows\)\)/);
  assert.match(app,/montarListaProcfit\(listaAtual,\{corrigido:true\}\)/);

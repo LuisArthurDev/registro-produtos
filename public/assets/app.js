@@ -1,4 +1,7 @@
+import { resumoLancamentosPorFuncionario } from './produtividade.js';
+import { csvAuditoria } from './auditoria-export.js';
 import { lerODS } from './ods.js';
+import { abrirImportacaoFoto } from './foto-mapa.js?v=90';
 import { baixarArquivoBinario } from './mapa-sqlite.js';
 import { prepararImportacaoEstoque } from './estoque-importacao.js';
 import { iniciarTabelasResponsivas } from './tabelas-responsivas.js';
@@ -29,6 +32,8 @@ const TOKEN_KEY='rv_session', PENDING_KEY='rv_pending_launch', STORE_KEY='rv_loj
 // A escolha é exclusiva de cada administrador/loja; não reutilizar entre logins.
 const chaveMapaDestino=(usuario)=>`rv_mapa_destino_v32_${usuario?.id||''}_${usuario?.loja||''}`;
 const chaveTipoCodigo=(usuario)=>`rv_codigo_tipo_v86_${usuario?.id||''}_${usuario?.loja||''}`;
+const chaveRascunho=(usuario)=>`rv_rascunho_lancamento_v89_${usuario?.id||''}_${usuario?.loja||''}`;
+const chaveUltimos=(usuario)=>`rv_ultimos_lancamentos_v89_${usuario?.id||''}_${usuario?.loja||''}`;
 // Transferência efêmera de um login já confirmado no servidor para a página móvel.
 const AUTH_BRIDGE_KEY='rv_login_validado_para_lancamentos_v1';
 const special=['Estoque','Termolabil','Psicotropicos','Antibioticos'];
@@ -460,6 +465,10 @@ async function renderRoute(route){
    case 'produtos':await produtos();break;case 'usuarios':await usuarios();break;case 'organizacao-secoes':if(!(isAdmin()||isGerente()))throw new Error('Seções: acesso reservado ao administrador da loja.');await renderOrganizacaoSecoes({request,content,header,toast});break;case 'auditoria':await historicoPaginado();break;
    case 'pendencias':await pendencias();break;case 'notificacoes':await notificacoes();break;default:await generic(route,menus.find(m=>m[0]===route)?.[2]||route);}
   if(renderEpoch!==routeRenderEpoch||state.route!==route)return;
+  if(route==='mapas'&&isAdmin()&&!content.querySelector('#importar-mapa-foto')){
+    const area=content.querySelector('.page-head .form-actions, .page-head .header-actions, .page-head');
+    if(area){const b=document.createElement('button');b.type='button';b.id='importar-mapa-foto';b.className='btn-outline';b.textContent='📷 Importar mapa por foto';b.addEventListener('click',importarMapaFoto);area.appendChild(b);}
+  }
   content.dataset.filtrosRota=route;
   if(id){
     try{await restaurarFiltros(content,{storage:localStorage,key:chaveFiltros(id,loja,route)});}
@@ -477,9 +486,17 @@ async function getMaps(mapa=''){
 function counts(rows){const d={total:0,vencido:0,proximo:0,ok:0};for(const r of rows){d.total+=Number(r.quantidade)||0;const s=statusVal(r.validade,r.secao)[0];if(s==='Vencido')d.vencido++;else if(s==='A vencer')d.proximo++;else d.ok++;}return d;}
 async function dashboard(){
  const renderEpoch=routeRenderEpoch;
- const base=await getMaps(),ativos=base.filter(x=>Number(x.quantidade)>0);
+ // V89: carregar consultas independentes em paralelo para reduzir a espera do Dashboard.
+ const [base,queima,vencidos,estoque]=await Promise.all([
+  getMaps(),
+  ...(isAdmin()||isGerente()?[
+   request('/queima').catch(e=>({_erro:e.message,registros:[]})),
+   request('/vencidos').catch(()=>({registros:[]})),
+   request('/estoque').catch(()=>({registros:[]}))
+  ]:[Promise.resolve({registros:[]}),Promise.resolve({registros:[]}),Promise.resolve({registros:[]})])
+ ]);
+ const ativos=base.filter(x=>Number(x.quantidade)>0);
  const now=nowBrISO().slice(0,7),status=counts(ativos);
- const [queima,vencidos,estoque]=(isAdmin()||isGerente())?await Promise.all([request('/queima').catch(e=>({_erro:e.message,registros:[]})),request('/vencidos').catch(()=>({registros:[]})),request('/estoque').catch(()=>({registros:[]}))]):[{registros:[]},{registros:[]},{registros:[]}];
  const queue=queima.registros||[],removed=vencidos.registros||[],stock=estoque.registros||[];
  const mes=base.filter(x=>String(x.mes_lancamento||'').startsWith(now));
  const semMapa=stock.filter(x=>Number(x.quantidade)>0&&!ativos.some(m=>m.ean===x.ean));
@@ -495,6 +512,14 @@ async function dashboard(){
  const fimAprovado=pctAprovado;
  const fimPendente=pctAprovado+pctPendente;
  const atencao=ativos.filter(x=>statusVal(x.validade,x.secao)[0]!=='Vendável').sort((a,b)=>String(a.validade).localeCompare(String(b.validade)));
+ // Faixas cronológicas reais, independentes das regras de retirada antecipada.
+ const prazos=[7,15,30].map(dias=>ativos.filter(x=>{const d=diasAteVencer(x.validade);return d!==null&&d>=0&&d<=dias;}).length);
+ const vencidosReais=ativos.filter(x=>{const d=diasAteVencer(x.validade);return d!==null&&d<0;}).length;
+ const semResponsavel=ativos.filter(x=>!x.funcionario_id&&(x.mapa_nome==='Sem responsável'||!x.mapa_nome)).length;
+ const duplicadosGrupo=new Map();
+ for(const item of ativos){const chave=[item.ean,String(item.lote||'').toUpperCase().trim(),String(item.validade||'').slice(0,10)].join('|');duplicadosGrupo.set(chave,(duplicadosGrupo.get(chave)||0)+1);}
+ const repetidos=[...duplicadosGrupo.values()].filter(n=>n>1).length;
+ const produtividade=resumoLancamentosPorFuncionario(ativos);
  const countStatus={dentro:ativos.filter(x=>statusVal(x.validade,x.secao)[0]==='Vendável').length,proximos:proximos.length,vencidos:status.vencido,sem:semMapa.length},total=Object.values(countStatus).reduce((a,b)=>a+b,0)||1;
  // A resposta atrasada do Dashboard nunca pode substituir uma rota mais recente.
  if(renderEpoch!==routeRenderEpoch||state.route!=='dashboard')return;
@@ -504,6 +529,9 @@ async function dashboard(){
  <div class="card stat"><small>Total lançado na Queima</small><strong>${queima._erro?'—':queimados}</strong><p class="stat-subtitle">${queima._erro?'Consulta indisponível':`Lançamentos do mês: <b>${queimaMes}</b>`}</p></div>
  <div class="card stat warn"><small>A vencer (até 160 dias)</small><strong>${proximos.length}</strong><p class="stat-subtitle">${primeiroPrazo===null?'Sem registros a vencer':`Próxima validade em ${primeiroPrazo} ${primeiroPrazo===1?'dia':'dias'}`}</p></div>
  <div class="card stat danger"><small>Vencidos (regras da loja)</small><strong>${status.vencido}</strong><p>Inclui limite de retirada antecipada</p></div></div>
+ <section class="card card-pad dashboard-fast-checks"><div class="page-head"><div><h2>Prazos reais e pendências</h2><p>Contagem de registros ativos pela data de vencimento, sem aplicar antecipações de retirada.</p></div><button type="button" id="dash-go-maps" class="btn-outline">Abrir Mapa de Validade</button></div>
+ <div class="stat-grid"><div class="card stat"><small>Vencidos de fato</small><strong>${vencidosReais}</strong></div><div class="card stat"><small>Até 7 dias</small><strong>${prazos[0]}</strong></div><div class="card stat"><small>Até 15 dias</small><strong>${prazos[1]}</strong></div><div class="card stat"><small>Até 30 dias</small><strong>${prazos[2]}</strong></div></div>
+ <p class="footer-hint">Registros em mais de um mapa com o mesmo EAN, lote e validade: <strong>${repetidos}</strong> combinação(ões). Produtos sem responsável: <strong>${semResponsavel}</strong>.</p></section>
  ${queima._erro?`<section class="card card-pad queima-progress"><h2>Queima — situação dos produtos</h2><div class="notice warn">Não foi possível carregar a Queima. Atualize o Dashboard para recalcular o gráfico; valores indisponíveis não são considerados como zero.</div></section>`:`<section class="card card-pad queima-progress"><div class="page-head"><div><h2>Queima — situação dos produtos dos mapas</h2><p>Distribuição dos registros ativos dos mapas e dos lançamentos na Queima da loja, sem duplicar relançamentos anteriores.</p></div></div>
  <div class="queima-progress-layout"><div class="queima-donut" role="img" aria-label="${grafico.naoLancados} não lançados na Queima, ${grafico.pendentes} lançados e não aprovados, ${grafico.aprovados} aprovados. Total ${grafico.total} registros." style="--percentual-aprovado:${fimAprovado}%;--percentual-pendente:${fimPendente}%">
  <div class="queima-donut-center"><strong>${grafico.total}</strong><small>Registros</small></div></div>
@@ -512,6 +540,9 @@ async function dashboard(){
  ${[['Dentro da validade',countStatus.dentro],['A vencer',countStatus.proximos],['Vencidos',countStatus.vencidos],['Sem informação no mapa',countStatus.sem]].map(([label,n])=>`<div><span>${H(label)}${label==='A vencer'&&primeiroPrazo!==null?`<small class="validade-minima">Próximo: ${primeiroPrazo} ${primeiroPrazo===1?'dia':'dias'}</small>`:''}</span><strong>${n} (${Math.round(n/total*100)}%)</strong></div>`).join('')}</div>
  <div class="footer-hint">Regras de corte operacional preservadas: padrão 60 dias, alimentos/nutrição/conveniência 15 dias, Queima sensível 3 dias; faixa de atenção até 160 dias.</div></section>
  <section class="card card-pad"><h2>Totais operacionais</h2><div class="kpi-list"><div><span>Produtos registrados em mapas</span><strong>${ativos.length}</strong></div><div><span>Unidades em mapas</span><strong>${status.total}</strong></div><div><span>Vencidos e retiradas</span><strong>${removed.length}</strong></div><div><span>Saldo Procfit sem mapa</span><strong>${semMapa.length}</strong></div></div></section></div>
+ <section class="card card-pad"><div class="page-head"><div><h2>Registros ativos por funcionário</h2><p>Distribuição dos lançamentos ainda presentes nos mapas, não um indicador de desempenho individual. Abas especiais não entram neste resumo.</p></div></div>
+ <div class="table-wrap"><table><thead><tr><th>Funcionário / mapa</th><th>Registros ativos</th><th>Unidades</th></tr></thead><tbody>${produtividade.slice(0,15).map(p=>`<tr><td>${H(p.funcionario)}</td><td>${H(p.registros)}</td><td>${H(p.unidades)}</td></tr>`).join('')||'<tr><td colspan="3">Sem lançamentos de funcionários ativos.</td></tr>'}</tbody></table></div>
+ <p class="footer-hint">Até 15 mapas com mais registros ativos. Para consultas históricas utilize o Histórico de operações.</p></section>
  <section class="card card-pad secondary-card"><div class="page-head"><h2>Produtos que precisam de atenção</h2><button class="btn-outline" id="dash-control" type="button">Abrir Controle de Validade</button></div>
  <div class="filter-row"><input id="dash-search" class="wide" placeholder="Buscar produto ou lote"><select id="dash-status"><option value="">Todos</option><option>Vencido</option><option>A vencer</option></select></div><p class="footer-hint" id="dash-count"></p><div id="dash-table"></div></section>`;
  const draw=()=>{const q=$('#dash-search').value.toLowerCase(),state=$('#dash-status').value,items=atencao.filter(x=>(!state||statusVal(x.validade,x.secao)[0]===state)&&[x.descricao,x.ean,x.lote,x.codigoInterno].join(' ').toLowerCase().includes(q));
@@ -519,7 +550,7 @@ async function dashboard(){
  $('#dash-table').innerHTML=table(['Produto / EAN','Mapa','Lote','Validade','Quantidade','Situação'],items.slice(0,200).map(r=>`<tr><td><strong>${H(r.descricao||r.ean)}</strong><span class="second">${H(r.ean)}</span></td><td>${H(r.mapa_nome)}</td><td>${H(r.lote)}</td><td>${dataBR(r.validade)}</td><td>${H(r.quantidade)}</td><td>${badgeValidade(r.validade,r.secao)}</td></tr>`));};
  $('#dash-search').oninput=draw;$('#dash-status').onchange=draw;draw();
  $('#dash-refresh').onclick=()=>renderRoute(state.route);
- $('#dash-print').onclick=()=>window.print();$('#dash-control').onclick=()=>navigate('controle-validade');$('#dash-new')?.addEventListener('click',abrirNovoLancamento);
+ $('#dash-print').onclick=()=>window.print();$('#dash-control').onclick=()=>navigate('controle-validade');$('#dash-new')?.addEventListener('click',abrirNovoLancamento);$('#dash-go-maps').onclick=()=>navigate('mapas');
 }
 
 async function staffList(){
@@ -566,10 +597,43 @@ async function lancamentos(emModal=false){
  <label>Quantidade<input name="quantidade" required type="number" min="1" max="999999" step="1" placeholder="Informe a quantidade"></label></div>
  <div class="notice">A gravação registra o mês automaticamente e mantém o identificador da tentativa caso a conexão caia.</div>
  <div class="form-actions"><button class="btn-outline" type="button" id="lookup-product">Consultar EAN</button>${saved?'<button class="btn-outline" type="button" id="retry-launch">Retomar tentativa pendente</button>':''}<button class="primary" type="submit" id="save-launch">Registrar produto</button></div>
- </form><div id="launch-result" aria-live="polite"></div></div>
+ </form><div id="launch-result" aria-live="polite"></div><div id="launch-recent" class="launch-recent" aria-live="polite"></div></div>
  <div class="card card-pad"><h2>Consulta do catálogo</h2><div id="product-preview" class="notice">Digite o EAN e consulte. Você ainda pode registrar o produto se o catálogo estiver temporariamente indisponível.</div><div class="footer-hint">O nome encontrado também aparece sobre o EAN. Códigos são sempre tratados como texto, inclusive os que começam com zero.</div></div></div>`;
  if(emModal){$('#launch-body').innerHTML=launchMarkup;$('#launch-dialog').showModal();}else{$('#content').innerHTML=launchMarkup;}
  const f=$('#form-launch'),ident=$('#product-identity');
+ const chaveR=chaveRascunho(state.user),chaveU=chaveUltimos(state.user);
+ const recentes=()=>{try{return JSON.parse(sessionStorage.getItem(chaveU)||'[]');}catch{return [];}};
+ const desenharRecentes=()=>{
+   const alvo=$('#launch-recent');if(!alvo)return;
+   const linhas=recentes();
+   alvo.innerHTML=linhas.length?`<h3>Últimos lançamentos confirmados nesta sessão <small>(${linhas.length})</small></h3><ol>${linhas.map(r=>`<li><strong>${H(r.ean)}</strong> · lote ${H(r.lote)} · ${H(r.validade)} · ${H(r.quantidade)} un.</li>`).join('')}</ol>`:'';
+ };
+ desenharRecentes();
+ let timerRascunho=null;
+ function salvarRascunho(){
+   clearTimeout(timerRascunho);
+   timerRascunho=setTimeout(()=>{if(!f.isConnected||state.pending)return;
+     const valores={ean:f.elements.ean.value,lote:f.elements.lote.value,validade:f.elements.validade_digitada.value,quantidade:f.elements.quantidade.value,
+       mapa:f.elements.mapa?.value||'',codigo_tipo:IS_LAUNCH_PAGE?'ean':f.elements.codigo_tipo.value,gravadoEm:Date.now()};
+     try{sessionStorage.setItem(chaveR,JSON.stringify(valores));}catch{}
+   },300);
+ }
+ f.addEventListener('input',salvarRascunho);
+ f.addEventListener('change',salvarRascunho);
+ if(!state.pending){
+   try{const r=JSON.parse(sessionStorage.getItem(chaveR)||'null');
+     if(r&&Date.now()-r.gravadoEm<8*60*60*1000&&[r.ean,r.lote,r.validade,r.quantidade].some(Boolean)){
+       for(const campo of ['ean','lote','quantidade'])if(f.elements[campo])f.elements[campo].value=r[campo]||'';
+       f.elements.validade_digitada.value=r.validade||'';
+       if(r.mapa&&f.elements.mapa&&[...f.elements.mapa.options].some(x=>x.value===r.mapa))f.elements.mapa.value=r.mapa;
+       if(!IS_LAUNCH_PAGE&&['ean','interno'].includes(r.codigo_tipo))f.elements.codigo_tipo.value=r.codigo_tipo;
+       const info=document.createElement('div');info.className='notice warn';info.id='launch-draft-recovered';info.innerHTML='Rascunho desta sessão recuperado. Confira os campos antes de registrar. <button type="button" class="btn-outline" id="launch-draft-discard">Descartar rascunho</button>';
+       f.prepend(info);
+       info.querySelector('button').onclick=()=>{sessionStorage.removeItem(chaveR);for(const nome of ['ean','lote','validade_digitada','quantidade'])if(f.elements[nome])f.elements[nome].value='';info.remove();f.elements.ean.focus();};
+     }
+   }catch{}
+ }
+
  if((isAdmin()||isGerente())&&f.elements.mapa){
    const key=chaveMapaDestino(state.user);
    const guardado=localStorage.getItem(key);
@@ -606,9 +670,11 @@ async function lancamentos(emModal=false){
  // A escolha do identificador persiste por usuário e loja, inclusive ao reabrir o modal.
  const chaveCodigo=chaveTipoCodigo(state.user);
  const codigoSalvo=localStorage.getItem(chaveCodigo);
- if(codigoSalvo==='ean'||codigoSalvo==='interno')codigoTipo.value=codigoSalvo;
+ if(IS_LAUNCH_PAGE){codigoTipo.value='ean';codigoTipo.closest('label').hidden=true;}
+ else if(codigoSalvo==='ean'||codigoSalvo==='interno')codigoTipo.value=codigoSalvo;
  codigoTipo.onchange=()=>{
-   localStorage.setItem(chaveCodigo,codigoTipo.value);
+   if(IS_LAUNCH_PAGE)codigoTipo.value='ean';
+   else localStorage.setItem(chaveCodigo,codigoTipo.value);
    invalidarConsulta();codigoEntrada.value='';atualizarTipoCodigo();codigoEntrada.focus();
  };
  atualizarTipoCodigo();
@@ -687,6 +753,14 @@ async function lancamentos(emModal=false){
  if(saved)$('#retry-launch').onclick=()=>{prepararAudio();submitLaunch(saved,f);};
 }
 
+async function importarMapaFoto(){
+ if(!isAdmin())return toast('A leitura por foto é exclusiva do conferente.',true);
+ try{
+  const funcionarios=await staffList();
+  abrirImportacaoFoto({request,toast,usuario:state.user,funcionarios,mapasEspeciais:special});
+ }catch(e){toast('Não foi possível abrir a importação por foto: '+e.message,true);}
+}
+
 async function abrirNovoLancamento(){
  if(isGeral())return;
  const dialog=$('#launch-dialog');if(dialog.open)return;
@@ -744,13 +818,20 @@ async function submitLaunch(data, form) {
      $('#launch-result').innerHTML = `<div class="result-tip">✔ ${data.tipoRegistro === 'transferencia' ? 'Transferência registrada' : 'Produto registrado'} com sucesso. <strong>${identificacao}</strong> ${r.idempotente ? '(Resposta recuperada após reenvio)' : ''}${r.pendenciaEan?' · EAN não cadastrado: pendência aberta para revisão.':''}</div>`;
      toast(`${data.tipoRegistro === 'transferencia' ? 'Transferência registrada' : 'Produto registrado'} com sucesso. EAN: ${data.ean}${data.codigoInternoConfirmacao?' · Código Interno: '+data.codigoInternoConfirmacao:''}`);
      tocarConfirmacao();
+     try{const chave=chaveUltimos(state.user);const lista=JSON.parse(sessionStorage.getItem(chave)||'[]');
+       lista.unshift({ean:data.ean,lote:data.lote,validade:data.validade,quantidade:data.quantidade});
+       sessionStorage.setItem(chave,JSON.stringify(lista.slice(0,5)));
+       sessionStorage.removeItem(chaveRascunho(state.user));
+       const alvo=$('#launch-recent');if(alvo)alvo.innerHTML=`<h3>Últimos lançamentos confirmados nesta sessão</h3><ol>${lista.slice(0,5).map(r=>`<li><strong>${H(r.ean)}</strong> · lote ${H(r.lote)} · ${H(r.validade)} · ${H(r.quantidade)} un.</li>`).join('')}</ol>`;
+       $('#launch-draft-recovered')?.remove();
+     }catch{}
      // Limpa apenas o produto; mantém o mapa escolhido (inclusive depois de salvar
      // transferências) e o tipo de lançamento. O select deixa de voltar a Estoque.
      const destinoAnterior=form.elements.mapa?.value||'';
      const tipoAnterior=form.elements.tipoRegistro?.value||'mapa';
      const codigoTipoAnterior=form.elements.codigo_tipo?.value||'ean';
      form.reset();
-     if(form.elements.codigo_tipo){form.elements.codigo_tipo.value=codigoTipoAnterior;localStorage.setItem(chaveTipoCodigo(state.user),codigoTipoAnterior);form.elements.codigo_tipo.dispatchEvent(new Event('change'));}
+     if(form.elements.codigo_tipo){form.elements.codigo_tipo.value=IS_LAUNCH_PAGE?'ean':codigoTipoAnterior;if(!IS_LAUNCH_PAGE)localStorage.setItem(chaveTipoCodigo(state.user),codigoTipoAnterior);form.elements.codigo_tipo.dispatchEvent(new Event('change'));}
      if(form.elements.mapa&&[...form.elements.mapa.options].some(o=>o.value===destinoAnterior)){
        form.elements.mapa.value=destinoAnterior;
        if(isAdmin())localStorage.setItem(chaveMapaDestino(state.user),destinoAnterior);
@@ -898,7 +979,7 @@ async function mapas(forced=''){
  <input id="map-lot" placeholder="Lote" aria-label="Filtrar lote">
  ${!isStock&&able?`<select id="map-owner"><option value="">Todos os mapas</option>${tipo.map(x=>`<option value="${H(x)}">${H(x)}</option>`).join('')}</select>`:''}
  <select id="map-status"><option value="">Todas as situações</option><option value="Vencido">Vencido</option><option value="A vencer">A vencer</option><option value="Vendável">Vendável</option></select>
- ${!isStock?`<label>Situação no Queima <select id="map-queima-status" aria-label="Filtrar produtos que estão ou não estão no Queima" ${state.mapaEmQueimaDisponivel?'':'disabled title="Não foi possível consultar o Queima; atualize a página"'}><option value="">Todos</option><option value="sim">No Queima</option><option value="nao">Fora do Queima</option></select></label>`:''}
+ ${!isStock?`<label>Situação no Queima <select id="map-queima-status" aria-label="Filtrar produtos que estão ou não estão no Queima" ${state.mapaEmQueimaDisponivel?'':'disabled title="Não foi possível consultar o Queima; atualize a página"'}><option value="">Todos</option><option value="sim">No Queima</option><option value="nao">Fora do Queima</option></select></label>`:''} ${!isStock?`<label>Possíveis duplicidades <select id="map-duplicados" aria-label="Filtrar produtos repetidos por EAN, lote e validade"><option value="">Todos</option><option value="sim">Repetidos</option><option value="nao">Não repetidos</option></select></label>`:''}
  </div><div class="filter-row map-secondary-filters"><label>Mês do mapa <select id="map-month" aria-label="Filtrar mês de referência do mapa (mês seguinte ao lançamento)" title="Exemplo: mapa de novembro lançado em outubro"><option value="">Todos os meses</option>${opcoesMesesMapa(rows,r=>mesReferenciaMapa(r.mes_lancamento))}</select></label><label>Mês lançado <select id="map-launch-month" aria-label="Filtrar mês em que o mapa foi lançado"><option value="">Todos os lançamentos</option>${opcoesMesesMapa(rows,r=>String(r.mes_lancamento||'').slice(0,7))}</select></label><label>Validade a partir de <input type="date" id="map-valid-from" class="filter-date"></label>
  <label>Validade até <input type="date" id="map-valid-to" class="filter-date"></label>
  <label>Linhas por página <select id="map-size"><option>15</option><option>25</option><option>50</option></select></label>
@@ -1024,10 +1105,13 @@ async function mapas(forced=''){
     descida.disabled=!validos.length;descida.textContent=validos.length?`Descer ${validos.length} selecionado(s) para mapa`:'Descer selecionados para o mapa';}
 
  };
+ const chaveDuplicidadeMapa=r=>[r.ean,String(r.lote||'').trim().toUpperCase(),String(r.validade||'').slice(0,10)].join('|');
+ const frequenciaMapa=new Map();
+ for(const reg of rows){const chave=chaveDuplicidadeMapa(reg);frequenciaMapa.set(chave,(frequenciaMapa.get(chave)||0)+1);}
  const filtrarMapaLinhas=(incluirAba=true)=>{const q=$('#map-search').value.toLowerCase().trim(),l=$('#map-lot').value.toLowerCase().trim(),st=$('#map-status').value,owner=$('#map-owner')?.value||forced,
- m=$('#map-month').value,lancamento=$('#map-launch-month').value,v1=$('#map-valid-from').value,v2=$('#map-valid-to').value,queima=state.mapaEmQueimaDisponivel?($('#map-queima-status')?.value||''):'';
+ m=$('#map-month').value,lancamento=$('#map-launch-month').value,v1=$('#map-valid-from').value,v2=$('#map-valid-to').value,queima=state.mapaEmQueimaDisponivel?($('#map-queima-status')?.value||''):'',duplicados=$('#map-duplicados')?.value||'';
   return rows.filter(r=>(!incluirAba||isStock||(grupoMapaAtivo==='especiais'?ehMapaEspecial(r):!ehMapaEspecial(r)))&&(!owner||r.mapa_nome===owner)&&(!st||statusVal(r.validade,r.secao)[0]===st)
-   &&(!queima||(queima==='sim' ? state.mapaEmQueima.has(String(r.id)) : !state.mapaEmQueima.has(String(r.id))))&&(!m||mesReferenciaMapa(r.mes_lancamento)===m)&&(!lancamento||String(r.mes_lancamento||'').slice(0,7)===lancamento)&&(!v1||r.validade>=v1)&&(!v2||r.validade<=v2)
+   &&(!queima||(queima==='sim' ? state.mapaEmQueima.has(String(r.id)) : !state.mapaEmQueima.has(String(r.id))))&&(!duplicados||(duplicados==='sim'?(frequenciaMapa.get(chaveDuplicidadeMapa(r))||0)>1:(frequenciaMapa.get(chaveDuplicidadeMapa(r))||0)===1))&&(!m||mesReferenciaMapa(r.mes_lancamento)===m)&&(!lancamento||String(r.mes_lancamento||'').slice(0,7)===lancamento)&&(!v1||r.validade>=v1)&&(!v2||r.validade<=v2)
    &&(!l||String(r.lote).toLowerCase().includes(l))&&(!q||[r.ean,r.codigoInterno,r.descricao,r.secao].join(' ').toLowerCase().includes(q)));
  };
  const apply=()=>{filtered=filtrarMapaLinhas(true);page=0;draw();};
@@ -1055,9 +1139,9 @@ async function mapas(forced=''){
   $('#map-group-special').onclick=()=>mudarGrupoMapa('especiais');
   atualizarListaMapas();
  }
- for(const id of ['map-search','map-lot','map-status','map-queima-status','map-owner','map-month','map-launch-month','map-valid-from','map-valid-to'])$('#'+id)?.addEventListener('input',apply);
+ for(const id of ['map-search','map-lot','map-status','map-queima-status','map-duplicados','map-owner','map-month','map-launch-month','map-valid-from','map-valid-to'])$('#'+id)?.addEventListener('input',apply);
  $('#map-size').onchange=()=>{page=0;draw();};
- $('#map-clear').onclick=()=>{for(const id of ['map-search','map-lot','map-status','map-queima-status','map-owner','map-month','map-launch-month','map-valid-from','map-valid-to']){const el=$('#'+id);if(el)el.value='';}selected.clear();apply();};
+ $('#map-clear').onclick=()=>{for(const id of ['map-search','map-lot','map-status','map-queima-status','map-duplicados','map-owner','map-month','map-launch-month','map-valid-from','map-valid-to']){const el=$('#'+id);if(el)el.value='';}selected.clear();apply();};
  $('#map-prev').onclick=()=>{if(page){page--;draw();}};$('#map-next').onclick=()=>{if((page+1)*Number($('#map-size').value)<filtered.length){page++;draw();}};
  $('#map-main-card').addEventListener('rv:filtros-restaurados',e=>{const p=Number(e.detail?.paginas?.['map-page-label']);if(p>0){page=Math.min(p-1,Math.max(0,Math.ceil(filtered.length/Number($('#map-size').value))-1));draw();}} ,{once:true});
  $('#reload-maps').onclick=()=>renderRoute(state.route);
@@ -1877,8 +1961,29 @@ async function solicitarAprovacaoQueima(registro){
 }
 async function historicoPaginado(){
  let pagina=1;const limite=25;const content=$('#content');
- content.innerHTML=header('Histórico de operações','Consulta por períodos, em páginas, sem carregar todo o histórico.')+`<section class="card card-pad"><div class="filter-row"><label>Início<input id="hist-inicio" type="date"></label><label>Fim<input id="hist-fim" type="date"></label><button id="hist-filtrar" class="primary" type="button">Consultar período</button></div><p id="hist-total" class="footer-hint"></p><div id="hist-tabela"></div><div class="pager"><button class="btn-outline" id="hist-prev">Anterior</button><span id="hist-page"></span><button class="btn-outline" id="hist-next">Próxima</button></div></section>`;
+ content.innerHTML=header('Histórico de operações','Consulta por períodos, em páginas, sem carregar todo o histórico.')+`<section class="card card-pad"><div class="filter-row"><label>Início<input id="hist-inicio" type="date"></label><label>Fim<input id="hist-fim" type="date"></label><button id="hist-filtrar" class="primary" type="button">Consultar período</button><button id="hist-exportar" class="btn-outline" type="button">Exportar CSV (período)</button></div><p id="hist-total" class="footer-hint"></p><div id="hist-tabela"></div><div class="pager"><button class="btn-outline" id="hist-prev">Anterior</button><span id="hist-page"></span><button class="btn-outline" id="hist-next">Próxima</button></div></section>`;
  async function carregar(){const params=new URLSearchParams({pagina:String(pagina),limite:String(limite)});if($('#hist-inicio').value)params.set('inicio',$('#hist-inicio').value);if($('#hist-fim').value)params.set('fim',$('#hist-fim').value);if(isGeral()&&state.loja)params.set('loja',state.loja);const r=await request('/auditoria?'+params);if(state.route!=='auditoria')return;$('#hist-tabela').innerHTML=table(['Data','Usuário','Operação','Detalhes'],(r.registros||[]).map(x=>`<tr><td>${H(new Date(x.criado_em).toLocaleString('pt-BR'))}</td><td>${H(x.usuarios?.nome||x.usuario_id||'—')}</td><td>${H(x.acao)}</td><td><details><summary>Ver</summary><pre>${H(JSON.stringify(x.dados||{},null,2))}</pre></details></td></tr>`));$('#hist-page').textContent='Página '+pagina;$('#hist-prev').disabled=pagina<=1;$('#hist-next').disabled=!r.temProxima;$('#hist-total').textContent=`${(r.registros||[]).length} registro(s) nesta página.`;}
+ $('#hist-exportar').onclick=async()=>{
+   const btn=$('#hist-exportar');btn.disabled=true;
+   try{
+     const inicio=$('#hist-inicio').value,fim=$('#hist-fim').value;
+     if(inicio&&fim&&inicio>fim)throw new Error('Período inválido: a data inicial é posterior à final.');
+     const todos=[];let mais=true;
+     for(let p=1;p<=40&&mais;p++){
+       const args=new URLSearchParams({pagina:String(p),limite:'50'});
+       if(inicio)args.set('inicio',inicio);if(fim)args.set('fim',fim);
+       if(isGeral()&&state.loja)args.set('loja',state.loja);
+       const r=await request('/auditoria?'+args,{timeout:30000});
+       todos.push(...(r.registros||[]));mais=!!r.temProxima;
+     }
+     if(mais)throw new Error('O período contém mais de 2.000 registros. Reduza o intervalo das datas antes de exportar para não gerar um relatório incompleto.');
+     if(!todos.length)return toast('Nenhum registro encontrado para exportar.');
+     const arquivo=new Blob([csvAuditoria(todos)],{type:'text/csv;charset=utf-8'});
+     const url=URL.createObjectURL(arquivo),a=document.createElement('a');
+     a.href=url;a.download=`historico-${inicio||'inicio'}-${fim||'fim'}.csv`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+     toast(`${todos.length} registro(s) de auditoria exportado(s).`);
+   }catch(e){toast(e.message,true);}finally{btn.disabled=false;}
+ };
  $('#hist-filtrar').onclick=()=>{pagina=1;void carregar().catch(e=>toast(e.message,true));};$('#hist-prev').onclick=()=>{if(pagina>1){pagina--;void carregar().catch(e=>toast(e.message,true));}};$('#hist-next').onclick=()=>{pagina++;void carregar().catch(e=>toast(e.message,true));};await carregar();
 }
 async function generic(pathname,title){

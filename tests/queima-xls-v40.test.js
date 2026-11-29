@@ -67,7 +67,7 @@ test('Migração v40 estabelece a base e preserva dados da gôndola somente na a
 test('Front separa importação pendente de aprovação e aplica validação do mínimo de 7 dias',()=>{
  const app=read('public/assets/app.js'),api=read('api/index.js');
  assert.match(app,/id="queima-import-open"/);
- assert.match(app,/lerArquivoQueimaXls\(await selected\.arrayBuffer\(\),selected\.name\)/);
+ assert.match(app,/lerArquivoQueimaOds\(selected\)/);
  assert.match(app,/prazoInsuficienteParaQueima\(r\.validade,hoje\)/);
  assert.match(app,/request\('\/queima\/importar-xls'/);
  assert.match(app,/solicitarAprovacaoQueima\(old\)/);

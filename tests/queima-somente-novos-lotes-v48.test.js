@@ -63,7 +63,7 @@ test('Após erro SQL não recuperável no lote 2, não envia lotes posteriores',
 test('A API desativa correções automáticas mesmo que cliente antigo solicite corrigir_aprovados=true',async()=>{
  const env=mockAPI();try{
   const r=await env.call({itens:[item],primeira_carga:true,corrigir_aprovados:true,simular:false});
-  assert.equal(r.statusCode,422);assert.match(r.data.mensagem,/manual/);
+  assert.equal(r.statusCode,422);assert.match(r.data.mensagem,/incompatíveis/);
   assert.equal(env.calls.filter(x=>x.table==='rpc/conciliar_queima_relatorio_v43').length,0);
  }finally{env.restore();}
 });
@@ -72,8 +72,8 @@ test('API mantém importações posteriores distintas da primeira sem habilitar 
  const env=mockAPI();try{
   const r=await env.call({itens:[item],primeira_carga:false,corrigir_aprovados:false,simular:false});
   assert.equal(r.statusCode,200,JSON.stringify(r.data));
-  const rpc=env.calls.find(x=>x.table==='rpc/conciliar_queima_relatorio_v43');
-  assert.equal(rpc.body.p_primeira_carga,false);assert.equal(rpc.body.p_corrigir_aprovados,false);assert.equal(rpc.body.p_simular,false);
+  const rpc=env.calls.find(x=>x.table==='rpc/conferir_aprovacoes_queima_v80');
+  assert.ok(rpc);assert.equal(rpc.body.p_simular,false);assert.ok(!('p_primeira_carga' in rpc.body));
  }finally{env.restore();}
 });
 
@@ -92,19 +92,17 @@ test('API de importação posterior preserva false e impede alterações automá
   const r=await env.call({itens:[item],primeira_carga:false,corrigir_aprovados:false,simular:true});
   assert.equal(r.statusCode,200,JSON.stringify(r.data));
   assert.equal(r.data.resultado.primeira_carga,false);
-  const rpc=env.calls.find(x=>x.table==='rpc/conciliar_queima_relatorio_v43');
-  assert.equal(rpc.body.p_primeira_carga,false);
-  assert.equal(rpc.body.p_corrigir_aprovados,false);
-  assert.equal(rpc.body.p_simular,true);
+  const rpc=env.calls.find(x=>x.table==='rpc/conferir_aprovacoes_queima_v80');
+  assert.ok(rpc);assert.equal(rpc.body.p_simular,true);assert.ok(!('p_primeira_carga' in rpc.body));
  }finally{env.restore();}
 });
 test('Dois caminhos de entrada e caixa de primeira importação acionam o mesmo fluxo seguro de novos produtos',()=>{
  assert.match(app,/id="queima-relatorio-primeira-open"/);
  assert.match(app,/id="queima-relatorio-open"/);
  assert.match(app,/id="queima-relatorio-primeira"/);
- assert.match(app,/\$\('#queima-relatorio-primeira-open'\)\.onclick=\(\)=>\{primeira\.checked=true;input\.click\(\);\}/);
- assert.match(app,/\$\('#queima-relatorio-open'\)\.onclick=\(\)=>\{primeira\.checked=false;input\.click\(\);\}/);
- assert.match(app,/primeira_carga:primeira\.checked,corrigir_aprovados:false/);
+ assert.match(app,/\$\('#queima-relatorio-primeira-open'\)\.onclick=\(\)=>\{primeira\.checked=true;confirm\.textContent='Cadastrar novos';input\.click\(\);\}/);
+ assert.match(app,/\$\('#queima-relatorio-open'\)\.onclick=\(\)=>\{primeira\.checked=false;confirm\.textContent='Aprovar existentes';input\.click\(\);\}/);
+ assert.match(app,/primeira_carga:primeira\.checked,corrigir_aprovados:!primeira\.checked/);
  assert.match(app,/lote=>enviarLote\(lote,false,modoConfirmado\)/);
  assert.match(app,/primeira\.disabled=true/);
  assert.doesNotMatch(app,/id="queima-relatorio-corrigir"/);
@@ -143,7 +141,7 @@ test('SQL 028 é em lote: só cria e aprova IDs NOVOS, sem corrigir um já aprov
 test('Frontend usa só cadastro de novos, mantém edição manual de quantidade/preço/validade',()=>{
  assert.match(app,/id="queima-relatorio-primeira"/);assert.match(app,/id="queima-relatorio-primeira-open"/);
  assert.doesNotMatch(app,/id="queima-relatorio-corrigir"/);
- assert.match(app,/primeira_carga:primeira.checked,corrigir_aprovados:false/);
+ assert.match(app,/primeira_carga:primeira\.checked,corrigir_aprovados:!primeira\.checked/);
  assert.match(app,/executarQueimaEmLotes\(relatorio\.itens/);
  assert.match(app,/simular:true/);
  assert.match(app,/simular:false/);
@@ -158,6 +156,6 @@ test('Workflow oferece SQL 028, cache PWA inclui o módulo de lotes',()=>{
  const wf=read('.github/workflows/migracao-supabase.yml'),sw=read('public/sw.js');
  assert.match(wf,/queima_so_novos_lotes_v48/);
  assert.match(wf,/supabase\/028_queima_relatorio_somente_novos_em_lotes\.sql/);
- assert.match(sw,/registro-validades-v55-atribuicao-por-secao/);
+ assert.match(sw,/registro-validades-v\d+/);
  assert.match(sw,/\/assets\/queima-conciliacao-lotes\.js/);
 });

@@ -150,7 +150,7 @@ test('botões da interface importam apenas novos e edição dos aprovados é man
  assert.match(app,/id="queima-relatorio-open"/);
  assert.match(app,/id="queima-relatorio-primeira"/);
  assert.doesNotMatch(app,/id="queima-relatorio-corrigir"/);
- assert.match(app,/primeira_carga:primeira.checked,corrigir_aprovados:false/);
+ assert.match(app,/primeira_carga:primeira\.checked,corrigir_aprovados:!primeira\.checked/);
  assert.match(app,/id="queima-editar-form"/);
  assert.match(app,/data-edit-burn/);assert.match(app,/data-delete-burn/);
  assert.match(app,/lerRelatorioQueimaXlsx/);assert.match(app,/queima\/conciliar-relatorio/);
