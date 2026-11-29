@@ -203,7 +203,27 @@ async function request(path,{method='GET',body=null,retries=method==='GET'?2:0,t
       const data=await res.json().catch(()=>({sucesso:false,mensagem:'Resposta inválida do servidor.'}));
       if(!res.ok){const e=new Error((data.mensagem||`Erro ${res.status}`)+(data.referencia?` (referência: ${data.referencia})`:''));e.code=res.status;throw e;}
       return data;
-    }catch(e){last=e;if(e.code===401&&state.user){logout(false);throw new Error('Sessão encerrada. Entre novamente.');}if(n>=retries||e.code&&e.code<500)break;await new Promise(ok=>setTimeout(ok,600*(n+1)));}
+    }catch(e){
+      last=e;
+      // Uma rota específica pode falhar (ou uma resposta atrasada chegar após a
+      // navegação). Nunca encerrar o login baseado em um único 401 isolado.
+      if(e.code===401&&state.user&&path!=='/sessao'&&path!=='/logout'){
+        const aindaValida=await conferirSessaoDepoisDe401(state.token);
+        if(aindaValida===false){
+          const erro=new Error('Sua sessão realmente expirou. Entre novamente.');erro.code=401;
+          throw erro;
+        }
+        if(aindaValida===null){
+          const erro=new Error('Não foi possível confirmar sua sessão agora. Seu login foi preservado; tente novamente.');erro.code=503;
+          throw erro;
+        }
+        // Sessão válida: trata erro da ação, sem alterar a navegação/logon.
+        const erro=new Error('A sessão está ativa, mas esta operação foi recusada. Tente novamente ou contate o administrador.');erro.code=403;
+        throw erro;
+      }
+      if(n>=retries||e.code&&e.code<500)break;
+      await new Promise(ok=>setTimeout(ok,600*(n+1)));
+    }
     finally{clearTimeout(t);}
   }
   const erro=new Error(last?.name==='AbortError'?'Tempo excedido. A operação pode ter sido concluída no servidor. Verifique antes de enviar novamente.':last?.message||'Falha de conexão.');
@@ -211,6 +231,47 @@ async function request(path,{method='GET',body=null,retries=method==='GET'?2:0,t
   erro.code=last?.code;
   throw erro;
 }
+let verificacaoDeSessao401=null;
+async function conferirSessaoDepoisDe401(tokenConsultado){
+ if(!tokenConsultado||state.token!==tokenConsultado)return null;
+ if(verificacaoDeSessao401)return verificacaoDeSessao401;
+ verificacaoDeSessao401=(async()=>{
+   try{
+     const resposta=await fetch('/api/sessao',{method:'GET',headers:{Authorization:`Bearer ${tokenConsultado}`},cache:'no-store',signal:AbortSignal.timeout(12000)});
+     if(state.token!==tokenConsultado)return null;
+     if(resposta.status===401||resposta.status===403){
+       // O servidor confirmou a invalidação; somente agora limpar credenciais.
+       await logout(false);return false;
+     }
+     if(!resposta.ok)return null;
+     const dados=await resposta.json();
+     if(!dados?.usuario?.id)return null;
+     state.user=dados.usuario;return true;
+   }catch{return null;}
+ })().finally(()=>{verificacaoDeSessao401=null;});
+ return verificacaoDeSessao401;
+}
+
+// Revalidação silenciosa somente enquanto há trabalho recente no dispositivo.
+// A sessão nunca é estendida após longos períodos sem interação.
+let ultimaInteracaoUsuario=Date.now();
+for(const evento of ['keydown','pointerdown','touchstart','input']){
+ document.addEventListener(evento,()=>{ultimaInteracaoUsuario=Date.now();},{passive:true});
+}
+let heartbeatAtivo=false;
+async function manterSessaoDuranteTrabalho(){
+ if(heartbeatAtivo||!state.token||!state.user||document.hidden||!navigator.onLine)return;
+ if(Date.now()-ultimaInteracaoUsuario>12*60*1000)return;
+ heartbeatAtivo=true;
+ try{
+   const resposta=await fetch('/api/sessao',{headers:{Authorization:`Bearer ${state.token}`},cache:'no-store',signal:AbortSignal.timeout(14000)});
+   if(resposta.status===401||resposta.status===403)await conferirSessaoDepoisDe401(state.token);
+ }catch{/* Oscilações de rede não encerram a sessão. */}
+ finally{heartbeatAtivo=false;}
+}
+setInterval(()=>{void manterSessaoDuranteTrabalho();},4*60*1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void manterSessaoDuranteTrabalho();});
+
 function isAdmin(){return state.user?.perfil==='admin';}
 function isGerente(){return state.user?.perfil==='gerente';}
 const gerenteMenuIds=new Set(['dashboard','mapas','controle-validade','perdas','estoque-mapa','saldo','produtos','queima','transferencias','sinalizacoes','organizacao-secoes']);
@@ -227,6 +288,7 @@ function oferecerTrocaPinInicial(){
  d.addEventListener('close',()=>d.remove());d.showModal();
 }
 function showLogin(error=''){
+  document.documentElement.classList.remove('session-restoring');
   $('#login-screen').hidden=false;$('#app-shell').hidden=true;
   const retry=$('#btn-revalidar-sessao');if(retry)retry.hidden=!(error&&state.token);
   const note=$('#login-erro');note.textContent=error;note.hidden=!error;
@@ -287,6 +349,7 @@ function configurarAcessoDuplo(){
  };
 }
 function showApp(fromLogin=false){
+  document.documentElement.classList.remove('session-restoring');
   // Funcionários NUNCA entram no Dashboard/Painel Conferente.
   // No celular, após efetuar login, inclusive com #dashboard antigo na URL,
   // abrir a página dedicada de Lançamentos. Acesso explícito do admin a

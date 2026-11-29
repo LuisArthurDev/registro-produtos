@@ -207,9 +207,12 @@ async function authenticate(req){
   if(!user?.ativo||user.excluido_em)throw bad('Usuário inativo ou inexistente.',403);
   if(user.perfil==='geral'&&user.titular_painel_geral!==true)throw bad('Painel Geral exclusivo da conta titular.',403);
   if(hora-Date.parse(sessao.ultima_atividade)>60*1000) {
-    // Falha transitória ao atualizar a atividade não invalida uma sessão lida
-    // e conferida com sucesso. Evita erro de login após redirecionamento.
-    try{await db('sessoes',{method:'PATCH',params:{token_hash:`eq.${sessao.token_hash}`},body:{ultima_atividade:new Date().toISOString()}});}
+    // Atividade REAL validada pelo servidor: renova o período de trabalho para
+    // sessões não persistentes, sem permitir sessão eterna sem interação.
+    const atualizacao={ultima_atividade:new Date(hora).toISOString()};
+    if(!sessao.manter_conectado)atualizacao.expira_em=new Date(hora+8*3600000).toISOString();
+    // A indisponibilidade momentânea no PATCH nunca invalida uma sessão válida.
+    try{await db('sessoes',{method:'PATCH',params:{token_hash:`eq.${sessao.token_hash}`},body:atualizacao});}
     catch(err){console.warn('Atualização de atividade não concluída:',err.name);}
   }
   // Perfil é resolvido NO SERVIDOR a cada chamada, nunca pelo campo perfil da requisição.
