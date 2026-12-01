@@ -3,13 +3,12 @@ import { csvAuditoria } from './auditoria-export.js';
 import { compararMapaSaldo } from './divergencias-saldo.js';
 import { lerODS } from './ods.js';
 import { abrirImportacaoFoto } from './foto-mapa.js?v=90';
-import { baixarArquivoBinario } from './mapa-sqlite.js';
+import { baixarArquivoBinario } from './download.js';
 import { prepararImportacaoEstoque } from './estoque-importacao.js';
 import { iniciarTabelasResponsivas } from './tabelas-responsivas.js';
 import { chaveFiltros, capturarFiltros, restaurarFiltros, iniciarPersistenciaFiltros } from './filtros-persistentes.js';
 import { montarListaProcfit, copiarListaProcfit } from './procfit.js';
-import { gerarConferenciaXls } from './conferencia-xls.js';
-import { gerarMapaProcfitEmLotes } from './mapa-procfit-lotes.js';
+import { gerarTxtProcfit, ITENS_POR_PARTE_PADRAO } from './procfit-txt.js';
 import { conciliarMapaComEstoque } from './conciliacao-estoque.js';
 import { filtrarMapasParaConferencia } from './filtro-conferencia-procfit.js';
 import { carregarTodasPaginas } from './paginacao-completa.js';
@@ -1050,7 +1049,7 @@ async function mapas(forced=''){
  const ehMapaEspecial=r=>special.includes(String(r.mapa_nome||''))||special.includes(String(r.tipo_mapa||''))||String(r.tipo_mapa||'').toLowerCase()==='especial';
  const title=isStock?'Estoque':'Mapa de Validade';
  const head=header(title,isStock?'Produtos armazenados antes de irem à seção.':'Mapas de todos os meses; o mês do mapa é o mês seguinte ao lançamento (ex.: novembro lançado em outubro).',
- `${!isStock?'<button type="button" class="primary" id="map-novo">Novo lançamento</button>':''}<button class="btn-outline" id="map-print" type="button">Imprimir mapa</button><button class="btn-outline" id="map-csv" type="button">Exportar CSV</button>${!isStock?'<button class="btn-outline" id="map-copy-procfit" data-icon-keep-label type="button" title="Conferir com estoque e copiar os itens corrigidos para o Conector Procfit" aria-label="Copiar para Procfit após conferência com estoque">Copiar para Procfit</button><button class="btn-outline" id="map-xls" data-icon-keep-label type="button" title="Gerar XLS em lotes de até 100 produtos para o Procfit">Gerar XLS</button>':''}`);
+ `${!isStock?'<button type="button" class="primary" id="map-novo">Novo lançamento</button>':''}<button class="btn-outline" id="map-print" type="button">Imprimir mapa</button><button class="btn-outline" id="map-csv" type="button">Exportar CSV</button>${!isStock?'<button class="btn-outline" id="map-copy-procfit" data-icon-keep-label type="button" title="Conferir com estoque e copiar os itens corrigidos para o Conector Procfit" aria-label="Copiar para Procfit após conferência com estoque">Copiar para Procfit</button><button class="btn-outline" id="map-txt" data-icon-keep-label type="button" title="Gerar TXT para a Importação de dados do Procfit, em partes de até 80 produtos">Gerar TXT Procfit</button><label class="checkbox-label" title="Gera um único TXT com todos os produtos, sem dividir em partes"><input type="checkbox" id="map-txt-unico"> Arquivo único</label>':''}`);
  $('#content').innerHTML=head+(isStock?'':`<div class="page-subnav compare-tabs" role="tablist" aria-label="Mapa e conferência"><button id="map-tab-list" type="button" class="btn-outline" role="tab" aria-selected="true">Mapa de Validade</button><button id="map-tab-compare" type="button" class="btn-outline" role="tab" aria-selected="false">Conferir com estoque</button></div>`)+`<section class="card card-pad" id="map-main-card">${!isStock?`<div class="page-subnav compare-tabs map-group-tabs" role="tablist" aria-label="Separar mapas por tipo"><button type="button" id="map-group-staff" class="btn-outline" role="tab" aria-selected="true">Funcionários</button><button type="button" id="map-group-special" class="btn-outline" role="tab" aria-selected="false">Abas especiais</button></div>`:''}<div class="filter-row map-primary-filters">
  <input id="map-search" class="wide" aria-label="Buscar produto ou EAN" placeholder="Produto, EAN ou código interno">
  <input id="map-lot" placeholder="Lote" aria-label="Filtrar lote">
@@ -1062,7 +1061,7 @@ async function mapas(forced=''){
  <label>Linhas por página <select id="map-size"><option>15</option><option>25</option><option>50</option></select></label>
  <button class="btn-outline" id="map-clear" type="button">Limpar filtros</button><button class="btn-outline" id="reload-maps" type="button">Atualizar</button></div>
  ${isStock?'<div class="page-subnav"><button id="stock-all" class="btn-outline" type="button" aria-pressed="true">Estoque atual</button><button id="stock-expired" class="btn-outline" type="button" aria-pressed="false">Vencidos do Estoque</button></div>':''}<div class="panel-actions">${able?'<label class="toolbar-checkbox"><input id="map-select-all" type="checkbox"> Selecionar todos da lista</label><button class="btn-outline" id="map-to-queima" type="button">Lançar na Queima</button><button class="btn-outline" id="map-to-vencidos" type="button">Mover para Vencidos</button><button class="btn-outline" id="map-unselect" type="button">Limpar seleção</button><button class="btn-outline" id="map-formula-on" type="button" data-icon-keep-label disabled>Marcar Fórmulas Especiais</button><button class="btn-outline" id="map-formula-off" type="button" data-icon-keep-label disabled>Desmarcar Fórmulas Especiais</button>'+(isStock?'<button class="btn-outline" id="stock-select-filtered" data-icon-keep-label type="button">Selecionar todos filtrados</button><button class="primary" id="stock-descend-selected" data-icon-keep-label type="button" disabled>Descer selecionados para o mapa</button>':'<button class="btn-outline" id="map-select-filtered" data-icon-keep-label type="button">Selecionar todos filtrados</button><button class="btn-outline" id="map-transfer-bulk" data-icon-keep-label type="button" disabled title="Transferir itens selecionados para outro funcionário">Transferir selecionados</button><button class="btn-outline danger-text" id="map-delete-filtered" data-icon-keep-label type="button" disabled>Excluir em lote</button>'):''}</div>
- <p class="footer-hint" id="map-counter"></p><div id="maps-table"></div><div class="pager"><button id="map-prev" class="btn-outline" type="button">Anterior</button><span id="map-page-label"></span><button id="map-next" class="btn-outline" type="button">Próxima</button></div></section>`+(isStock?'':`<section id="map-compare-section" class="card card-pad" hidden><h2>Conferência do mapa com o estoque importado</h2><p class="footer-hint">Usa os saldos do ODS já importado em <strong>Controle de Estoque / Saldo Procfit</strong>. Considera apenas os mapas dos funcionários e a aba especial <strong>Estoque</strong>; não inclui Termolabil, Psicotropicos e Antibioticos. Não altera nenhuma quantidade dos mapas. O saldo do produto é distribuído entre os lotes, começando pela validade mais próxima.</p><div class="filter-row"><label>Mês do mapa <input id="compare-month" type="month" aria-label="Mês para comparar ao estoque"></label><label>Itens por página <select id="compare-size"><option>25</option><option>50</option><option>100</option></select></label><button class="btn-outline" id="compare-refresh" type="button">Reconsultar estoque</button><button class="btn-outline" id="compare-xls" type="button" data-icon-keep-label title="Exportar quantidade corrigida em planilha XLS">Exportar XLS</button><button class="btn-outline" id="compare-copy-procfit" data-icon-keep-label type="button" title="Copiar os itens conferidos com quantidade corrigida">Copiar para Conector Procfit — v1.0</button></div><div id="compare-notice" class="notice">Selecione o mês do mapa para comparar com o saldo importado.</div><div id="compare-summary" class="compare-summary" aria-live="polite"></div><div id="compare-table"></div><div class="pager"><button id="compare-prev" class="btn-outline" type="button">Anterior</button><span id="compare-page"></span><button id="compare-next" class="btn-outline" type="button">Próxima</button></div></section>`);
+ <p class="footer-hint" id="map-counter"></p><div id="maps-table"></div><div class="pager"><button id="map-prev" class="btn-outline" type="button">Anterior</button><span id="map-page-label"></span><button id="map-next" class="btn-outline" type="button">Próxima</button></div></section>`+(isStock?'':`<section id="map-compare-section" class="card card-pad" hidden><h2>Conferência do mapa com o estoque importado</h2><p class="footer-hint">Usa os saldos do ODS já importado em <strong>Controle de Estoque / Saldo Procfit</strong>. Considera apenas os mapas dos funcionários e a aba especial <strong>Estoque</strong>; não inclui Termolabil, Psicotropicos e Antibioticos. Não altera nenhuma quantidade dos mapas. O saldo do produto é distribuído entre os lotes, começando pela validade mais próxima.</p><div class="filter-row"><label>Mês do mapa <input id="compare-month" type="month" aria-label="Mês para comparar ao estoque"></label><label>Itens por página <select id="compare-size"><option>25</option><option>50</option><option>100</option></select></label><button class="btn-outline" id="compare-refresh" type="button">Reconsultar estoque</button><button class="btn-outline" id="compare-txt" type="button" data-icon-keep-label title="Gerar TXT com a quantidade corrigida para a Importação de dados do Procfit">Gerar TXT Procfit</button><label class="checkbox-label" title="Gera um único TXT com todos os produtos, sem dividir em partes"><input type="checkbox" id="compare-txt-unico"> Arquivo único</label><button class="btn-outline" id="compare-copy-procfit" data-icon-keep-label type="button" title="Copiar os itens conferidos com quantidade corrigida">Copiar para Conector Procfit — v1.0</button></div><div id="compare-notice" class="notice">Selecione o mês do mapa para comparar com o saldo importado.</div><div id="compare-summary" class="compare-summary" aria-live="polite"></div><div id="compare-table"></div><div class="pager"><button id="compare-prev" class="btn-outline" type="button">Anterior</button><span id="compare-page"></span><button id="compare-next" class="btn-outline" type="button">Próxima</button></div></section>`);
 
  // Transferência individual: reutiliza a RPC validada e auditada já usada em Funcionários.
  // Origem e destino são identificadores de conta, nunca nomes informados pelo navegador.
@@ -1263,18 +1262,29 @@ async function mapas(forced=''){
  };
  // Ambos os formatos exportam a lista filtrada completa (ou apenas os selecionados, se houver).
  const itensParaArquivo=()=>selected.size?filtered.filter(r=>selected.has(r.id)):filtered;
- // Exporta em planilha Excel 97–2003 em lotes de 100, dentro de um ZIP quando necessário.
- // Usa todos os produtos dos filtros ativos, ou apenas os selecionados dentro desses filtros.
- $('#map-xls')?.addEventListener('click',()=>{
+ // TXT para a "Importação de dados de outra fonte" do Procfit (formato validado em 01/12/2026).
+ // Revalida Fórmulas Especiais no servidor antes de gerar, como a cópia para o Conector.
+ const gerarTxt=async(registros,{corrigido,unico,botao})=>{
+  if(botao)botao.disabled=true;
   try{
-   const itens=itensParaArquivo();
-   const {bytes,nome,total,totalLotes,compactado}=gerarMapaProcfitEmLotes(itens,{loja:state.user?.loja||state.loja,data:nowBrISO()});
-   baixarArquivoBinario(bytes,nome);
-   toast(compactado
-     ? `${total} produto(s) exportados em ${totalLotes} arquivos XLS de até 100 itens. Extraia o ZIP e importe um lote por vez no Procfit.`
-     : `${total} produto(s) exportados em um XLS de até 100 itens.`);
-  }catch(err){toast('Erro na geração XLS: '+err.message,true);}
- });
+   let bloqueados;
+   try{const atual=await request('/produtos/formulas',{retries:0,timeout:60000});bloqueados=new Set((atual.eans||[]).map(String));}
+   catch(err){toast('Não foi possível confirmar as Fórmulas Especiais no catálogo. TXT bloqueado por segurança: '+err.message,true);return;}
+   const lista=registros.map(r=>({...r,formulaEspecial:r.formulaEspecial===true||bloqueados.has(String(r.ean))}));
+   const r=gerarTxtProcfit(lista,{corrigido,arquivoUnico:unico,itensPorParte:ITENS_POR_PARTE_PADRAO,loja:state.user?.loja||state.loja,data:nowBrISO()});
+   const i=r.ignorados;
+   const fora=`Fora do TXT: ${i.formulasEspeciais||0} Fórmula(s) Especial(is), ${i.abasEspeciais} de abas especiais (Termolábil/Psicotrópicos/Antibióticos), ${i.foraDoPrazo} com validade após ${r.limite}, ${i.zerados} sem saldo, ${i.invalidos+(i.semSaldo||0)} inválido(s) e ${i.caracteres} com caractere não aceito pelo Procfit.`;
+   if(!r.total){toast('Nenhum item para o Procfit. '+fora,true);return;}
+   if(r.caracteres.length)console.warn('Itens fora do TXT por caracteres não aceitos (aspas ou fora do ANSI):',r.caracteres);
+   baixarArquivoBinario(r.bytes,r.nome);
+   toast(r.compactado
+     ? `${r.total} produto(s) em ${r.totalPartes} TXT de até ${ITENS_POR_PARTE_PADRAO}. Extraia o ZIP e importe uma parte por vez no Procfit. ${fora}`
+     : `${r.total} produto(s) em um TXT${unico&&r.total>ITENS_POR_PARTE_PADRAO?' único (acima de 100 itens a importação pode falhar)':''}. ${fora}`);
+  }catch(err){toast('Erro ao gerar TXT: '+err.message,true);}
+  finally{if(botao)botao.disabled=false;}
+ };
+ // Usa todos os produtos dos filtros ativos, ou apenas os selecionados dentro desses filtros.
+ $('#map-txt')?.addEventListener('click',()=>void gerarTxt(itensParaArquivo(),{corrigido:false,unico:$('#map-txt-unico')?.checked===true,botao:$('#map-txt')}));
  $('#map-novo')?.addEventListener('click',abrirNovoLancamento);
  $('#maps-table').onclick=async e=>{
    const cb=e.target.closest('[data-check-map]');if(cb){if(cb.checked)selected.add(cb.dataset.checkMap);else selected.delete(cb.dataset.checkMap);draw();return;}
@@ -1472,27 +1482,10 @@ async function mapas(forced=''){
     // todas as páginas da conferência e seus filtros, inclusive 100+ páginas.
     void copiarProcfit(filtrarMapasParaConferencia(compareRows));
   };
-  $('#compare-xls').onclick=async()=>{
-    if(!compareResult)return toast('Abra uma conferência antes de exportar.',true);
-    const botao=$('#compare-xls');botao.disabled=true;
-    try{
-      // Revalida o cadastro no servidor ANTES de exportar: evita incluir Fórmulas
-      // Especiais ativadas em outra sessão após o carregamento da conferência.
-      const atual=await request('/produtos/formulas',{retries:0,timeout:60000});
-      const bloqueados=new Set((atual.eans||[]).map(String));
-      // Nunca usar pageRows: gera um XLS com TODOS os itens elegíveis do filtro.
-      const elegiveis=filtrarMapasParaConferencia(compareRows).map(r=>({...r,
-        formulaEspecial:r.formulaEspecial===true||bloqueados.has(String(r.ean))}));
-      const arquivo=gerarConferenciaXls(elegiveis);
-      if(!arquivo.total)return toast('Nenhum item com quantidade corrigida positiva e dados válidos para exportar.',true);
-      const blob=new Blob([arquivo.bytes],{type:'application/vnd.ms-excel'}),url=URL.createObjectURL(blob);
-      const link=document.createElement('a');link.href=url;
-      link.download='conferencia-procfit-'+$('#compare-month').value+'.xls';
-      document.body.appendChild(link);link.click();link.remove();
-      setTimeout(()=>URL.revokeObjectURL(url),10000);
-      toast(`XLS gerado: ${arquivo.total} item(ns) de todas as páginas. ${arquivo.ignorados.zerados} com saldo zero e ${arquivo.ignorados.formulasEspeciais} Fórmula(s) Especial(is) ignorado(s).`);
-    }catch(err){toast('Não foi possível exportar XLS: '+err.message,true);}
-    finally{botao.disabled=false;}
+  $('#compare-txt').onclick=()=>{
+    if(!compareResult)return toast('Abra uma conferência antes de gerar o TXT.',true);
+    // Nunca usar pageRows: o TXT leva TODOS os itens elegíveis do filtro, com quantidade corrigida.
+    void gerarTxt(filtrarMapasParaConferencia(compareRows),{corrigido:true,unico:$('#compare-txt-unico')?.checked===true,botao:$('#compare-txt')});
   };
  }
  if(isStock){$('#stock-all').onclick=()=>{$('#map-status').value='';$('#stock-all').setAttribute('aria-pressed','true');$('#stock-expired').setAttribute('aria-pressed','false');apply();};$('#stock-expired').onclick=()=>{$('#map-status').value='Vencido';$('#stock-all').setAttribute('aria-pressed','false');$('#stock-expired').setAttribute('aria-pressed','true');apply();};}
