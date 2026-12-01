@@ -62,9 +62,11 @@ function organizarBarra(barra) {
 function organizarCelula(td) {
   if (td.dataset.acoesOrganizadas === '1') return;
   const botoes = [...td.children].filter(el => el.matches(ACAO));
-  if (botoes.length <= LIMITE_LINHA + 1) { td.dataset.acoesOrganizadas = '1'; return; }
+  // data-acoes-visiveis="0" na célula: TODAS as ações da linha vão para o "⋯" (ex.: Funcionários).
+  const limite = td.dataset.acoesVisiveis !== undefined ? Math.max(0, Number(td.dataset.acoesVisiveis) || 0) : LIMITE_LINHA;
+  if (!botoes.length || (limite > 0 && botoes.length <= limite + 1)) { td.dataset.acoesOrganizadas = '1'; return; }
   const unidades = unidadesDaBarra(td).filter(u => u[0].matches(ACAO));
-  const { escondidas } = separarVisiveis(unidades, LIMITE_LINHA, el => el.matches('[data-icon-keep-label],[data-acao-principal]'));
+  const { escondidas } = separarVisiveis(unidades, limite, el => limite > 0 && el.matches('[data-icon-keep-label],[data-acao-principal]'));
   const menu = criarMenu('linha', '⋯', 'Abrir ações deste item');
   moverParaMenu(menu, escondidas);
   td.append(menu);

@@ -21,6 +21,15 @@ Depois faça o push (GitHub Desktop) e reabra o app no celular.
 - Funcionários (conferente): *Aguardando aceite* com **Aceitar** e **Recusar**; aviso "N mapa(s) aguardando seu aceite";
   **Concluir mapa** direto e **Retomar** continuam. Dashboard mostra "Aguardando aceite" / "Revisão pedida".
 
+## Conferir Queima × Mapa de Validade (modal refeito)
+- **Paginação corrigida:** a lista usava `.table-wrap` e sofria uma 2ª paginação automática (e perdia a rolagem).
+  Agora pagina por produto (12 por página) e a seleção é mantida entre páginas, filtros e busca.
+- **Um cartão por produto do Queima:** marque o mapa que **fica**; os outros aparecem riscados ("Será arquivado").
+  "Não mexer agora" deixa o produto como está. Abas especiais nunca são arquivadas.
+- **Em lote:** filtros (com mais de um mapa / um mapa / sem escolha / selecionados), busca, "Selecionar todos de um
+  mapa só", "Limpar seleção" e **Aplicar seleção (N)** com confirmação resumida. Envio em lotes de 40
+  (`POST /queima/conferir-mapas/lote`), usando a mesma função do banco de antes; falhas ficam selecionadas para repetir.
+
 ## Layout
 - Menus de ações usam o mesmo componente do "⋯" da Queima e abrem para o lado que cabe na tela.
 - Tabela da Queima não sai mais do cartão (11 colunas somando 100%); filtros e títulos sem sobreposição.

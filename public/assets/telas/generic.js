@@ -42,14 +42,14 @@ async function generic(pathname,title){
    <p id="queima-import-summary" role="status"></p><div id="queima-import-preview" class="queima-import-preview"></div>
    <div class="dialog-actions"><button type="button" id="queima-import-cancel" class="btn-outline">Cancelar</button>
    <button type="button" id="queima-import-confirm" class="primary">Registrar produtos válidos</button></div></div></dialog>
-  <dialog id="queima-mapa-dialog" class="dialog dialog-wide" aria-labelledby="queima-mapa-titulo"><div class="dialog-inner">
+  <dialog id="queima-mapa-dialog" class="dialog dialog-wide conferencia-dialog" aria-labelledby="queima-mapa-titulo"><div class="dialog-inner conferencia-inner">
    <h2 id="queima-mapa-titulo">Conferir Queima × Mapa de Validade</h2>
-   <p class="footer-hint">O item fica no Queima e também no mapa escolhido, com o badge Queima sob a situação. A conferência apenas vincula os registros. Se houver vários mapas, você pode escolher qual manter e solicitar a exclusão dos demais. Nenhum lançamento é excluído sem sua confirmação.</p>
+   <p class="footer-hint">Para cada produto do Queima, marque <strong>o mapa que fica</strong>. Os <strong>outros mapas</strong> do mesmo produto, lote e validade são <strong>arquivados</strong> (exclusão lógica, com histórico). Produtos sem escolha não mudam. Nenhuma quantidade é descontada e abas especiais nunca são arquivadas.</p>
    <p id="queima-mapa-resumo" role="status"></p>
-   <div class="queima-conferencia-toolbar"><button type="button" id="queima-mapa-marcar-todos" class="primary">Marcar todos como Queima (sem duplicados)</button><span id="queima-mapa-progress" role="status"></span></div>
-   <div class="pager"><button type="button" class="btn-outline" id="queima-mapa-anterior">Anterior</button><span id="queima-mapa-paginacao"></span><button type="button" class="btn-outline" id="queima-mapa-proximo">Próxima</button></div>
-   <div id="queima-mapa-lista" class="table-wrap" style="max-height:55vh;overflow:auto"></div>
-   <div class="dialog-actions"><button type="button" id="queima-mapa-fechar" class="btn-outline">Fechar</button></div>
+   <div class="conferencia-filtros"><input id="queima-mapa-busca" type="search" placeholder="Buscar produto, código, lote ou responsável" aria-label="Buscar na conferência"><select id="queima-mapa-filtro" aria-label="Mostrar"><option value="todos">Todos os produtos</option><option value="duplicados">Só com mais de um mapa</option><option value="unicos">Só com um mapa</option><option value="sem-escolha">Sem escolha</option><option value="selecionados">Só os selecionados</option></select><button type="button" class="btn-outline" id="queima-mapa-sel-unicos" data-icon-keep-label>Selecionar todos de um mapa só</button><button type="button" class="btn-outline" id="queima-mapa-limpar" data-icon-keep-label>Limpar seleção</button></div>
+   <div id="queima-mapa-lista" class="conferencia-lista" aria-live="polite"></div>
+   <div class="conferencia-rodape"><div class="pager"><button type="button" class="btn-outline" id="queima-mapa-anterior">Anterior</button><span id="queima-mapa-paginacao"></span><button type="button" class="btn-outline" id="queima-mapa-proximo">Próxima</button></div><span id="queima-mapa-progress" role="status"></span>
+   <div class="dialog-actions"><button type="button" id="queima-mapa-fechar" class="btn-outline">Fechar</button><button type="button" id="queima-mapa-aplicar" class="primary" data-acao-confirmar disabled>Aplicar seleção</button></div></div>
   </div></dialog>
   <dialog id="queima-recuperacao-dialog" class="dialog dialog-wide"><div class="dialog-inner">
    <h2>Recuperar conferências antigas</h2><p class="footer-hint">Somente alterações comprovadas pelo histórico podem ser restauradas. O Queima não será alterado. Nenhum registro será restaurado sem sua confirmação.</p>
@@ -390,84 +390,106 @@ async function generic(pathname,title){
    };
  }
  if(isQueima){
+   // V96 — Conferência Queima × Mapa: um cartão por produto do Queima; o conferente marca QUAL mapa fica e os
+   // demais (mesmo produto, lote e validade) são arquivados ao aplicar. Seleção mantida entre páginas/filtros.
+   // Aplicação em lote (/queima/conferir-mapas/lote), com a mesma função do banco usada antes item a item.
    const checkBtn=$('#queima-conferir-mapas'),modal=$('#queima-mapa-dialog');
-   let conferenciaRegistro='',conferenciaPagina=1,conferenciaItens=[],conferenciaGrupos=[],conferenciaExecutando=false;
-   const tamanhoConferencia=20;
+   let conferenciaRegistro='',conferenciaPagina=1,conferenciaGrupos=[],conferenciaExecutando=false;
+   const escolhas=new Map(); // queima_id -> mapa_id que FICA
+   const POR_PAGINA=12,LOTE=40;
+   const selecionavel=r=>r.tipo_mapa==='funcionario'&&!r.aba_protegida;
+   const idGrupo=g=>g[0].queima_id;
+   const arquivaveis=g=>{const fica=escolhas.get(idGrupo(g));return fica&&g.length>1?g.filter(r=>r.mapa_id!==fica&&selecionavel(r)).length:0;};
+   const filtrarGrupos=()=>{
+    const busca=($('#queima-mapa-busca').value||'').toLowerCase().trim(),filtro=$('#queima-mapa-filtro').value;
+    return conferenciaGrupos.filter(g=>{
+     if(filtro==='duplicados'&&g.length<2)return false;
+     if(filtro==='unicos'&&g.length!==1)return false;
+     if(filtro==='selecionados'&&!escolhas.has(idGrupo(g)))return false;
+     if(filtro==='sem-escolha'&&escolhas.has(idGrupo(g)))return false;
+     return !busca||g.some(r=>[r.descricao,r.codigo_interno,r.ean,r.lote,r.mapa_nome,r.registro_queima].join(' ').toLowerCase().includes(busca));
+    });
+   };
+   const opcao=(g,r)=>{
+    const qid=idGrupo(g),fica=escolhas.get(qid),pode=selecionavel(r);
+    const estado=!fica?'':r.mapa_id===fica?'fica':g.length>1&&pode?'arquiva':'protegido';
+    const destino={fica:'Fica',arquiva:'Será arquivado',protegido:'Mantido (aba especial)'}[estado]||(pode?'':'Aba especial protegida');
+    return `<label class="conf-opcao${pode?'':' bloqueada'}" data-estado="${estado}"><input type="radio" name="conf-${H(qid)}" value="${H(r.mapa_id)}" data-conf-grupo="${H(qid)}" ${r.mapa_id===fica?'checked':''} ${pode&&!conferenciaExecutando?'':'disabled'}><span class="conf-info"><b>${H(r.mapa_nome||'—')}</b> · ${H(r.quantidade_mapa)} un. no mapa${r.tipo_mapa!=='funcionario'?` <span class="pill">${H(r.tipo_mapa)}</span>`:''}</span><span class="conf-destino">${H(destino)}</span></label>`;
+   };
    const renderConferencia=()=>{
-    const resumo=$('#queima-mapa-resumo'),lista=$('#queima-mapa-lista');
-    const totalPaginas=Math.max(1,Math.ceil(conferenciaGrupos.length/tamanhoConferencia));
+    const lista=$('#queima-mapa-lista'),grupos=filtrarGrupos();
+    const totalPaginas=Math.max(1,Math.ceil(grupos.length/POR_PAGINA));
     conferenciaPagina=Math.min(totalPaginas,Math.max(1,conferenciaPagina));
-    const inicio=(conferenciaPagina-1)*tamanhoConferencia;
-    const visiveis=conferenciaGrupos.slice(inicio,inicio+tamanhoConferencia).flat();
-    const unicos=conferenciaGrupos.filter(g=>g.length===1&&g[0].tipo_mapa==='funcionario'&&!g[0].aba_protegida);
-    const duplicados=conferenciaGrupos.filter(g=>g.length>1).length;
-    resumo.textContent=(conferenciaRegistro?'Registro Procfit '+conferenciaRegistro+' · ':'')+`${conferenciaGrupos.length} pendente(s), ${duplicados} duplicado(s), ${unicos.length} marcação(ões) individual(is) disponível(is). Os concluídos saem desta lista; o Queima e as quantidades do mapa permanecem intactos.`;
-    $('#queima-mapa-paginacao').textContent=`Página ${conferenciaPagina} de ${totalPaginas} · ${conferenciaGrupos.length} produto(s)`;
+    const pagina=grupos.slice((conferenciaPagina-1)*POR_PAGINA,conferenciaPagina*POR_PAGINA);
+    const duplicados=conferenciaGrupos.filter(g=>g.length>1).length,selecionados=[...escolhas.keys()].length;
+    const aArquivar=conferenciaGrupos.reduce((s,g)=>s+arquivaveis(g),0);
+    $('#queima-mapa-resumo').innerHTML=(conferenciaRegistro?`Registro Procfit <strong>${H(conferenciaRegistro)}</strong> · `:'')+`<strong>${conferenciaGrupos.length}</strong> produto(s) para conferir · <strong>${duplicados}</strong> com mais de um mapa · <strong>${selecionados}</strong> escolhido(s)${aArquivar?` · <strong class="danger-text">${aArquivar}</strong> mapa(s) serão arquivados`:''}`;
+    $('#queima-mapa-paginacao').textContent=`Página ${conferenciaPagina} de ${totalPaginas} · ${grupos.length} produto(s)${grupos.length!==conferenciaGrupos.length?' no filtro':''}`;
     $('#queima-mapa-anterior').disabled=conferenciaExecutando||conferenciaPagina<=1;
     $('#queima-mapa-proximo').disabled=conferenciaExecutando||conferenciaPagina>=totalPaginas;
-    $('#queima-mapa-marcar-todos').disabled=conferenciaExecutando||!unicos.length||conferenciaItens.length>=1500;
-    lista.innerHTML=visiveis.length?`<table><thead><tr><th>Produto / descrição</th><th>Lote / validade</th><th>Queima</th><th>Mapa / responsável</th><th>Qtd. mapa</th><th>Ação</th></tr></thead><tbody>${visiveis.map(r=>{
-      const multiplos=conferenciaGrupos.find(g=>g[0].queima_id===r.queima_id)?.length>1;
-      const acao=r.tipo_mapa==='funcionario'&&!r.aba_protegida?`<button type="button" class="btn-outline" data-queima-vincular="${H(r.queima_id)}" data-mapa-id="${H(r.mapa_id)}" data-excluir-outros="${multiplos?'1':'0'}" title="${multiplos?'Manter este mapa e arquivar os outros':'Marcar produto como Queima'}">${multiplos?'Manter este mapa / excluir outros':'Marcar como Queima'}</button>`:`<span class="footer-hint">${H(r.aba_protegida?'Aba especial protegida':'Revisar manualmente')}</span>`;
-      return `<tr><td><strong>${H(r.descricao||'Descrição indisponível')}</strong><span class="second">${H(r.codigo_interno||r.ean||'—')}</span></td><td>${H(r.lote)}<span class="second">${H(dataBR(r.validade))}</span></td><td>${H(r.quantidade_queima)}<span class="second">Registro ${H(r.registro_queima||'—')}</span></td><td>${H(r.mapa_nome||'—')}</td><td>${H(r.quantidade_mapa)}</td><td>${acao}</td></tr>`;
-     }).join('')}</tbody></table>`:'<p>Não há itens pendentes. Os registros já marcados foram removidos da conferência.</p>';
+    const aplicar=$('#queima-mapa-aplicar');aplicar.disabled=conferenciaExecutando||!selecionados;
+    aplicar.textContent=selecionados?`Aplicar seleção (${selecionados})`:'Aplicar seleção';
+    lista.innerHTML=pagina.length?pagina.map(g=>{
+     const r=g[0],qid=idGrupo(g),algumSelecionavel=g.some(selecionavel);
+     return `<article class="conf-grupo${g.length>1?' conf-grupo--duplicado':''}${escolhas.has(qid)?' conf-grupo--escolhido':''}"><header><div><strong>${H(r.descricao||'Descrição indisponível')}</strong><span class="second">${H(r.codigo_interno||r.ean||'—')} · Lote ${H(r.lote||'—')} · Validade ${H(dataBR(r.validade))} · Queima: ${H(r.quantidade_queima)} un. · Registro ${H(r.registro_queima||'—')}</span></div>${pill(g.length>1?`${g.length} mapas`:'1 mapa',g.length>1?'amber':'')}</header><div class="conf-opcoes">${g.map(x=>opcao(g,x)).join('')}${algumSelecionavel?`<label class="conf-opcao conf-opcao--nenhuma"><input type="radio" name="conf-${H(qid)}" value="" data-conf-grupo="${H(qid)}" ${escolhas.has(qid)?'':'checked'} ${conferenciaExecutando?'disabled':''}><span class="conf-info">Não mexer agora</span></label>`:'<p class="footer-hint">Só aparece em aba especial protegida: revise manualmente.</p>'}</div></article>`;
+    }).join(''):`<p class="conf-vazio">${conferenciaGrupos.length?'Nenhum produto neste filtro.':'Não há itens pendentes. Os já conferidos saem desta lista.'}</p>`;
    };
    const mostrarConferencia=async(registro=conferenciaRegistro,{reiniciar=false}={})=>{
     conferenciaRegistro=registro;
-    if(reiniciar)conferenciaPagina=1;
-    const resumo=$('#queima-mapa-resumo'),lista=$('#queima-mapa-lista');
-    resumo.textContent='Conferindo itens '+(registro?'do Registro Procfit '+registro:'do Queima')+'…';lista.innerHTML='';
+    if(reiniciar){conferenciaPagina=1;escolhas.clear();$('#queima-mapa-busca').value='';$('#queima-mapa-filtro').value='todos';}
+    $('#queima-mapa-resumo').textContent='Conferindo itens '+(registro?'do Registro Procfit '+registro:'do Queima')+'…';$('#queima-mapa-lista').innerHTML='';
     if(!modal.open)modal.showModal();
     try{
      const caminho='/queima/conferir-mapas'+(registro?'?registro='+encodeURIComponent(registro):'');
-     const resposta=await request(caminho,{timeout:120000,retries:0});
-     const dados=resposta.resultado||{};conferenciaItens=dados.itens||[];
+     const dados=(await request(caminho,{timeout:120000,retries:0})).resultado||{};
      const grupos=new Map();
-     for(const r of conferenciaItens){if(!grupos.has(r.queima_id))grupos.set(r.queima_id,[]);grupos.get(r.queima_id).push(r);}
-     // Mesmo que um item já esteja vinculado, uma duplicidade ainda exige revisão;
-     // somente correspondências únicas vinculadas saem da fila.
+     for(const r of dados.itens||[]){if(!grupos.has(r.queima_id))grupos.set(r.queima_id,[]);grupos.get(r.queima_id).push(r);}
+     // Correspondência única já vinculada sai da fila; duplicidade continua até a escolha.
      conferenciaGrupos=[...grupos.values()].filter(g=>g.length>1||g[0].lancamento_id!==g[0].mapa_id);
-     if(dados.total>conferenciaItens.length)$('#queima-mapa-progress').textContent='A consulta atingiu o limite de resultados; use o filtro por Registro Procfit para processar com segurança.';
-     else $('#queima-mapa-progress').textContent='';
+     const existentes=new Set(conferenciaGrupos.map(idGrupo));for(const k of [...escolhas.keys()])if(!existentes.has(k))escolhas.delete(k);
+     $('#queima-mapa-progress').textContent=dados.total>(dados.itens||[]).length?'A consulta atingiu o limite de resultados; filtre por Registro Procfit para ver todos.':'';
      renderConferencia();
-    }catch(err){resumo.textContent='Falha na conferência: '+err.message;}
+    }catch(err){$('#queima-mapa-resumo').textContent='Falha na conferência: '+err.message;}
    };
    checkBtn.onclick=()=>mostrarConferencia('',{reiniciar:true});
    checkBtn.addEventListener('conferir-registro-xls',e=>mostrarConferencia(e.detail?.registro||'',{reiniciar:true}));
    $('#queima-mapa-fechar').onclick=()=>{if(!conferenciaExecutando)modal.close();};
-   $('#queima-mapa-anterior').onclick=()=>{conferenciaPagina--;renderConferencia();};
-   $('#queima-mapa-proximo').onclick=()=>{conferenciaPagina++;renderConferencia();};
-   $('#queima-mapa-marcar-todos').onclick=async()=>{
-    if(conferenciaExecutando||conferenciaItens.length>=1500)return;
-    const elegiveis=conferenciaGrupos.filter(g=>g.length===1&&g[0].tipo_mapa==='funcionario'&&!g[0].aba_protegida).map(g=>g[0]);
-    if(!elegiveis.length)return;
-    if(!await confirmDialog('Marcar todos como Queima',`Confirmar ${elegiveis.length} produto(s) com correspondência única? Nenhum mapa será excluído e nenhuma quantidade será descontada. Os duplicados continuarão aguardando escolha manual.`))return;
-    conferenciaExecutando=true;renderConferencia();let ok=0;const falhas=[];
+   modal.addEventListener('cancel',e=>{if(conferenciaExecutando)e.preventDefault();});
+   $('#queima-mapa-anterior').onclick=()=>{conferenciaPagina--;renderConferencia();$('#queima-mapa-lista').scrollTop=0;};
+   $('#queima-mapa-proximo').onclick=()=>{conferenciaPagina++;renderConferencia();$('#queima-mapa-lista').scrollTop=0;};
+   $('#queima-mapa-busca').oninput=()=>{conferenciaPagina=1;renderConferencia();};
+   $('#queima-mapa-filtro').onchange=()=>{conferenciaPagina=1;renderConferencia();};
+   $('#queima-mapa-sel-unicos').onclick=()=>{for(const g of conferenciaGrupos)if(g.length===1&&selecionavel(g[0]))escolhas.set(idGrupo(g),g[0].mapa_id);renderConferencia();};
+   $('#queima-mapa-limpar').onclick=()=>{escolhas.clear();renderConferencia();};
+   $('#queima-mapa-lista').onchange=e=>{
+    const radio=e.target.closest('[data-conf-grupo]');if(!radio||conferenciaExecutando)return;
+    if(radio.value)escolhas.set(radio.dataset.confGrupo,radio.value);else escolhas.delete(radio.dataset.confGrupo);
+    const topo=$('#queima-mapa-lista').scrollTop;renderConferencia();$('#queima-mapa-lista').scrollTop=topo;
+   };
+   $('#queima-mapa-aplicar').onclick=async()=>{
+    if(conferenciaExecutando||!escolhas.size)return;
+    const porId=new Map(conferenciaGrupos.map(g=>[idGrupo(g),g]));
+    const itens=[...escolhas].filter(([q])=>porId.has(q)).map(([queima_id,mapa_id])=>({queima_id,mapa_id,excluir_outros:porId.get(queima_id).length>1}));
+    const aArquivar=itens.reduce((s,i)=>s+arquivaveis(porId.get(i.queima_id)),0);
+    if(!await confirmDialog('Aplicar seleção',`Vincular ${itens.length} produto(s) do Queima ao mapa escolhido${aArquivar?` e ARQUIVAR ${aArquivar} lançamento(s) de mapa não marcados (mesmo produto, lote e validade)`:''}? Nenhuma quantidade é descontada; o histórico registra tudo. Produtos sem escolha não mudam.`))return;
+    conferenciaExecutando=true;renderConferencia();let vinculados=0,arquivados=0;const falhas=[];
     try{
-     for(const r of elegiveis){
-      $('#queima-mapa-progress').textContent=`Marcando ${ok+falhas.length+1} de ${elegiveis.length}…`;
-      try{await request('/queima/conferir-mapas',{method:'POST',body:{queima_id:r.queima_id,mapa_id:r.mapa_id,excluir_outros:false,confirmacao:true},timeout:120000,retries:0});ok++;}
-      catch(err){falhas.push(`${r.descricao||r.codigo_interno||r.ean}: ${err.message}`);}
+     for(let i=0;i<itens.length;i+=LOTE){
+      const parte=itens.slice(i,i+LOTE);
+      $('#queima-mapa-progress').textContent=`Aplicando ${Math.min(i+LOTE,itens.length)} de ${itens.length}…`;
+      try{const r=(await request('/queima/conferir-mapas/lote',{method:'POST',body:{itens:parte,confirmacao:true},timeout:65000,retries:0})).resultado||{};
+       vinculados+=r.vinculados||0;arquivados+=r.arquivados||0;falhas.push(...(r.falhas||[]));}
+      catch(err){falhas.push(...parte.map(p=>({queima_id:p.queima_id,erro:err.message})));}
      }
     }finally{
      conferenciaExecutando=false;
+     for(const [q] of escolhas)if(!falhas.some(f=>f.queima_id===q))escolhas.delete(q);
      await mostrarConferencia(conferenciaRegistro);
-     $('#queima-mapa-progress').textContent=`${ok} marcado(s). ${falhas.length} falha(s).`+(falhas.length?' '+falhas.slice(0,3).join(' | '):'');
+     const nomes=falhas.slice(0,3).map(f=>(porId.get(f.queima_id)?.[0]?.descricao||'item')+': '+f.erro);
+     $('#queima-mapa-progress').textContent=`${vinculados} produto(s) vinculado(s), ${arquivados} mapa(s) arquivado(s).`+(falhas.length?` ${falhas.length} falha(s) — continuam selecionadas para tentar de novo: ${nomes.join(' | ')}`:'');
+     toast(falhas.length?`Conferência aplicada com ${falhas.length} falha(s). Veja no modal.`:`Conferência aplicada: ${vinculados} vinculado(s), ${arquivados} arquivado(s).`,!!falhas.length);
     }
-   };
-   $('#queima-mapa-lista').onclick=async e=>{
-    const botao=e.target.closest('[data-queima-vincular]');if(!botao||conferenciaExecutando)return;
-    const excluir=botao.dataset.excluirOutros==='1';
-    const mensagem=excluir?'Manter este lançamento no mapa escolhido e marcar Queima? Os OUTROS mapas do mesmo produto, lote e validade serão arquivados (exclusão lógica). O mapa escolhido e a quantidade dele não serão alterados.':'Manter o produto no Queima e também no mapa escolhido, sem descontar quantidades? Será acrescentada apenas a indicação Queima.';
-    if(!await confirmDialog(excluir?'Escolher mapa e excluir duplicidades':'Marcar produto como no Queima',mensagem))return;
-    botao.disabled=true;
-    try{
-     await request('/queima/conferir-mapas',{method:'POST',body:{queima_id:botao.dataset.queimaVincular,mapa_id:botao.dataset.mapaId,excluir_outros:excluir,confirmacao:true}});
-     toast(excluir?'Mapa escolhido mantido e demais correspondências arquivadas.':'Vínculo confirmado sem alterar quantidades.');
-     await mostrarConferencia(conferenciaRegistro);
-    }catch(err){toast('Não foi possível confirmar: '+err.message,true);botao.disabled=false;}
-   };
-   const recuperarDialog=$('#queima-recuperacao-dialog');
+   };   const recuperarDialog=$('#queima-recuperacao-dialog');
    const mostrarRecuperacao=async()=>{
     const resumo=$('#queima-recuperacao-resumo'),lista=$('#queima-recuperacao-lista');
     if(!recuperarDialog.open)recuperarDialog.showModal();

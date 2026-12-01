@@ -1120,6 +1120,33 @@ async function conferirQueimaMapa(req,actor,body,query){
  }
  throw bad('Método não permitido.',405);
 }
+// V96: aplica várias escolhas da conferência de uma vez (até 40 por chamada). Cada item usa a MESMA função
+// vincular_queima_mapa_v76 (mesmas regras: abas protegidas nunca são arquivadas; nenhuma quantidade muda).
+// Um item que falhar não interrompe os demais; as falhas voltam na resposta.
+export const LIMITE_LOTE_CONFERENCIA=40;
+async function conferirQueimaMapaLote(req,actor,body){
+ admin(actor);const loja=actorLoja(actor,body.loja);
+ if(req.method!=='POST')throw bad('Método não permitido.',405);
+ if(body.confirmacao!==true)throw bad('Confirme a ação no modal.',422);
+ const itens=body.itens;
+ if(!Array.isArray(itens)||!itens.length||itens.length>LIMITE_LOTE_CONFERENCIA)throw bad(`Envie de 1 a ${LIMITE_LOTE_CONFERENCIA} escolhas por vez.`,422);
+ const uid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i,vistos=new Set();
+ for(const it of itens){
+  if(!it||!uid.test(norm(it.queima_id))||!uid.test(norm(it.mapa_id)))throw bad('Identificadores inválidos no lote.',422);
+  if(vistos.has(it.queima_id))throw bad('O mesmo produto do Queima aparece duas vezes no lote.',422);
+  vistos.add(it.queima_id);
+ }
+ let vinculados=0,arquivados=0;const falhas=[];
+ for(const it of itens){
+  try{
+   const r=await db('rpc/vincular_queima_mapa_v76',{method:'POST',body:{p_loja_id:loja,p_usuario_id:actor.id,p_queima_id:it.queima_id,p_mapa_id:it.mapa_id,p_excluir_outros:it.excluir_outros===true}});
+   vinculados++;arquivados+=Number(r?.outros_mapas_arquivados)||0;
+  }catch(err){falhas.push({queima_id:it.queima_id,erro:err.message});}
+ }
+ await audit(actor,'vincular_queima_mapa_lote_v96',{total:itens.length,vinculados,arquivados,falhas:falhas.length,
+  itens:itens.map(i=>({queima_id:i.queima_id,mapa_mantido:i.mapa_id,excluir_outros:i.excluir_outros===true}))});
+ return {sucesso:true,resultado:{vinculados,arquivados,falhas}};
+}
 async function sinalizacoesQueimaMapa(req,actor){
  const loja=actorLoja(actor);
  const dados=await db('rpc/sinalizacoes_mapa_queima_v76',{method:'POST',body:{p_loja_id:loja,p_usuario_id:actor.id}});
@@ -1412,6 +1439,7 @@ async function handle(req){
   }
   if(pathname==='/mapas/encaminhar'&&req.method==='POST')return encaminharMapa(req,actor,body);
   if(pathname==='/queima/sugestoes'&&req.method==='GET')return sugestoesResponsavelQueima(req,actor,query);
+  if(pathname==='/queima/conferir-mapas/lote'&&req.method==='POST')return conferirQueimaMapaLote(req,actor,body);
   if(pathname==='/queima/conferir-mapas'&&['GET','POST'].includes(req.method))return conferirQueimaMapa(req,actor,body,query);
   if(pathname==='/mapas/sinalizacoes-queima'&&req.method==='GET')return sinalizacoesQueimaMapa(req,actor);
   if(pathname==='/queima/recuperar-conferencia-antiga'&&['GET','POST'].includes(req.method))return recuperarConferenciaAntiga(req,actor,body);

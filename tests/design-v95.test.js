@@ -17,6 +17,16 @@ test('menus de ações: principais sempre visíveis, demais vão para o menu, or
   assert.equal(LIMITE_LINHA, 1);
 });
 
+test('limite 0: todas as ações vão para o menu (Funcionários: Concluir mapa fica dentro do "⋯")', () => {
+  const u = n => [{ nome: n }];
+  const { visiveis, escondidas } = separarVisiveis(['Concluir mapa', 'Matrícula', 'Editar nome'].map(u), 0, () => false);
+  assert.equal(visiveis.length, 0); assert.deepEqual(escondidas.map(x => x[0].nome), ['Concluir mapa', 'Matrícula', 'Editar nome']);
+  const usu = readFileSync(new URL('../public/assets/telas/usuarios.js', import.meta.url), 'utf8');
+  assert.match(usu, /<td class="row-actions" data-acoes-visiveis="0">\$\{acaoCiclo\(u\)\}/);
+  const mod = readFileSync(new URL('../public/assets/organizar-acoes.js', import.meta.url), 'utf8');
+  assert.match(mod, /separarVisiveis\(unidades, limite, el => limite > 0 && /);
+});
+
 test('menus só reposicionam os mesmos botões (nada é recriado) e ficam dentro da mesma barra/célula', () => {
   const mod = readFileSync(new URL('../public/assets/organizar-acoes.js', import.meta.url), 'utf8');
   assert.match(mod, /item\.append\(\.\.\.u\)/);
