@@ -39,6 +39,9 @@ Depois faça o push (GitHub Desktop) e reabra o app no celular.
   O tipo é reconhecido pelo conteúdo; as linhas passam pela MESMA interpretação do XLSX (colunas B, H, I, J, L).
 - Leitor novo `public/assets/xls-linhas.js`: trata textos divididos entre registros CONTINUE (comuns em relatórios
   grandes), LABEL BIFF5/BIFF8 e resultados de fórmula. Testado com um relatório real de 1.242 itens (70 ms).
+- **V97 (correção):** o .xls começa direto no cabeçalho (linha 1), mas a API e o banco exigem dados a partir da linha 4
+  (padrão do .xlsx, que tem 2 linhas de título). A numeração do .xls é alinhada à do .xlsx (cabeçalho na linha 3).
+  Antes dava "Linha S inválida no relatório" já no 1º lote. Nenhuma regra da conferência mudou.
 
 ## Prazo de retirada para produto na Queima
 - Produto da seção **NUTRIÇÃO** que está **na Queima** só aparece como **"Retirar"** com **3 dias ou menos**.

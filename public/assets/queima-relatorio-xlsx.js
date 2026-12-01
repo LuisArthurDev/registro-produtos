@@ -108,13 +108,21 @@ export function interpretarRelatorioQueimaLinhas(linhas,{loja=''}={}){
  if(!resumo.total)throw Error('Nenhum produto com aprovação S/N encontrado neste relatório.');
  return {itens:items,resumo,colunas:{produto:'B',validade:'H',aprovado:'I',quantidade:'J',preco:'L'},sem_lote:true,sem_registro:true};
 }
+/** O .xlsx do Procfit tem 2 linhas de título e o cabeçalho na linha 3; o .xls começa direto no cabeçalho (linha 1).
+ * A API e o banco exigem linha >= 4 para dados (padrão do .xlsx). Desloca a numeração do .xls para o cabeçalho
+ * ficar na linha 3: o mesmo relatório gera os mesmos números nos dois formatos. Nenhum dado muda. */
+export function alinharNumeracaoXls(linhas){
+ const cab=linhas.find(r=>normalize(r.colunas[1])==='produto'&&normalize(r.colunas[7])==='data de validade');
+ const desloca=cab?Math.max(0,3-cab.linha):0;
+ return desloca?linhas.map(r=>({...r,linha:r.linha+desloca})):linhas;
+}
 export async function lerRelatorioQueimaXlsx(file,{loja=''}={}){
  // V96: aceita também o .xls (Excel 97–2003) exportado pelo Procfit. O tipo é reconhecido pelo CONTEÚDO;
  // as linhas vão para a MESMA interpretação do XLSX (colunas B, H, I, J e L).
  if(!/\.xlsx?$/i.test(String(file?.name)))throw Error('Selecione o relatório .xls ou .xlsx do Procfit.');
  if(file.size>16*1024*1024)throw Error('Relatório maior que 16 MB.');
  const bytes=new Uint8Array(await file.arrayBuffer());
- if(ehXls(bytes))return interpretarRelatorioQueimaLinhas(lerLinhasXls(bytes),{loja});
+ if(ehXls(bytes))return interpretarRelatorioQueimaLinhas(alinharNumeracaoXls(lerLinhasXls(bytes)),{loja});
  const sheet=xml(await getZipEntry(bytes,'xl/worksheets/sheet1.xml'));
  let strings=[];
  try{

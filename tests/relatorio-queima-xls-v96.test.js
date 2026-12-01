@@ -46,6 +46,9 @@ test('V96: botão aceita .xls e .xlsx; arquivo .xls vai para o leitor novo', asy
   const arquivo = { name: 'relatorio.xls', size: relatorio.length, arrayBuffer: async () => relatorio.buffer.slice(relatorio.byteOffset, relatorio.byteOffset + relatorio.length) };
   const r = await lerRelatorioQueimaXlsx(arquivo, { loja: '151' });
   assert.equal(r.itens.length, 2);
+  // Numeração alinhada ao .xlsx (cabeçalho na linha 3): 1º dado = linha 4, exigido pela API/banco (linha >= 4).
+  assert.deepEqual(r.itens.map(i => i.linha), [4, 5]);
+  assert.ok(r.itens.every(i => i.linha >= 4));
   await assert.rejects(lerRelatorioQueimaXlsx({ name: 'relatorio.pdf', size: 10, arrayBuffer: async () => new ArrayBuffer(10) }), /\.xls ou \.xlsx/);
   const app = fonteApp();
   assert.match(app, /id="queima-relatorio-file" accept="\.xls,\.xlsx,/);
