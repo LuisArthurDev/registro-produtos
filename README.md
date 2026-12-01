@@ -1,14 +1,20 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V94** (dezembro/2026).
+Versão atual: **V95** (dezembro/2026).
 
 ```
 GitHub Pages (/docs)  ──redireciona──>  Vercel: public/ (site/PWA) + api/ (API)
                                                     └──> Supabase: Postgres + RLS
 ```
 
-## Novidade da V94
+## Novidade da V95
+
+Revisão de design sem mudar funções: ações agrupadas em **Mais ações ▾** e **⋯**, "Retirar · N dias" no lugar de "Vencido"
+para o que ainda não venceu, Queima com situações por extenso, menu lateral agrupado, letras maiores e Lançamentos
+no celular com o botão Registrar fixo. Sem SQL nova. Guia: [ATUALIZAR-V95.md](documentacao/historico/ATUALIZAR-V95.md).
+
+## V94
 
 A finalização do mapa do ciclo (20 → 19) passou para o **conferente**: botões **Concluir mapa** / **Retomar mapa**
 nas ações da aba **Funcionários**, com a coluna *Mapa do ciclo*. Saiu da página de Lançamentos do funcionário.

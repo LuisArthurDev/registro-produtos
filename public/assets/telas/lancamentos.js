@@ -6,7 +6,7 @@ export function telaLancamentos(ctx, ...args) {
 async function lancamentos(emModal=false){
  const saved=state.pending;
  const notice=saved?`<div class="notice warn">Existe uma solicitação ainda não confirmada neste dispositivo (EAN ${H(saved.ean)}). Use <strong>Retomar tentativa</strong> antes de criar outra.</div>`:'';
- const standaloneActions=IS_LAUNCH_PAGE?`<a class="btn-outline" href="/visualizacao.html">◫ Visualizar meu mapa</a>${(isAdmin()||isGerente())?'<a class="btn-outline" href="/#dashboard">← Painel</a>':''}<button type="button" class="btn-outline" id="launch-logout-standalone">Sair da conta</button>`:'';
+ const standaloneActions=IS_LAUNCH_PAGE?`<a class="btn-outline" href="/visualizacao.html">◫ Visualizar meu mapa</a>${(isAdmin()||isGerente())?'<a class="btn-outline" href="/#dashboard">← Painel</a>':''}<button type="button" class="link-sair" id="launch-logout-standalone" data-no-action-icon>Sair da conta</button>`:'';
  const specialOptions=special.map(m=>`<option value="${H(m)}">${H(m)}</option>`).join('');
  // Os administradores podem registrar diretamente nos mapas de funcionários ativos.
  // Gerentes mantêm apenas as abas especiais, respeitando suas permissões.

@@ -91,12 +91,18 @@ export function classeDaAcao(label,button){
 function decorate(button){
  if(button.closest('#login-screen,#menu,.sidebar,.side-bottom,.page-subnav,.compare-tabs,.view-tabs,.view-month-modes,.mode-selector,.tab-list,[role=tablist]')||button.matches('[data-no-action-icon],[role=tab],[data-view-tab],[data-loss-tab],#btn-login,#btn-revalidar-sessao'))return;
  if(button.dataset.iconAction==='1'&&button.querySelector('svg[data-action-svg]'))return;
- const original=button.dataset.iconAction==='1' ? (button.innerText||button.textContent||button.getAttribute('aria-label')||'') : (button.getAttribute('aria-label')||button.getAttribute('title')||button.innerText||button.textContent||'');
+ // V95: botões com texto visível ([data-icon-keep-label]) mostram o PRÓPRIO texto; o title continua só como dica.
+ // Antes o title longo virava o texto do botão (ex.: "Conferir duplicidades entre Queima e Mapa de Validade").
+ const textoProprio=(button.innerText||button.textContent||'').trim();
+ const original=button.dataset.iconAction==='1' ? (button.innerText||button.textContent||button.getAttribute('aria-label')||'')
+  : button.hasAttribute('data-icon-keep-label') ? (button.getAttribute('aria-label')||textoProprio||button.getAttribute('title')||'')
+  : (button.getAttribute('aria-label')||button.getAttribute('title')||button.innerText||button.textContent||'');
+ const dica=button.getAttribute('title');
  const label=String(original).replace(/\s+/g,' ').trim();
  if(!label)return;
  const kind=detectarAcao(label,button),variant=classeDaAcao(label,button);
  // Quando o título muda (por exemplo, Aprovar -> Aprovado), a ação também muda.
- button.setAttribute('aria-label',label);button.setAttribute('title',label);button.dataset.iconAction='1';
+ button.setAttribute('aria-label',label);button.setAttribute('title',button.hasAttribute('data-icon-keep-label')&&dica?dica:label);button.dataset.iconAction='1';
  button.classList.add('icon-action','icon-action--'+variant);
  for(const cls of ['neutral','danger','success','warning'])if(cls!==variant)button.classList.remove('icon-action--'+cls);
  // Ações principais e comandos com nome explícito nunca perdem o texto.
