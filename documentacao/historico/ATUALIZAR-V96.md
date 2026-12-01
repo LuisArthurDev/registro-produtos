@@ -1,0 +1,30 @@
+# V96 — Importação de Queima sem "tempo excedido", sinalização do mapa e correções de layout
+
+## Ordem de instalação (Supabase → SQL Editor)
+1. `supabase/044_indice_codigo_interno_produtos_v96.sql` — **resolve o "tempo excedido" na importação de Queima ODS**
+   (só cria um índice; pode rodar a qualquer momento, inclusive antes do deploy).
+2. `supabase/043_pedido_finalizacao_mapa_v96.sql` — pedidos de finalização do mapa feitos pelo funcionário.
+3. Se ainda não rodou: `041` (V93) e `042` (V94).
+Depois faça o push (GitHub Desktop) e reabra o app no celular.
+
+## Importação de Queima ODS
+- **Causa:** a tela enviava todas as linhas (até 3000) numa chamada só; o banco procurava cada produto pelo
+  código interno sem zeros à esquerda **sem índice**, lendo o catálogo inteiro a cada linha. Passava dos 26 s da API.
+- **Correções:** índice na SQL 044 (acelera também a conciliação do relatório XLSX); envio em **partes de 150 linhas**
+  com progresso; limite da API para essa chamada passou a 55 s.
+- Se uma parte falhar, a mensagem diz qual. **Repetir a importação é seguro**: linhas do mesmo Registro já gravadas
+  são ignoradas ("já importado").
+
+## Mapa do ciclo: funcionário sinaliza, conferente aceita
+- Lançamentos (funcionário): quadro **Mapa do ciclo** com **Sinalizar mapa finalizado** e a situação
+  (aguardando o conferente / revisão pedida / finalizado).
+- Funcionários (conferente): *Aguardando aceite* com **Aceitar** e **Recusar**; aviso "N mapa(s) aguardando seu aceite";
+  **Concluir mapa** direto e **Retomar** continuam. Dashboard mostra "Aguardando aceite" / "Revisão pedida".
+
+## Layout
+- Menus de ações usam o mesmo componente do "⋯" da Queima e abrem para o lado que cabe na tela.
+- Tabela da Queima não sai mais do cartão (11 colunas somando 100%); filtros e títulos sem sobreposição.
+
+## Verificação
+- `npm run check`: lint sem erros, 445/445 testes.
+- **Não testado** com o Supabase real nem com um ODS real: importe um relatório grande e confira o total no aviso.

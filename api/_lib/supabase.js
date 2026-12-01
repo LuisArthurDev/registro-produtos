@@ -19,7 +19,8 @@ async function db(table,{method='GET',params={},body,prefer,range}={}) {
   let resp;
   try{
     resp=await fetch(endpoint,{method,headers,body:body===undefined?undefined:JSON.stringify(body),
-      signal:AbortSignal.timeout(table==='rpc/conciliar_queima_relatorio_v43'?55000:26000)});
+      // Importação e conciliação da Queima processam muitas linhas por chamada: limite maior (Vercel: 60 s).
+      signal:AbortSignal.timeout(['rpc/conciliar_queima_relatorio_v43','rpc/importar_queima_xls_v40'].includes(table)?55000:26000)});
   }catch(err){
     const tempo=err?.name==='AbortError'||err?.name==='TimeoutError';
     const problem=bad(tempo?'Supabase demorou mais que o limite da consulta. Nenhum resultado de conferência foi confirmado.':'Não foi possível conectar ao Supabase. Consulte os logs do Vercel.',tempo?504:table==='rpc/conciliar_queima_relatorio_v43'?502:500);

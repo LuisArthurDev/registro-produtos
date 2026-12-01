@@ -508,8 +508,17 @@ async function generic(pathname,title){
     }catch(err){preparado=null;toast('Não foi possível ler o ODS: '+err.message,true);}
    };
    confirm.onclick=async()=>{if(!preparado)return;confirm.disabled=true;
-    try{const {registro,itens}=preparado;const res=await request('/queima/importar-xls',{method:'POST',body:{registro,itens},timeout:120000,retries:0});
-      const r=res.resultado||{};dlg.close();preparado=null;
+    try{const {registro,itens}=preparado;
+      // V96: envia em partes de 150 linhas (antes, até 3000 numa chamada só → "tempo excedido").
+      // Repetir é seguro: a função ignora linhas do mesmo Registro já importadas (contam como "já importado").
+      const TAMANHO_PARTE=150,partes=[];for(let i=0;i<itens.length;i+=TAMANHO_PARTE)partes.push(itens.slice(i,i+TAMANHO_PARTE));
+      const r={};const somar=x=>{for(const [k,v] of Object.entries(x||{}))if(typeof v==='number'&&k!=='total')r[k]=(r[k]||0)+v;};
+      for(let n=0;n<partes.length;n++){
+        $('#queima-import-summary').textContent=`Importando parte ${n+1} de ${partes.length} (${Math.min((n+1)*TAMANHO_PARTE,itens.length)} de ${itens.length} linhas)… Não feche esta janela.`;
+        try{const res=await request('/queima/importar-xls',{method:'POST',body:{registro,itens:partes[n]},timeout:65000,retries:0});somar(res.resultado);}
+        catch(err){throw new Error(`parte ${n+1} de ${partes.length} (linhas ${partes[n][0].linha}–${partes[n].at(-1).linha}): ${err.message}. As partes anteriores já foram gravadas; repetir a importação é seguro (linhas já importadas são ignoradas)`);}
+      }
+      dlg.close();preparado=null;
       toast(`Registro ${registro}: ${r.importados||0} lançado(s); ${r.ignorados_vencidos||0} vencido(s), ${r.ignorados_prazo_insuficiente||0} com menos de 7 dias, ${r.ignorados_duplicados||0} já importado(s), ${r.ignorados_sem_catalogo||0} sem catálogo, ${r.ignorados_formula_especial||0} Fórmula(s) Especial(is), ${r.ignorados_abas_especiais||0} de abas especiais e ${r.ignorados_invalidos||0} inválidos ignorados.`);
       await renderRoute(state.route);
       // Conferência automática SOMENTE do registro importado; não movimenta nem exclui mapas.
