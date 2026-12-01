@@ -2,6 +2,7 @@
  * interpreta colunas pela posição e pelo cabeçalho da linha 3. Sem bibliotecas/CDNs.
  * NÃO contém LOTE ou REGISTRO. O sistema deve evitar correspondências ambíguas.
  */
+import { ehXls, lerLinhasXls } from './xls-linhas.js';
 const NS='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const normalize=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 const asString=x=>String(x??'').trim();
@@ -108,9 +109,12 @@ export function interpretarRelatorioQueimaLinhas(linhas,{loja=''}={}){
  return {itens:items,resumo,colunas:{produto:'B',validade:'H',aprovado:'I',quantidade:'J',preco:'L'},sem_lote:true,sem_registro:true};
 }
 export async function lerRelatorioQueimaXlsx(file,{loja=''}={}){
- if(!/\.xlsx$/i.test(String(file?.name)))throw Error('Selecione o relatório .xlsx do Procfit.');
- if(file.size>12*1024*1024)throw Error('Relatório maior que 12 MB.');
+ // V96: aceita também o .xls (Excel 97–2003) exportado pelo Procfit. O tipo é reconhecido pelo CONTEÚDO;
+ // as linhas vão para a MESMA interpretação do XLSX (colunas B, H, I, J e L).
+ if(!/\.xlsx?$/i.test(String(file?.name)))throw Error('Selecione o relatório .xls ou .xlsx do Procfit.');
+ if(file.size>16*1024*1024)throw Error('Relatório maior que 16 MB.');
  const bytes=new Uint8Array(await file.arrayBuffer());
+ if(ehXls(bytes))return interpretarRelatorioQueimaLinhas(lerLinhasXls(bytes),{loja});
  const sheet=xml(await getZipEntry(bytes,'xl/worksheets/sheet1.xml'));
  let strings=[];
  try{

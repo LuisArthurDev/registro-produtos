@@ -34,6 +34,12 @@ Depois faça o push (GitHub Desktop) e reabra o app no celular.
   (mesmo funcionário ou funcionários diferentes) e os mais antigos ficam para arquivar. A confirmação resume tudo;
   **Cancelar** deixa a seleção marcada para revisão. Cada opção mostra a data do lançamento.
 
+## Conferir relatório: agora também .XLS
+- **Conferir relatório** e **Primeira importação** aceitam o **.xls** (Excel 97–2003) exportado pelo Procfit, além do .xlsx.
+  O tipo é reconhecido pelo conteúdo; as linhas passam pela MESMA interpretação do XLSX (colunas B, H, I, J, L).
+- Leitor novo `public/assets/xls-linhas.js`: trata textos divididos entre registros CONTINUE (comuns em relatórios
+  grandes), LABEL BIFF5/BIFF8 e resultados de fórmula. Testado com um relatório real de 1.242 itens (70 ms).
+
 ## Prazo de retirada para produto na Queima
 - Produto da seção **NUTRIÇÃO** que está **na Queima** só aparece como **"Retirar"** com **3 dias ou menos**.
   Nas outras seções, estar na Queima não muda o prazo: 15 dias (alimentos/conveniência/nutrição fora da Queima) e 60 dias (demais).
