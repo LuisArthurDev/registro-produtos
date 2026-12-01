@@ -1289,7 +1289,7 @@ async function conciliarRelatorioQueima(req,actor,body){
  }
  if(!simular)await audit(actor,primeiro?'primeira_importacao_queima_v80':funcao,
   {total:itens.length,contagem:result?.contagem});
- return {sucesso:true,resultado:{...result,primeira_carga:primeiro}};
+ return {sucesso:true,resultado:{...result,primeira_carga:primeiro,...(!primeiro&&funcao==='conferir_aprovacoes_queima_v80'?{conferencia_antiga:true}:{})}};
 }
 async function relancarQueima(req,actor,body){
   admin(actor); const loja=actorLoja(actor,body.loja);

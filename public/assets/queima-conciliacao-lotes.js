@@ -8,16 +8,17 @@ export function dividirQueimaEmLotes(itens,tamanho=TAM_LOTE_QUEIMA){
  return lotes;
 }
 export function somarContagensQueima(resultados){
- const contagem={},amostras=[];let total=0,criados=0,semPreco=0,desempatados=0;
+ const contagem={},amostras=[];let total=0,criados=0,semPreco=0,desempatados=0,antiga=false;
  for(const resposta of resultados){
   const obj=resposta?.resultado||resposta||{};
   total+=Number(obj.total_aprovados)||0;criados+=Number(obj.criados)||0;
   // V97 (SQL 046): informativos; não entram nas ações.
   semPreco+=Number(obj.aprovados_sem_preco)||0;desempatados+=Number(obj.desempatados)||0;
+  if(obj.conferencia_antiga===true)antiga=true;
   for(const [chave,n] of Object.entries(obj.contagem||{}))contagem[chave]=(contagem[chave]||0)+(Number(n)||0);
   for(const x of obj.amostras||[]){if(amostras.length<100)amostras.push(x);}
  }
- return {total_aprovados:total,contagem,amostras,criados,aprovados_sem_preco:semPreco,desempatados};
+ return {total_aprovados:total,contagem,amostras,criados,aprovados_sem_preco:semPreco,desempatados,...(antiga?{conferencia_antiga:true}:{})};
 }
 export async function executarQueimaEmLotes(itens,requestLote,{simular=true,progresso=()=>{},tamanho=TAM_LOTE_QUEIMA}={}){
  const lotes=dividirQueimaEmLotes(itens,tamanho),respostas=[];

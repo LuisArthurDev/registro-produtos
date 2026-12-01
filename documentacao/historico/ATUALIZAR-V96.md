@@ -64,3 +64,6 @@ Depois faça o push (GitHub Desktop) e reabra o app no celular.
 - Relatório .xls: numeração de linhas alinhada ao .xlsx (ver acima).
 - **Conferir relatório (Queima) aprova mais:** nova função `conferir_aprovacoes_queima_v97` (SQL **046**). Regra: coluna I = **S** + **mesmo item** (código interno direto ou pelo EAN do catálogo) + **mesma validade** → aprova. Preço não é exigido (se o relatório trouxer e o site não tiver, só preenche o vazio; aprovado sem preço mostra "Preço pendente"). Relançados/excluídos não concorrem (antes viravam "ambíguo"). Vários pendentes iguais: escolhe pelo dia do lançamento, depois quantidade, depois o mais antigo. A n-ésima linha S do mesmo produto + validade só aprova se houver menos de n aprovados — rodar o mesmo relatório de novo não aprova a mais. Sem o SQL 046 a API usa a v80 antiga.
 - **SQL a rodar no Supabase:** `supabase/045_apagar_queima_e_mapa_v97.sql` e `supabase/046_conferencia_queima_desempate_v97.sql` (sem ele, o botão Apagar avisa que a função não está instalada; nada é apagado).
+
+## V98
+- Prévia do **Conferir relatório** avisa em destaque ("Conferência antiga em uso") quando o SQL 046 não está instalado e a API caiu na função v80 — antes caía em silêncio e os itens iguais apareciam como "ambíguo".

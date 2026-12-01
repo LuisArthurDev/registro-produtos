@@ -41,4 +41,12 @@ test('V97: API usa a v97 e cai para a v80 se o SQL 046 não estiver instalado', 
 test('V97: soma de lotes acumula aprovados sem preço e desempatados', () => {
   const r = somarContagensQueima([{ contagem: { aprovar_existente: 2 }, aprovados_sem_preco: 1, desempatados: 1 }, { contagem: { aprovar_existente: 1, ja_aprovado: 1 }, aprovados_sem_preco: 1 }]);
   assert.deepEqual([r.contagem.aprovar_existente, r.contagem.ja_aprovado, r.aprovados_sem_preco, r.desempatados], [3, 1, 2, 1]);
+  assert.equal(r.conferencia_antiga, undefined);
+  assert.equal(somarContagensQueima([{ contagem: {} }, { contagem: { ambiguo: 1 }, conferencia_antiga: true }]).conferencia_antiga, true);
+});
+
+test('V97: sem o SQL 046 a prévia avisa que a conferência antiga está em uso', () => {
+  assert.match(api, /funcao==='conferir_aprovacoes_queima_v80'\?\{conferencia_antiga:true\}/);
+  const tela = readFileSync(new URL('../public/assets/telas/generic.js', import.meta.url), 'utf8');
+  assert.match(tela, /apenasConferir&&dados\.conferencia_antiga\?'<div class="notice warn" role="alert"><strong>Conferência antiga em uso\.<\/strong>/);
 });
