@@ -86,12 +86,15 @@ test('V94: desfazer remove só o ciclo atual daquele funcionário e registra no 
 });
 
 test('V94: botão nas ações da aba Funcionários; saiu da página de Lançamentos', () => {
-  assert.match(usuariosTela, /data-icon-keep-label data-staff-ciclo-concluir="\$\{H\(u\.id\)\}" aria-label="Concluir mapa"/);
-  assert.match(usuariosTela, /data-icon-keep-label data-staff-ciclo-desfazer="\$\{H\(u\.id\)\}" aria-label="Retomar mapa"/);
+  assert.match(usuariosTela, /data-icon-keep-label data-staff-ciclo-\$\{acao\}="\$\{H\(id\)\}" aria-label="\$\{rotulo\}"/);
+  assert.match(usuariosTela, /botaoCiclo\('concluir',u\.id,'Concluir mapa'/);
+  assert.match(usuariosTela, /botaoCiclo\('desfazer',u\.id,'Retomar mapa'/);
   assert.match(usuariosTela, /'Mapa do ciclo'/);
-  assert.match(usuariosTela, /request\('\/mapa-ciclo',\{method:concluir\?'POST':'DELETE',body:\{funcionario_id:u\.id,confirmar:true\}\}\)/);
+  assert.match(usuariosTela, /request\(acao==='negar'\?'\/mapa-ciclo\/recusar':'\/mapa-ciclo',\{method:acao==='desfazer'\?'DELETE':'POST',body:\{funcionario_id:u\.id,confirmar:true\}\}\)/);
   assert.match(usuariosTela, /request\('\/mapa-ciclo'\)\.catch\(/, 'a tela abre mesmo se o ciclo falhar');
-  assert.doesNotMatch(lancamentosTela, /launch-monthly|Sinalizar mapa finalizado|\/mapa-ciclo/);
+  // V96: Lançamentos só SINALIZA (pedido); não conclui nem retoma.
+  assert.match(lancamentosTela, /request\('\/mapa-ciclo\/sinalizar',\{method:'POST',body:\{confirmar:true\}\}\)/);
+  assert.doesNotMatch(lancamentosTela, /launch-monthly|method:'DELETE'[^)]*mapa-ciclo|request\('\/mapa-ciclo',\{method:'POST'/);
   assert.match(app, /function usuarios\(\.\.\.args\)\{return telaUsuarios\(\{[^}]*\bdtBR\b/);
   const sql = readFileSync(new URL('../supabase/042_desfazer_finalizacao_mapa_v94.sql', import.meta.url), 'utf8');
   assert.match(sql, /GRANT DELETE ON public\.mapa_fechamentos TO service_role/);

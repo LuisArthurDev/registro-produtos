@@ -1293,28 +1293,64 @@ async function handle(req){
   if(pathname.startsWith('/notificacoes/'))return tratarNotificacoes(req,{pathname,body,query,db,rows,one,authenticate,admin,actorLoja,audit});
   const {actor,sessao}=await authenticate(req);
   // Acompanhamento mensal: ciclo 20 -> 19, independente do mês de validade.
-  if(pathname==='/mapa-ciclo' && ['GET','POST','DELETE'].includes(req.method)){
+  // V96: o FUNCIONÁRIO sinaliza que terminou (pedido); o CONFERENTE aceita (= finaliza), recusa (pede revisão),
+  // conclui direto ou retoma. A finalização aceita continua em mapa_fechamentos (V91/V94).
+  if(['/mapa-ciclo','/mapa-ciclo/sinalizar','/mapa-ciclo/recusar'].includes(pathname) && ['GET','POST','DELETE'].includes(req.method)){
     if(!['admin','gerente','funcionario'].includes(actor.perfil))throw bad('Acesso não permitido.',403);
     const inicioAtual=inicioCicloMapa(hojeSaoPaulo());
+    // Pedidos (SQL 043). Se a tabela ainda não existir, o resto do ciclo continua funcionando.
+    const pedidosDoCiclo=async(periodo,usuario)=>{
+      try{return await rows('mapa_finalizacao_pedidos',{loja_id:`eq.${actor.loja_id}`,ciclo_inicio:`eq.${periodo}`,...(usuario?{funcionario_id:`eq.${usuario}`}:{}),select:'funcionario_id,situacao,solicitado_em,respondido_em'},500,4);}
+      catch(e){console.warn('Pedidos de finalização indisponíveis (aplique a SQL 043):',e.message);return [];}
+    };
     if(req.method==='GET'){
+      if(pathname!=='/mapa-ciclo')throw bad('Método não permitido.',405);
       const periodo=norm(query.get('ciclo'))||inicioAtual;
       if(!/^\d{4}-(0[1-9]|1[0-2])-20$/.test(periodo)||periodo>inicioAtual)
         throw bad('Ciclo inválido ou ainda não iniciado.',422);
       const filtro=actor.perfil==='funcionario'?actor.id:null;
-      const lista=await db('rpc/resumo_ciclo_mapa_v91',{method:'POST',body:{p_loja:actor.loja_id,p_inicio:periodo,p_usuario:filtro}});
-      return {sucesso:true,inicio:periodo,fim:fimCicloMapa(periodo),atual:periodo===inicioAtual,funcionarios:lista||[]};
+      const [lista,pedidos]=await Promise.all([db('rpc/resumo_ciclo_mapa_v91',{method:'POST',body:{p_loja:actor.loja_id,p_inicio:periodo,p_usuario:filtro}}),pedidosDoCiclo(periodo,filtro)]);
+      const porFuncionario=new Map(pedidos.map(p=>[p.funcionario_id,p]));
+      return {sucesso:true,inicio:periodo,fim:fimCicloMapa(periodo),atual:periodo===inicioAtual,
+        funcionarios:(lista||[]).map(u=>{const p=porFuncionario.get(u.usuario_id);return {...u,pedido_situacao:p?.situacao||null,pedido_em:p?.solicitado_em||null,pedido_respondido_em:p?.respondido_em||null};})};
     }
-    // V94: quem finaliza é o CONFERENTE (administrador da loja), na aba Funcionários,
-    // para um funcionário da PRÓPRIA loja. O funcionário não sinaliza mais o próprio mapa.
+    if(pathname==='/mapa-ciclo/sinalizar'){
+      if(req.method!=='POST')throw bad('Método não permitido.',405);
+      if(actor.perfil!=='funcionario')throw bad('Somente o próprio funcionário sinaliza que terminou o mapa.',403);
+      if(body.confirmar!==true)throw bad('Confirme que terminou o mapa do ciclo.',422);
+      const ja=await one('mapa_fechamentos',{loja_id:`eq.${actor.loja_id}`,funcionario_id:`eq.${actor.id}`,ciclo_inicio:`eq.${inicioAtual}`,select:'finalizado_em'});
+      if(ja)return {sucesso:true,jaFinalizado:true,finalizado_em:ja.finalizado_em};
+      const agora=new Date().toISOString();
+      // Upsert: sinalizar de novo depois de uma recusa volta o pedido para "pendente".
+      const gravado=await db('mapa_finalizacao_pedidos',{method:'POST',body:{loja_id:actor.loja_id,funcionario_id:actor.id,ciclo_inicio:inicioAtual,situacao:'pendente',solicitado_em:agora,respondido_em:null,respondido_por:null},
+        params:{on_conflict:'loja_id,funcionario_id,ciclo_inicio'},prefer:'resolution=merge-duplicates,return=representation'});
+      await audit(actor,'sinalizar_finalizacao_mapa',{ciclo_inicio:inicioAtual});
+      return {sucesso:true,pedido_situacao:'pendente',pedido_em:gravado?.[0]?.solicitado_em||agora};
+    }
+    // A partir daqui: CONFERENTE (administrador da loja), sempre para um funcionário da PRÓPRIA loja.
     if(actor.perfil!=='admin')throw bad('Somente o administrador da loja (conferente) finaliza o mapa do funcionário.',403);
     const funcionarioId=norm(body.funcionario_id);
     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(funcionarioId))throw bad('Informe o funcionário.',422);
     const func=await one('usuarios',{id:`eq.${funcionarioId}`,loja_id:`eq.${actor.loja_id}`,perfil:'eq.funcionario',excluido_em:'is.null',select:'id,nome'});
     if(!func)throw bad('Funcionário não encontrado nesta loja.',404);
     const chaveCiclo={loja_id:`eq.${actor.loja_id}`,funcionario_id:`eq.${func.id}`,ciclo_inicio:`eq.${inicioAtual}`};
+    const pedidoAtual=async()=>{try{return await one('mapa_finalizacao_pedidos',{...chaveCiclo,select:'situacao'});}catch{return null;}};
+    const responderPedido=async situacao=>{
+      try{await db('mapa_finalizacao_pedidos',{method:'PATCH',params:chaveCiclo,body:{situacao,respondido_em:new Date().toISOString(),respondido_por:actor.id}});}
+      catch(e){console.warn('Pedido de finalização não atualizado (aplique a SQL 043):',e.message);}
+    };
+    if(pathname==='/mapa-ciclo/recusar'){
+      if(req.method!=='POST')throw bad('Método não permitido.',405);
+      const pedido=await pedidoAtual();
+      if(pedido?.situacao!=='pendente')return {sucesso:true,semPedidoPendente:true};
+      await responderPedido('recusado');
+      await audit(actor,'recusar_finalizacao_mapa',{ciclo_inicio:inicioAtual,funcionario_id:func.id,funcionario_nome:func.nome});
+      return {sucesso:true,recusado:true};
+    }
     if(req.method==='DELETE'){
-      // Desfazer vale só para o ciclo ATUAL (correção de clique no funcionário errado).
+      // Retomar vale só para o ciclo ATUAL (correção de clique no funcionário errado). Limpa também o pedido.
       const removidos=await db('mapa_fechamentos',{method:'DELETE',params:chaveCiclo,prefer:'return=representation'});
+      try{await db('mapa_finalizacao_pedidos',{method:'DELETE',params:chaveCiclo});}catch(e){console.warn('Pedido de finalização não removido (aplique a SQL 043):',e.message);}
       if(!removidos?.length)return {sucesso:true,jaEmAndamento:true};
       await audit(actor,'desfazer_finalizacao_mapa_mensal',{ciclo_inicio:inicioAtual,funcionario_id:func.id,funcionario_nome:func.nome});
       return {sucesso:true,desfeito:true};
@@ -1324,10 +1360,12 @@ async function handle(req){
     if(ja)return {sucesso:true,jaFinalizado:true,finalizado_em:ja.finalizado_em};
     const gravado=await db('mapa_fechamentos',{method:'POST',body:{loja_id:actor.loja_id,funcionario_id:func.id,ciclo_inicio:inicioAtual},params:{on_conflict:'loja_id,funcionario_id,ciclo_inicio'},prefer:'resolution=ignore-duplicates,return=representation'});
     const final=gravado?.[0]||await one('mapa_fechamentos',chaveCiclo);
-    await audit(actor,'finalizar_mapa_mensal',{ciclo_inicio:inicioAtual,funcionario_id:func.id,funcionario_nome:func.nome});
-    return {sucesso:true,finalizado_em:final?.finalizado_em};
-  }
-  if(actor.perfil==='gerente'){
+    // "Aceitar" = concluir com um pedido pendente: o pedido passa a "aceito".
+    const aceitouPedido=(await pedidoAtual())?.situacao==='pendente';
+    if(aceitouPedido)await responderPedido('aceito');
+    await audit(actor,'finalizar_mapa_mensal',{ciclo_inicio:inicioAtual,funcionario_id:func.id,funcionario_nome:func.nome,aceitou_pedido:aceitouPedido});
+    return {sucesso:true,finalizado_em:final?.finalizado_em,aceitouPedido};
+  }  if(actor.perfil==='gerente'){
     const permitidasLeitura=['/sessao','/abas/novidades','/mapas','/mapas/sinalizacoes-queima','/produtos','/produtos/secoes','/produtos/formulas','/organizacao-secoes','/vencidos','/queima','/sinalizacoes','/transferencias','/estoque','/pendencias'];
     const consulta=req.method==='GET'&&permitidasLeitura.some(v=>pathname===v||pathname.startsWith(v+'/'));
     const lancamento=req.method==='POST'&&pathname==='/mapas';

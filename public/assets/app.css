@@ -903,21 +903,31 @@ button.primary.icon-action--labeled .icon-action-svg{width:18px!important;height
 .page-head .page-sub.page-sub--aberto{-webkit-line-clamp:unset;display:block}
 @media print{.page-head .page-sub{-webkit-line-clamp:unset;display:block}}
 
-/* Menus "Mais ações ▾" (topo) e "⋯" (linhas). */
-.acoes-menu{position:relative;display:inline-flex}
-.acoes-menu-botao{white-space:nowrap}
-.acoes-menu--linha .acoes-menu-botao{min-width:40px;height:40px;padding:0 10px;font-size:18px;line-height:1;letter-spacing:1px;border-radius:10px}
-.acoes-menu-lista{position:fixed;z-index:80;min-width:240px;max-width:min(360px,calc(100vw - 16px));max-height:min(70vh,520px);overflow:auto;
- display:flex;flex-direction:column;gap:2px;padding:6px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 50px #000a}
-.acoes-menu-lista[hidden]{display:none}
-.acoes-menu-item{display:flex;flex-direction:column;gap:4px}
-.acoes-menu-lista :is(button,a.btn-outline,a.primary){width:100%!important;max-width:none!important;min-width:0!important;height:auto!important;min-height:40px!important;
- flex:none!important;justify-content:flex-start!important;gap:10px!important;padding:8px 12px!important;margin:0!important;text-align:left;border-radius:8px!important}
-.acoes-menu-lista .icon-action-text,.acoes-menu-lista .icon-action-label{position:static!important;clip:auto!important;clip-path:none!important;
- width:auto!important;height:auto!important;overflow:visible!important;white-space:normal!important;display:inline!important}
-.acoes-menu-lista .checkbox-label{padding:4px 12px 8px 40px;font-size:13px}
-.acoes-menu-lista :is(button,a):hover{background:#244155}
-
+/* Menus "Mais ações ▾" (topo) e "⋯" (linhas) — V95.1: mesmo componente e visual do "⋯" da Queima
+   (<details class="queima-actions-menu"> + .queima-actions-dropdown), agora fora da Queima também. */
+.acoes-menu.queima-actions-menu{display:inline-block;position:relative;width:auto;margin:0}
+.acoes-menu--linha.queima-actions-menu summary{width:30px;height:30px}
+.acoes-menu--topo.queima-actions-menu summary{width:auto;height:auto;min-height:44px;padding:0 16px;font-size:14px;font-weight:700;
+ color:var(--text);background:var(--panel2);border-color:var(--line);border-radius:12px;white-space:nowrap}
+.acoes-menu--topo .queima-actions-dropdown{min-width:260px}
+.acoes-menu .queima-actions-dropdown :is(button,a,.action-link,.icon-action){
+ display:flex!important;align-items:center!important;justify-content:flex-start!important;width:100%!important;max-width:100%!important;
+ min-width:0!important;min-height:34px!important;height:auto!important;flex:none!important;margin:0!important;padding:6px 10px!important;
+ border:0!important;border-radius:7px!important;background:transparent;text-align:left;font-size:13px!important;gap:9px!important;white-space:nowrap!important}
+.acoes-menu .queima-actions-dropdown :is(button,a):hover{background:#264356!important}
+.acoes-menu .queima-actions-dropdown :is(.icon-action-text,.icon-action-label){position:static!important;clip:auto!important;clip-path:none!important;
+ display:inline!important;width:auto!important;height:auto!important;overflow:visible!important;white-space:nowrap!important}
+.acoes-menu .queima-actions-dropdown .icon-action-svg{width:16px!important;height:16px!important;flex:0 0 16px!important}
+.acoes-menu .acoes-menu-item{display:flex;flex-direction:column;gap:2px}
+.acoes-menu .checkbox-label{padding:2px 10px 6px 35px;font-size:12.5px}
+/* Lista aberta por cima das linhas seguintes e sem ser cortada pela área da tabela. */
+.table-wrap tr:has(.acoes-menu[open]){position:relative;z-index:40}
+.table-wrap:has(.acoes-menu[open]){overflow:visible!important}
+@media(max-width:900px){
+ .page-head .toolbar>.acoes-menu--topo{grid-column:1/-1}
+ .acoes-menu--topo.queima-actions-menu,.acoes-menu--topo.queima-actions-menu summary{width:100%;justify-content:center}
+ .acoes-menu--topo .queima-actions-dropdown{left:0;right:0;min-width:0}
+}
 /* Leitura: tamanhos mínimos (antes havia 9–11 px). */
 .table-wrap td{font-size:13px}
 .table-wrap th{font-size:11px}
@@ -944,17 +954,25 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
  .form-actions:has(#save-launch) #save-launch{min-height:52px;font-size:16px}
 }
 @media print{.acoes-menu,.link-sair{display:none!important}}
-/* V95 — Queima: a coluna Situação comporta as palavras por extenso (antes PEND/RELAN). */
-#gen-list.queima-table-compacta .table-wrap th:nth-child(3){width:17%}
-#gen-list.queima-table-compacta .table-wrap th:nth-child(10){width:10%}
-#gen-list.queima-table-compacta .queima-status-inline{overflow:visible}
+/* V95.1 — Queima: as 11 colunas somam EXATAMENTE 100% (na V95 a soma passou de 100% e as Ações saíam do cartão). */
+#gen-list.queima-table-compacta .table-wrap th:nth-child(1){width:5%}
+#gen-list.queima-table-compacta .table-wrap th:nth-child(2){width:11%}
+#gen-list.queima-table-compacta .table-wrap th:nth-child(3){width:22%}
+#gen-list.queima-table-compacta .table-wrap th:nth-child(4){width:9%}
+#gen-list.queima-table-compacta .table-wrap th:nth-child(5){width:9%}
+#gen-list.queima-table-compacta .table-wrap th:nth-child(6){width:8%}
+#gen-list.queima-table-compacta .table-wrap th:nth-child(7){width:8%}
+#gen-list.queima-table-compacta .table-wrap th:nth-child(8){width:7%}
+#gen-list.queima-table-compacta .table-wrap th:nth-child(9){width:4%}
+#gen-list.queima-table-compacta .table-wrap th:nth-child(10){width:11%}
+#gen-list.queima-table-compacta .table-wrap th:nth-child(11){width:6%}#gen-list.queima-table-compacta .queima-status-inline{overflow:visible}
 /* Lançamentos: botão da câmera maior e em destaque (é a forma principal de ler o EAN no celular). */
 #scan-ean.icon-action{border-color:var(--accent)!important;color:var(--accent)!important}
 @media(max-width:900px){
  #scan-ean.icon-action{width:58px!important;min-width:58px!important;max-width:58px!important;flex-basis:58px!important;height:52px!important;min-height:52px!important}
  #scan-ean.icon-action svg{width:26px;height:26px}
 }
-/* V95 — Queima no celular: colunas redistribuídas para a Situação por extenso; Preço (quase sempre "—") oculto. */
+/* V95.1 — Queima no celular: colunas redistribuídas para a Situação por extenso; Preço (quase sempre "—") oculto. */
 @media(max-width:640px){
  #gen-list.queima-table-compacta .table-wrap :is(th,td):nth-child(8){display:none!important}
  #gen-list.queima-table-compacta .table-wrap th:nth-child(2){width:92px!important}
@@ -965,4 +983,26 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
  #gen-list.queima-table-compacta .table-wrap td{font-size:12px!important}
  #gen-list.queima-table-compacta .table-wrap th{font-size:10px!important;white-space:normal!important;overflow:hidden}
  #gen-list.queima-table-compacta .queima-status-inline .pill{font-size:11.5px!important;padding:2px 6px!important}
+}
+/* V95.1 — Filtros: a busca não encolhe até sumir; cada filtro tem largura mínima legível (computador). */
+@media(min-width:901px){
+ #content .filter-row>input.wide,#content .filter-row>input[type=search]{flex:2 1 260px;min-width:220px}
+ #content .filter-row>input:not(.wide):not([type=checkbox]),#content .filter-row>select,#content .filter-row>label{flex:1 1 150px;min-width:140px}
+}
+/* V95.1 — Títulos das colunas da tabela compacta quebram linha em vez de se sobrepor ("REGISTRO PROCFIT" × "RESPONSÁVEL"). */
+#gen-list.queima-table-compacta .table-wrap th{white-space:normal!important;overflow-wrap:anywhere;line-height:1.25!important;vertical-align:bottom!important}
+/* V96 — Mapa do ciclo: quadro do funcionário (Lançamentos) e destaque de pedidos aguardando aceite. */
+.ciclo-card{margin-top:14px}
+.ciclo-card h3{margin:0 0 6px;font-size:1.05rem}
+.ciclo-card-periodo{margin:0 0 6px;color:var(--muted);font-size:13px}
+.ciclo-card-status{margin:0 0 12px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#16324433;line-height:1.5}
+.ciclo-card-status:empty{display:none}
+.ciclo-card-status[data-situacao="ok"]{border-color:#2f7a5f;color:#bff3df;background:#1b3d3255}
+.ciclo-card-status[data-situacao="aguardando"]{border-color:#61533a;color:#f6d9a1;background:#48392140}
+.ciclo-card-status[data-situacao="revisao"]{border-color:#824047;color:#ffc2c7;background:#48232b44}
+.ciclo-card #ciclo-sinalizar{width:100%;min-height:48px;justify-content:center}
+.ciclo-aguardando{color:var(--warning)}
+/* V95.1 — Queima em telas médias (tablet): títulos das colunas menores; reticências só como último recurso. */
+@media(min-width:641px) and (max-width:1100px){
+ #gen-list.queima-table-compacta .table-wrap th{font-size:9px!important;letter-spacing:0!important;overflow:hidden!important;text-overflow:ellipsis}
 }

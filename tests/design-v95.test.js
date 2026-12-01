@@ -23,7 +23,10 @@ test('menus só reposicionam os mesmos botões (nada é recriado) e ficam dentro
   // Só o próprio menu é montado por texto fixo; os botões da tela nunca são recriados/copiados.
   assert.doesNotMatch(mod, /cloneNode|outerHTML\s*=/);
   assert.equal((mod.match(/innerHTML\s*=/g) || []).length, 1);
-  assert.match(mod, /menu\.innerHTML = '<button type="button" class="btn-outline acoes-menu-botao"/);
+  // V95.1: mesmo componente do "⋯" da Queima (<details>), não um modal/flutuante próprio.
+  assert.match(mod, /menu\.innerHTML = '<summary class="acoes-menu-botao"><\/summary><div class="queima-actions-dropdown acoes-menu-lista"/);
+  assert.match(mod, /document\.createElement\('details'\)/);
+  assert.doesNotMatch(mod, /addEventListener\?\.\('scroll'/, 'não fecha mais em qualquer rolagem');
   assert.match(mod, /barra\.append\(menu\)/); assert.match(mod, /td\.append\(menu\)/);
   assert.match(app, /instalarOrganizacaoDeAcoes\(\);/);
 });
@@ -34,7 +37,7 @@ test('textos: cabeçalho sem faixa repetida; "Retirar" antes de vencer; Queima p
   assert.match(app, /<option value="Vencido">Retirar \/ vencido<\/option>/, 'valor do filtro preservado');
   assert.match(app, /'Aprovado':r\.estado==='pendente'\?'Pendente':'Relançado'/);
   assert.doesNotMatch(app, /'PEND'|'RELAN'/);
-  assert.match(app, /Use <strong>Concluir mapa<\/strong> nas ações/);
+  assert.match(app, /também é possível <strong>Concluir mapa<\/strong> direto/);
 });
 
 test('botões com texto mostram o próprio texto (o title fica só como dica)', () => {

@@ -33,12 +33,19 @@ export function separarVisiveis(unidades, limite, ehPrincipal) {
 }
 
 function criarMenu(tipo, rotulo, rotuloAcessivel) {
-  const menu = document.createElement('div');
-  menu.className = 'acoes-menu acoes-menu--' + tipo;
-  menu.innerHTML = '<button type="button" class="btn-outline acoes-menu-botao" data-no-action-icon aria-haspopup="true" aria-expanded="false"></button><div class="acoes-menu-lista" role="menu" hidden></div>';
-  const botao = menu.firstElementChild;
-  botao.textContent = rotulo; botao.setAttribute('aria-label', rotuloAcessivel); botao.title = rotuloAcessivel;
+  // V95.1: MESMO componente do "⋯" da Queima (<details class="queima-actions-menu"> + .queima-actions-dropdown),
+  // para todos os menus ficarem iguais. Fica dentro da mesma barra/célula: os tratadores delegados continuam valendo.
+  const menu = document.createElement('details');
+  menu.className = 'queima-actions-menu acoes-menu acoes-menu--' + tipo;
+  menu.innerHTML = '<summary class="acoes-menu-botao"></summary><div class="queima-actions-dropdown acoes-menu-lista" role="menu"></div>';
+  const resumo = menu.firstElementChild;
+  resumo.textContent = rotulo; resumo.setAttribute('aria-label', rotuloAcessivel); resumo.title = rotuloAcessivel;
   return menu;
+}
+
+function moverParaMenu(menu, escondidas) {
+  const lista = menu.querySelector('.acoes-menu-lista');
+  for (const u of escondidas) { const item = document.createElement('div'); item.className = 'acoes-menu-item'; item.append(...u); lista.append(item); }
 }
 
 function organizarBarra(barra) {
@@ -46,9 +53,8 @@ function organizarBarra(barra) {
   const unidades = unidadesDaBarra(barra).filter(u => u[0].matches(ACAO));
   if (unidades.length <= LIMITE_TOPO + 1) { barra.dataset.acoesOrganizadas = '1'; return; }
   const { escondidas } = separarVisiveis(unidades, LIMITE_TOPO, el => el.matches('.primary,[data-acao-principal]'));
-  const menu = criarMenu('topo', 'Mais ações ▾', 'Mais ações');
-  const lista = menu.lastElementChild;
-  for (const u of escondidas) { const item = document.createElement('div'); item.className = 'acoes-menu-item'; item.append(...u); lista.append(item); }
+  const menu = criarMenu('topo', 'Mais ações ▾', 'Abrir mais ações desta tela');
+  moverParaMenu(menu, escondidas);
   barra.append(menu);
   barra.dataset.acoesOrganizadas = '1';
 }
@@ -59,30 +65,14 @@ function organizarCelula(td) {
   if (botoes.length <= LIMITE_LINHA + 1) { td.dataset.acoesOrganizadas = '1'; return; }
   const unidades = unidadesDaBarra(td).filter(u => u[0].matches(ACAO));
   const { escondidas } = separarVisiveis(unidades, LIMITE_LINHA, el => el.matches('[data-icon-keep-label],[data-acao-principal]'));
-  const menu = criarMenu('linha', '⋯', 'Mais ações');
-  const lista = menu.lastElementChild;
-  for (const u of escondidas) { const item = document.createElement('div'); item.className = 'acoes-menu-item'; item.append(...u); lista.append(item); }
+  const menu = criarMenu('linha', '⋯', 'Abrir ações deste item');
+  moverParaMenu(menu, escondidas);
   td.append(menu);
   td.dataset.acoesOrganizadas = '1';
 }
 
-function fechar(menu) {
-  menu.removeAttribute('data-aberto');
-  menu.querySelector('.acoes-menu-botao')?.setAttribute('aria-expanded', 'false');
-  const lista = menu.querySelector('.acoes-menu-lista'); if (lista) lista.hidden = true;
-}
-function fecharTodos(exceto) { document.querySelectorAll('.acoes-menu[data-aberto]').forEach(m => { if (m !== exceto) fechar(m); }); }
-function abrir(menu) {
-  fecharTodos(menu);
-  const botao = menu.querySelector('.acoes-menu-botao'), lista = menu.querySelector('.acoes-menu-lista');
-  menu.setAttribute('data-aberto', ''); botao.setAttribute('aria-expanded', 'true'); lista.hidden = false;
-  // Posição fixa: não é cortado pela rolagem horizontal das tabelas (.table-wrap).
-  const r = botao.getBoundingClientRect(), w = lista.offsetWidth, h = lista.offsetHeight;
-  const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w));
-  let top = r.bottom + 6; if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - 6 - h);
-  lista.style.left = left + 'px'; lista.style.top = top + 'px';
-  lista.querySelector(ACAO + ',input')?.focus({ preventScroll: true });
-}
+const ABERTOS = 'details.queima-actions-menu[open]';
+function fecharTodos(doc, exceto) { doc.querySelectorAll(ABERTOS).forEach(m => { if (m !== exceto) m.open = false; }); }
 
 export function organizarAcoes(raiz = document) {
   for (const barra of raiz.querySelectorAll('#content .page-head > .toolbar')) organizarBarra(barra);
@@ -96,18 +86,29 @@ export function instalarOrganizacaoDeAcoes(doc = globalThis.document) {
   const conteudo = doc.querySelector('#content');
   const obs = new MutationObserver(m => { if (m.some(x => x.type === 'childList')) agendar(); });
   if (conteudo) { obs.observe(conteudo, { childList: true, subtree: true }); agendar(); }
-  // Abrir/fechar. Ouvintes no documento rodam DEPOIS dos tratadores da tela, então a ação acontece antes de fechar.
+  // Só um menu aberto por vez (vale também para o "⋯" original da Queima).
+  doc.addEventListener('toggle', e => {
+    if (!e.target.matches?.(ABERTOS)) return;
+    fecharTodos(doc, e.target);
+    // A lista abre para o lado que CABE na tela (no celular o "⋯" fica à esquerda do cartão).
+    const lista = e.target.querySelector('.queima-actions-dropdown'); if (!lista) return;
+    lista.style.left = ''; lista.style.right = '';
+    const largura = globalThis.innerWidth || doc.documentElement.clientWidth, margem = 8;
+    let r = lista.getBoundingClientRect();
+    if (r.left < margem) { lista.style.left = '0'; lista.style.right = 'auto'; r = lista.getBoundingClientRect(); }
+    // Ainda passando de um dos lados: desloca exatamente o que falta para caber na tela.
+    if (r.right > largura - margem) lista.style.transform = `translateX(${-(r.right - (largura - margem))}px)`;
+    else if (r.left < margem) lista.style.transform = `translateX(${margem - r.left}px)`;
+    else lista.style.transform = '';
+  }, true);
+  // Ouvinte no documento: roda DEPOIS dos tratadores da tela, então a ação acontece antes de o menu fechar.
   doc.addEventListener('click', e => {
     const sub = e.target.closest?.('.page-head .page-sub');
     if (sub) { sub.classList.toggle('page-sub--aberto'); return; }
-    const botao = e.target.closest?.('.acoes-menu-botao');
-    if (botao) { const menu = botao.closest('.acoes-menu'); menu.hasAttribute('data-aberto') ? fechar(menu) : abrir(menu); return; }
-    const dentro = e.target.closest?.('.acoes-menu-lista');
-    if (dentro) { if (!e.target.closest('label,input,select')) fecharTodos(); return; }
-    fecharTodos();
+    const menu = e.target.closest?.('details.queima-actions-menu');
+    if (!menu) { fecharTodos(doc); return; }                                   // clique fora
+    if (e.target.closest('.queima-actions-dropdown') && e.target.closest(ACAO) && !e.target.closest('label')) menu.open = false; // ação escolhida
   });
-  doc.addEventListener('keydown', e => { if (e.key === 'Escape') fecharTodos(); });
-  globalThis.addEventListener?.('resize', () => fecharTodos());
-  globalThis.addEventListener?.('scroll', () => fecharTodos(), true);
+  doc.addEventListener('keydown', e => { if (e.key === 'Escape') fecharTodos(doc); });
   return obs;
 }

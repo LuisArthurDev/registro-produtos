@@ -22,13 +22,14 @@ test('check preserva histórico mensal em tabela com chave usuário/ciclo',()=>{
 test('V94: conclusão é feita pelo administrador da loja para um funcionário da própria loja',()=>{
  assert.match(api,/if\(actor\.perfil!=='admin'\)throw bad\('Somente o administrador da loja \(conferente\) finaliza/);
  assert.match(api,/funcionario_id:func\.id/);
- assert.doesNotMatch(api,/funcionario_id:actor\.id,ciclo_inicio/);
+ // V96: só o PEDIDO usa o próprio funcionário; a finalização (mapa_fechamentos) usa sempre func.id.
+ assert.match(api,/db\('mapa_fechamentos',\{method:'POST',body:\{loja_id:actor\.loja_id,funcionario_id:func\.id/);
  assert.match(api,/body\.confirmar!==true/);
  assert.match(api,/inicioCicloMapa\(hojeSaoPaulo\(\)\)/);
 });
 test('funcionário consulta seus lançamentos e admin vê acompanhamento e média',()=>{
  assert.match(api,/const filtro=actor\.perfil==='funcionario'\?actor\.id:null/);
- assert.doesNotMatch(app,/Sinalizar mapa finalizado/);
+ assert.match(app,/Sinalizar mapa finalizado/); // V96: o funcionário volta a sinalizar; o conferente aceita
  assert.match(app,/Concluir mapa/);
  assert.match(app,/Média dos últimos 3 ciclos com lançamentos/);
  assert.match(app,/dash-ciclo-periodo/);

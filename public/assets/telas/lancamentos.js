@@ -2,7 +2,7 @@
  * As dependências chegam do app.js por parâmetro (mesmo padrão de organizacao-secoes.js e visualizacao.js).
  * Lista gerada por análise de escopo: só constantes e funções do app.js, nunca variáveis mutáveis. */
 export function telaLancamentos(ctx, ...args) {
-  const { $, H, IS_LAUNCH_PAGE, PENDING_KEY, abrirScannerEAN, chaveMapaDestino, chaveRascunho, chaveTipoCodigo, chaveUltimos, header, isAdmin, isGerente, logout, mascararValidade, newId, nowBrISO, prepararAudio, request, special, staffList, state, submitLaunch, toast, validadeParaISO } = ctx;
+  const { $, abrirScannerEAN, chaveMapaDestino, chaveRascunho, chaveTipoCodigo, chaveUltimos, confirmDialog, dataBR, dtBR, H, header, IS_LAUNCH_PAGE, isAdmin, isGerente, logout, mascararValidade, newId, nowBrISO, PENDING_KEY, prepararAudio, request, special, staffList, state, submitLaunch, toast, validadeParaISO } = ctx;
 async function lancamentos(emModal=false){
  const saved=state.pending;
  const notice=saved?`<div class="notice warn">Existe uma solicitação ainda não confirmada neste dispositivo (EAN ${H(saved.ean)}). Use <strong>Retomar tentativa</strong> antes de criar outra.</div>`:'';
@@ -29,7 +29,7 @@ async function lancamentos(emModal=false){
  <label>Quantidade<input name="quantidade" required type="number" min="1" max="999999" step="1" placeholder="Informe a quantidade"></label></div>
  <div class="notice">A gravação registra o mês automaticamente e mantém o identificador da tentativa caso a conexão caia.</div>
  <div class="form-actions"><button class="btn-outline" type="button" id="lookup-product">Consultar EAN</button>${saved?'<button class="btn-outline" type="button" id="retry-launch">Retomar tentativa pendente</button>':''}<button class="primary" type="submit" id="save-launch">Registrar produto</button></div>
- </form><div id="launch-result" aria-live="polite"></div><div id="launch-recent" class="launch-recent" aria-live="polite"></div></div>
+ </form><div id="launch-result" aria-live="polite"></div><div id="launch-recent" class="launch-recent" aria-live="polite"></div>${IS_LAUNCH_PAGE&&!isAdmin()&&!isGerente()?'<section class="ciclo-card card card-pad" id="ciclo-card" aria-live="polite"><h3>Mapa do ciclo</h3><p class="ciclo-card-periodo" id="ciclo-card-periodo">Consultando…</p><p class="ciclo-card-status" id="ciclo-card-status"></p><button type="button" class="btn-outline" id="ciclo-sinalizar" data-icon-keep-label aria-label="Sinalizar mapa finalizado" hidden>Sinalizar mapa finalizado</button></section>':''}</div>
  <div class="card card-pad"><h2>Consulta do catálogo</h2><div id="product-preview" class="notice">Digite o EAN e consulte. Você ainda pode registrar o produto se o catálogo estiver temporariamente indisponível.</div><div class="footer-hint">O nome encontrado também aparece sobre o EAN. Códigos são sempre tratados como texto, inclusive os que começam com zero.</div></div></div>`;
  if(emModal){$('#launch-body').innerHTML=launchMarkup;$('#launch-dialog').showModal();}else{$('#content').innerHTML=launchMarkup;}
  const f=$('#form-launch'),ident=$('#product-identity');
@@ -59,8 +59,32 @@ async function lancamentos(emModal=false){
    };
    dialog.showModal();
  });
- // V94: a finalização do mapa do ciclo saiu daqui. Agora é feita pelo conferente,
- // nas ações da aba Funcionários do Painel Conferente.
+ // V96: o funcionário SINALIZA que terminou o mapa do ciclo; quem finaliza é o conferente,
+ // aceitando (ou recusando) o pedido na aba Funcionários do Painel Conferente.
+ if(IS_LAUNCH_PAGE&&!isAdmin()&&!isGerente()&&$('#ciclo-card')){
+   const periodo=$('#ciclo-card-periodo'),status=$('#ciclo-card-status'),botao=$('#ciclo-sinalizar');
+   const atualizarCiclo=async()=>{
+     botao.hidden=true;
+     try{
+       const r=await request('/mapa-ciclo');const eu=r.funcionarios?.[0]||{};
+       periodo.textContent=`Ciclo ${dataBR(r.inicio)} a ${dataBR(r.fim)} · ${eu.lancamentos||0} registro(s) no seu mapa.`;
+       let texto,classe,podeSinalizar=false;
+       if(eu.finalizado_em){texto=`Mapa finalizado: o conferente aceitou em ${dtBR(eu.finalizado_em)}.`;classe='ok';}
+       else if(eu.pedido_situacao==='pendente'){texto=`Você sinalizou em ${dtBR(eu.pedido_em)}. Aguardando o conferente aceitar.`;classe='aguardando';}
+       else if(eu.pedido_situacao==='recusado'){texto=`O conferente pediu revisão${eu.pedido_respondido_em?' em '+dtBR(eu.pedido_respondido_em):''}. Confira o mapa e sinalize de novo.`;classe='revisao';podeSinalizar=true;}
+       else{texto='Quando terminar os lançamentos do seu mapa neste ciclo, avise o conferente.';classe='';podeSinalizar=true;}
+       status.textContent=texto;status.dataset.situacao=classe;
+       botao.hidden=!podeSinalizar;botao.disabled=false;
+     }catch(err){periodo.textContent='Mapa do ciclo indisponível: '+err.message;status.textContent='';}
+   };
+   botao.onclick=async()=>{
+     if(!await confirmDialog('Sinalizar mapa finalizado','Confirma que terminou os lançamentos do seu mapa neste ciclo? O conferente vai conferir e aceitar.'))return;
+     botao.disabled=true;
+     try{await request('/mapa-ciclo/sinalizar',{method:'POST',body:{confirmar:true}});toast('Pronto! O conferente foi avisado de que seu mapa está finalizado.');await atualizarCiclo();}
+     catch(err){toast(err.message,true);botao.disabled=false;}
+   };
+   void atualizarCiclo();
+ }
  let timerRascunho=null;
  function salvarRascunho(){
    clearTimeout(timerRascunho);
