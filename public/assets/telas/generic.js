@@ -1,0 +1,525 @@
+/* Tela "generic" — separada de app.js na V93, com o código da tela INALTERADO.
+ * As dependências chegam do app.js por parâmetro (mesmo padrão de organizacao-secoes.js e visualizacao.js).
+ * Lista gerada por análise de escopo: só constantes e funções do app.js, nunca variáveis mutáveis. */
+export function telaGeneric(ctx, ...args) {
+  const { $, H, abrirAtribuicaoPorSecao, confirmDialog, dataBR, dtBR, executarQueimaEmLotes, exportCsv, header, lerArquivoQueimaOds, lerRelatorioQueimaXlsx, limiteMinimoQueima, mesBrasil, newId, nowBrISO, pill, prazoInsuficienteParaQueima, printableTable, renderRoute, request, solicitarAprovacaoQueima, staffList, state, table, toast, urlWithLoja } = ctx;
+async function generic(pathname,title){
+ const d=await request(urlWithLoja('/'+pathname)),rows=d.registros||[];
+ if(pathname==='queima'){try{await staffList();}catch(error){console.warn('Nomes dos responsáveis indisponíveis:',error.message);}}
+ const isQueima=pathname==='queima',isVenc=pathname==='vencidos',isAudit=pathname==='auditoria',isSinal=pathname==='sinalizacoes',isTrans=pathname==='transferencias';
+ // Responsável da Queima: registro importado atribuído prevalece sobre o mapa de origem.
+ // Inclui funcionários ativos (mesmo sem itens) e nomes históricos presentes na Queima.
+ const responsavelQueima=(r)=>{
+  if(r.aprovado_via_importacao===true&&r.sem_responsavel_importacao===true&&!r.responsavel_importacao_id)return '';
+  if(r.responsavel_importacao_id){
+   const funcionario=state.staff.find(u=>String(u.id)===String(r.responsavel_importacao_id));
+   return funcionario?.nome||'';
+  }
+  const nome=String(r.origem_mapa||'').trim();
+  return nome&&!['Estoque','Termolabil','Psicotropicos','Antibioticos','Transferencias'].includes(nome)?nome:'';
+ };
+ const nomesResponsaveisQueima=isQueima?[...new Set([
+  ...state.staff.filter(u=>u.perfil==='funcionario'&&u.ativo===true).map(u=>u.nome),
+  ...rows.map(responsavelQueima)
+ ].map(x=>String(x||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')):[];
+
+ let filtered=[],page=0;
+ $('#content').innerHTML=header(title,isVenc?'Ocorrências registradas, independentes do filtro mensal do mapa.':'Histórico e operações por loja.',
+ (isQueima?'<button class="primary" id="queima-import-open" type="button">Importar Queima ODS</button><button class="btn-outline" id="queima-conferir-mapas" type="button" data-icon-keep-label title="Conferir duplicidades entre Queima e Mapa de Validade">Conferir Queima × Mapas</button><button class="btn-outline" id="queima-recuperar-antigo" type="button" data-icon-keep-label title="Revisar lançamentos retirados na conferência antiga">Recuperar mapas antigos</button><button class="btn-outline" id="queima-relatorio-primeira-open" type="button" data-icon-keep-label>Primeira importação XLSX</button><button class="btn-outline" id="queima-relatorio-open" type="button" data-icon-keep-label>Conferir relatório XLSX</button><button class="btn-outline" id="queima-sug-open" type="button" data-icon-keep-label>Sugestões sem responsável</button>':'')+'<button class="btn-outline" id="gen-print" type="button">Imprimir</button><button class="btn-outline" id="gen-export" type="button">Exportar CSV</button>')+
+ `<section class="card card-pad"><div class="filter-row"><input id="gen-search" class="wide" placeholder="Buscar produto, EAN, lote, usuário ou evento"><select id="gen-status"><option value="">Todas as situações</option>
+ ${isQueima?'<option value="pendente">Pendente</option><option value="aprovado">Aprovado</option><option value="relancado">Relançado</option>':isSinal?'<option value="aberto">Em aberto</option><option value="resolvido">Resolvido</option><option value="negado">Negado</option>':''}</select>${isQueima?'<label class="queima-import-filter">Aprovação por importação <select id="gen-import-filter" aria-label="Filtrar aprovação via importação"><option value="">Todos os registros</option><option value="todos_importados">Todos aprovados via importação</option><option value="pendentes">Aprovados via importação · a verificar</option><option value="verificados">Importados já verificados</option></select></label><label>Responsável <select id="gen-owner-filter" aria-label="Filtrar responsável da Queima importada"><option value="">Todos</option><option value="sem">Sem responsável</option><option value="com">Com responsável</option><optgroup label="Funcionários">'+nomesResponsaveisQueima.map(nome=>'<option value="func:'+H(nome)+'">'+H(nome)+'</option>').join('')+'</optgroup></select></label>':''}<label>Desde <input id="gen-since" type="date"></label><label>Por página <select id="gen-size"><option>15</option><option>25</option><option>50</option></select></label><button class="btn-outline" id="gen-refresh" type="button">Atualizar</button></div><p id="gen-counter" class="footer-hint"></p><div id="gen-list"></div><div class="pager"><button id="gen-prev" class="btn-outline">Anterior</button><span id="gen-pages"></span><button id="gen-next" class="btn-outline">Próxima</button></div></section>`+
+ (!isAudit?`<section class="card card-pad secondary-card"><h2>${isQueima?'Cadastrar produto na Queima':isSinal?'Registrar sinalização':isVenc?'Registrar retirada':'Registrar transferência'}</h2>
+ <form id="generic-form" class="form-grid"><label>EAN<input name="ean" inputmode="numeric" pattern="[0-9]{8,14}" ${isVenc?'':'required'}></label>
+ ${isVenc?'<label>Código interno (opcional)<input name="codigo_interno"></label><label class="full">Descrição original<input name="descricao_original"></label>':''}
+ ${isSinal?'<label class="full">Motivo / observação<input name="observacao" required maxlength="600"></label>':`<label>Lote<input name="lote" maxlength="100"></label><label>Validade<input type="date" name="validade"></label><label>Quantidade<input type="number" min="1" value="1" name="quantidade" required></label>`}
+ ${isTrans?`<label>Loja de origem<input name="loja_origem" inputmode="numeric" pattern="[0-9]{1,12}" required></label><label>Romaneio<input name="romaneio" maxlength="100" required></label><div class="notice full">Loja destino: ${H(state.user.loja)} (automática, não editável).</div>`:''}
+ ${isQueima?'<label>Registro da Queima<input name="registro_queima" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" placeholder="166240" required></label>':''}
+ ${isVenc?'<label>Motivo<select name="motivo"><option value="vencido">Vencido</option><option value="danificado">Danificado</option></select></label>':''}
+ <div class="form-actions"><button class="primary">Registrar</button></div></form></section>`:'');
+ if(isQueima){
+  $('#content').insertAdjacentHTML('beforeend',`<input type="file" id="queima-xls-file" accept=".ods,application/vnd.oasis.opendocument.spreadsheet" hidden>
+  <dialog id="queima-import-dialog" class="dialog dialog-wide"><div class="dialog-inner"><h2>Importar Queima do Procfit</h2>
+   <p id="queima-import-summary" role="status"></p><div id="queima-import-preview" class="queima-import-preview"></div>
+   <div class="dialog-actions"><button type="button" id="queima-import-cancel" class="btn-outline">Cancelar</button>
+   <button type="button" id="queima-import-confirm" class="primary">Registrar produtos válidos</button></div></div></dialog>
+  <dialog id="queima-mapa-dialog" class="dialog dialog-wide" aria-labelledby="queima-mapa-titulo"><div class="dialog-inner">
+   <h2 id="queima-mapa-titulo">Conferir Queima × Mapa de Validade</h2>
+   <p class="footer-hint">O item fica no Queima e também no mapa escolhido, com o badge Queima sob a situação. A conferência apenas vincula os registros. Se houver vários mapas, você pode escolher qual manter e solicitar a exclusão dos demais. Nenhum lançamento é excluído sem sua confirmação.</p>
+   <p id="queima-mapa-resumo" role="status"></p>
+   <div class="queima-conferencia-toolbar"><button type="button" id="queima-mapa-marcar-todos" class="primary">Marcar todos como Queima (sem duplicados)</button><span id="queima-mapa-progress" role="status"></span></div>
+   <div class="pager"><button type="button" class="btn-outline" id="queima-mapa-anterior">Anterior</button><span id="queima-mapa-paginacao"></span><button type="button" class="btn-outline" id="queima-mapa-proximo">Próxima</button></div>
+   <div id="queima-mapa-lista" class="table-wrap" style="max-height:55vh;overflow:auto"></div>
+   <div class="dialog-actions"><button type="button" id="queima-mapa-fechar" class="btn-outline">Fechar</button></div>
+  </div></dialog>
+  <dialog id="queima-recuperacao-dialog" class="dialog dialog-wide"><div class="dialog-inner">
+   <h2>Recuperar conferências antigas</h2><p class="footer-hint">Somente alterações comprovadas pelo histórico podem ser restauradas. O Queima não será alterado. Nenhum registro será restaurado sem sua confirmação.</p>
+   <p id="queima-recuperacao-resumo" role="status"></p><div id="queima-recuperacao-lista" class="table-wrap" style="max-height:55vh;overflow:auto"></div>
+   <div class="dialog-actions"><button type="button" id="queima-recuperacao-fechar" class="btn-outline">Fechar</button></div>
+  </div></dialog>
+  <input type="file" id="queima-relatorio-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+  <dialog id="queima-relatorio-dialog" class="dialog dialog-wide" aria-labelledby="queima-relatorio-title"><div class="dialog-inner">
+   <h2 id="queima-relatorio-title">Conferir aprovações no relatório Procfit</h2>
+   <p class="footer-hint">Colunas: B Produto · H Validade · I Aprovado (S) · J Unidade · L Preço. Itens com N são ignorados.</p>
+   <label class="formula-especial-field"><input type="checkbox" id="queima-relatorio-primeira"> <span><strong>Primeira importação:</strong> usar este relatório para cadastrar e aprovar todos os produtos elegíveis com S ainda ausentes da Queima. É possível marcar novamente para recuperar itens não importados anteriormente; os que já existem nunca são alterados.</span></label>
+   <p class="notice" role="note"><strong>Todos os itens S ainda não lançados serão cadastrados e aprovados.</strong> Preço, quantidade e catálogo/EAN não são obrigatórios: dados ausentes ficam identificados para edição manual. <strong>Apenas produtos vencidos, que vencem hoje ou sem validade verificável não entram.</strong> Itens com N e produtos já cadastrados não são alterados. Nenhum lote, Registro, preço ou EAN será inventado.</p>
+   <p class="footer-hint">A conferência é feita em lotes pequenos para evitar o tempo limite do Supabase. Reimportar o relatório não duplica produtos nem altera aprovados existentes.</p>
+   <p id="queima-relatorio-resumo" role="status" aria-live="polite"></p>
+   <div id="queima-relatorio-previa" class="queima-import-preview"></div>
+   <div class="dialog-actions"><button type="button" class="btn-outline" id="queima-relatorio-cancelar">Fechar</button>
+   <button type="button" class="primary" id="queima-relatorio-confirmar" disabled>Confirmar operação</button></div></div></dialog>
+  <dialog id="queima-atribuir-dialog" class="dialog" aria-labelledby="queima-atribuir-title"><form id="queima-atribuir-form" class="dialog-inner">
+   <h2 id="queima-atribuir-title">Atribuir responsável da Queima</h2><p id="queima-atribuir-item" class="footer-hint"></p>
+   <p class="notice">A atribuição identifica o funcionário responsável pela conferência. O relatório não contém Lote; por isso nenhum lançamento de mapa será fabricado.</p>
+   <label>Responsável<select name="responsavel_id" id="queima-atribuir-select"><option value="">Carregando funcionários…</option></select></label>
+   <div class="dialog-actions"><button type="button" class="btn-outline" id="queima-atribuir-cancelar">Cancelar</button><button type="submit" class="primary">Salvar responsável</button></div></form></dialog>
+  <dialog id="queima-sug-dialog" class="dialog dialog-wide" aria-labelledby="queima-sug-title"><div class="dialog-inner">
+   <h2 id="queima-sug-title">Sugestões para produtos sem responsável</h2>
+   <p class="footer-hint">Sugestões com base no mapa e na organização por grupo da loja. Nenhuma atribuição é feita sem sua confirmação. Não será criado lançamento fictício no mapa.</p>
+   <label class="checkbox-label"><input type="checkbox" id="queima-sug-grupo"> Atribuir todos os itens sem responsável do mesmo grupo</label>
+   <label class="queima-sug-seletor">Produto sem responsável<select id="queima-sug-produto" aria-label="Selecionar produto sem responsável"></select></label>
+   <p id="queima-sug-contexto" class="footer-hint"></p>
+   <div id="queima-sug-list" class="queima-sug-list" aria-live="polite">Selecione um produto.</div>
+   <label class="queima-sug-seletor">Responsável para atribuição<select id="queima-sug-select" aria-label="Escolher responsável sugerido ou manualmente"><option value="">Selecione um funcionário</option></select></label>
+   <div class="dialog-actions"><button type="button" id="queima-sug-cancelar" class="btn-outline">Fechar</button>
+   <button type="button" id="queima-sug-confirmar" class="primary" disabled>Confirmar atribuição</button></div></div></dialog>
+  <dialog id="queima-detalhes-dialog" class="dialog" aria-labelledby="queima-detalhes-title"><div class="dialog-inner">
+   <h2 id="queima-detalhes-title">Detalhes do produto na Queima</h2><div id="queima-detalhes-conteudo"></div>
+   <div class="dialog-actions"><button type="button" class="btn-outline" id="queima-detalhes-fechar">Fechar</button></div></div></dialog>
+  <dialog id="queima-editar-dialog" class="dialog" aria-labelledby="queima-editar-title"><form id="queima-editar-form" class="dialog-inner">
+   <h2 id="queima-editar-title">Editar Queima aprovada</h2><p id="queima-editar-item"></p>
+   <div class="form-grid"><label>Quantidade<input name="quantidade" type="number" min="0" max="999999" step="1" required></label>
+   <label>Validade do Produto<input name="validade" type="date" required></label>
+   <label>Validade da Gôndola<input name="validade_gondola" type="date" required></label>
+   <label>Preço da Gôndola (R$)<input name="preco_gondola" type="number" min="0" max="9999999999.99" step="0.01"></label></div>
+   <p class="footer-hint">As validades são independentes. Para produtos importados sem preço, deixe o valor em branco até poder informá-lo.</p>
+   <div class="dialog-actions"><button type="button" class="btn-outline" id="queima-editar-cancelar">Cancelar</button>
+   <button type="submit" class="primary">Salvar correção</button></div></form></dialog>
+  <dialog id="queima-aprovar-dialog" class="dialog"><form id="queima-aprovar-form" class="dialog-inner">
+   <h2>Aprovar produto na Queima</h2><p id="queima-aprovar-item"></p>
+   <div class="form-grid"><label>Validade da Gôndola<input type="date" name="validade_gondola" required></label>
+   <label>Preço da Gôndola (R$)<input type="number" name="preco_gondola" min="0" max="9999999999.99" step="0.01" required></label></div>
+   <div class="dialog-actions"><button id="queima-aprovar-cancel" type="button" class="btn-outline">Cancelar</button>
+   <button type="submit" class="primary">Aprovar com dados da Gôndola</button></div></form></dialog>`);
+ }
+ $('#gen-list')?.classList.toggle('queima-table-compacta',isQueima);
+ const cols=isAudit?['Data / hora','Usuário','Evento','Descrição']:isQueima?['Data','Produto','Descrição','Registro Procfit','Responsável','Validade','Gôndola','Preço','Qtd.','Situação','Ações']:isVenc?['Data','EAN','Descrição','Lote','Validade','Quantidade','Motivo']:isTrans?['Data','EAN','Descrição','Lote','Validade','Quantidade','Loja origem','Loja destino','Romaneio']:['Data','EAN','Descrição','Observação','Situação','Ações'];
+ const td=(v)=>`<td>${H(v??'—')}</td>`;
+ const renderTable=data=>table(cols,data.map(r=>{
+  const ean=r.ean_resolvido||r.ean||(r.codigo_interno?'Cod. '+r.codigo_interno:'EAN não informado'),desc=r.descricao||r.descricao_original||r.produto_relatorio||'Sem descrição cadastrada';
+  if(isAudit){const obj=r.dados&&typeof r.dados==='object'?r.dados:{},orig=r.usuarios?.nome||obj.autor_original||obj.nome_usuario||null;
+   return `<tr><td>${dtBR(r.criado_em)}</td><td>${H(orig||'Usuário não identificado')}</td><td>${H(r.acao)}</td><td>${H(obj.descricao||[obj.mapa,obj.ean,obj.lote,obj.destino].filter(Boolean).join(' · ')||'Evento registrado')}</td></tr>`;
+  }
+  if(isQueima){
+    const lastMonth=mesBrasil(r.criado_em)!==nowBrISO().slice(0,7),pendente=r.estado==='pendente';
+    const primary=pendente?(lastMonth?`<button class="action-link" data-relaunch="${H(r.id)}">Relançar</button>`:`<button class="action-link" data-approve="${H(r.id)}">Aprovar</button>`):`<button type="button" class="action-link" disabled title="Registro não pode ser aprovado novamente">${r.estado==='aprovado'?'Aprovado':'Relançado'}</button>`;
+    const editar=r.estado==='aprovado'?` <button type="button" class="action-link" data-edit-burn="${H(r.id)}">Editar</button>`:'';
+    const importado=r.aprovado_via_importacao===true;
+    const aguardaVerificacao=importado&&r.importacao_verificada_em==null&&r.estado==='aprovado';
+    const marcador=aguardaVerificacao?' <span class="pill amber" title="Aprovado pelo relatório Procfit; aguardando conferência manual">Aprovado via importação</span>':'';
+    const precoPendente=importado&&r.estado==='aprovado'&&r.preco_gondola==null?' <span class="pill amber" title="Preço ausente no relatório. Preencha pelo botão Editar">Preço pendente</span>':'';
+    const verificar=aguardaVerificacao?` <button type="button" class="action-link" data-verify-burn="${H(r.id)}" title="Marcar aprovação importada como conferida sem desfazer a aprovação">Verificado</button>`:'';
+    const semResponsavel=r.aprovado_via_importacao===true&&r.estado==='aprovado'&&r.sem_responsavel_importacao===true;
+    const nomeResponsavel=responsavelQueima(r)||(semResponsavel?'Sem responsável':(r.responsavel_importacao_id?'Funcionário atribuído':(r.origem_mapa||'—')));
+    const badgeResponsavel=semResponsavel?'<span class="pill amber">Sem responsável</span>':H(nomeResponsavel);
+    const atribuir=importado&&r.estado==='aprovado'?` <button type="button" class="action-link" data-assign-burn="${H(r.id)}">${semResponsavel?'Atribuir responsável':'Alterar responsável'}</button>`:'';
+    const sugestoes=semResponsavel?` <button type="button" class="action-link" data-suggest-burn="${H(r.id)}">Ver sugestões</button>`:'';
+    const apagar=` <button type="button" class="action-link danger-text" data-delete-burn="${H(r.id)}">Excluir</button>`;
+    const detalhe=` <button type="button" class="action-link" data-details-burn="${H(r.id)}">Ver detalhes</button>`;
+    const ações=`<details class="queima-actions-menu"><summary title="Abrir ações deste produto" aria-label="Abrir ações deste produto">⋯</summary><div class="queima-actions-dropdown">${detalhe}${primary}${verificar}${atribuir}${sugestoes}${editar}${apagar}</div></details>`;
+    const celula=(valor,adicional='')=>`<span class="queima-cell-text" title="${H(String(valor??'—'))}" ${adicional}>${H(valor??'—')}</span>`;
+    const estado=`<span class="pill ${r.estado==='aprovado'?'green':pendente?'amber':''}" title="${H(r.estado)}" aria-label="${H(r.estado)}">${r.estado==='aprovado'?'✓':r.estado==='pendente'?'PEND':'RELAN'}</span>${aguardaVerificacao?'<span class="pill amber" title="Aprovado via importação" aria-label="Aprovado via importação">IMP</span>':''}${precoPendente?'<span class="pill amber" title="Preço pendente" aria-label="Preço pendente">R$?</span>':''}`;
+    const dataCompleta=dtBR(r.criado_em);
+    const dataCurta=dataBR(String(r.criado_em||'').slice(0,10)).slice(0,5);
+    return `<tr><td title="${H(dataCompleta)}">${celula(dataCurta)}</td><td>${celula(ean)}</td><td>${celula(desc)}</td><td>${celula(r.registro_queima||'—')}</td><td>${semResponsavel?'<span class="queima-owner-unassigned" title="Sem responsável">Sem responsável</span>':celula(nomeResponsavel)}</td><td>${celula(dataBR(r.validade))}</td><td>${celula(dataBR(r.validade_gondola))}</td><td>${celula(r.preco_gondola==null?'—':Number(r.preco_gondola).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}))}</td><td>${celula(r.quantidade_pendente?'Pendente':r.quantidade)}</td><td><div class="queima-status-inline" title="${H([r.estado,aguardaVerificacao?'Aprovado via importação':'',precoPendente?'Preço pendente':''].filter(Boolean).join(' · '))}">${estado}</div></td><td class="row-actions">${ações}</td></tr>`;
+  }
+  if(isVenc)return `<tr><td>${dtBR(r.criado_em)}</td>${td(ean)}${td(desc)}${td(r.lote)}<td>${dataBR(r.validade)}</td>${td(r.quantidade)}${td(r.motivo)}</tr>`;
+  if(isTrans)return `<tr><td>${dtBR(r.criado_em)}</td>${td(ean)}${td(desc)}${td(r.lote)}<td>${dataBR(r.validade)}</td>${td(r.quantidade)}${td(r.loja_origem)}${td(r.loja_destino)}${td(r.romaneio)}</tr>`;
+  return `<tr><td>${dtBR(r.criado_em)}</td>${td(ean)}${td(desc)}${td(r.observacao)}<td>${pill(r.situacao||'aberto',r.situacao==='resolvido'?'green':r.situacao==='negado'?'red':'amber')}</td><td>${!r.situacao||r.situacao==='aberto'?`<button class="action-link" data-sinal="${H(r.id)}" data-status="resolvido">Resolver</button> <button class="action-link" data-sinal="${H(r.id)}" data-status="negado">Negar</button>`:'—'}</td></tr>`;
+ }));
+ let abrirSugestoesQueima=null;
+ if(isQueima){
+  const dlg=$('#queima-sug-dialog'),produtosSelect=$('#queima-sug-produto'),pessoasSelect=$('#queima-sug-select'),lista=$('#queima-sug-list'),salvar=$('#queima-sug-confirmar');
+  const semTitular=rows.filter(x=>x.aprovado_via_importacao===true&&x.estado==='aprovado'&&x.sem_responsavel_importacao===true);
+  const botaoGeral=$('#queima-sug-open');
+
+  botaoGeral.textContent=`Sugestões sem responsável (${semTitular.length})`;
+  const identificar=x=>`${x.descricao||x.ean_resolvido||x.ean||'Produto'} · ${dataBR(x.validade)} · Registro ${x.registro_queima||'—'}`;
+  produtosSelect.innerHTML=semTitular.map(x=>`<option value="${H(x.id)}">${H(identificar(x))}</option>`).join('');
+  $('#queima-sug-cancelar').onclick=()=>dlg.close();
+  const agrupar=$('#queima-sug-grupo');
+  let carregamento=0;
+  async function carregarSugestoes(id){
+   const versao=++carregamento,produto=semTitular.find(x=>x.id===id);
+   if(!produto)return;
+   produtosSelect.value=id;
+   agrupar.checked=false;agrupar.disabled=!produto.grupo;
+   $('#queima-sug-contexto').textContent=identificar(produto);
+   lista.textContent='Consultando mapas e organização por grupo…';
+   pessoasSelect.innerHTML='<option value="">Aguarde a consulta…</option>';
+   salvar.disabled=true;
+   try{
+    const dados=await request(urlWithLoja('/queima/sugestoes?id='+encodeURIComponent(id)),{retries:0,timeout:50000});
+    if(versao!==carregamento||!dlg.open)return;
+    pessoasSelect.innerHTML='<option value="">Selecione um funcionário</option>'+(dados.funcionarios||[]).map(u=>`<option value="${H(u.id)}">${H(u.nome)}</option>`).join('');
+    salvar.disabled=true;
+    const contexto=[dados.grupo?`Grupo: ${dados.grupo}`:'Grupo não identificado',dados.secao?`Seção: ${dados.secao}`:''].filter(Boolean).join(' · ');
+    $('#queima-sug-contexto').textContent=identificar(produto)+' · '+contexto;
+    const sugestoes=dados.sugestoes||[];
+    const avisoAmostra=dados.consulta_parcial?`<p class="notice warn">${H(dados.aviso)}</p>`:'';
+    lista.innerHTML=avisoAmostra+(sugestoes.length?sugestoes.map((s,i)=>`<div class="queima-sug-card">
+     <div class="queima-sug-card-top"><strong>${i+1}. ${H(s.nome)}</strong><span class="pill ${s.mesmaValidade?'green':s.grupoOrganizado?'amber':''}">${H(s.nivel)}</span></div>
+     <ul>${(s.evidencias||[]).map(t=>`<li>${H(t)}</li>`).join('')}</ul>
+     <button type="button" class="btn-outline" data-escolher-sugestao="${H(s.id)}">Escolher funcionário</button>
+    </div>`).join(''):'<div class="notice">Não há evidências suficientes nos mapas ou na organização por grupo. Você ainda pode escolher manualmente um funcionário da loja.</div>');
+   }catch(err){if(versao!==carregamento||!dlg.open)return;
+    // A recomendação pode falhar sem impedir atribuição manual: RPC do banco
+    // continua validando perfil ativo e loja do funcionário escolhido.
+    const ativos=await staffList().then(equipe=>equipe.filter(u=>u.perfil==='funcionario'&&u.ativo===true&&!u.excluido_em)).catch(()=>[]);
+    if(versao!==carregamento||!dlg.open)return;
+    pessoasSelect.innerHTML='<option value="">Selecione um funcionário</option>'+ativos.map(u=>`<option value="${H(u.id)}">${H(u.nome)}</option>`).join('');
+    lista.innerHTML=`<p class="notice warn">Sugestões indisponíveis (${H(err.message)}). ${ativos.length?'A atribuição manual continua disponível.':'Recarregue a equipe para fazer a atribuição manual.'}</p>`;
+    salvar.disabled=true;
+   }
+  }
+  produtosSelect.onchange=()=>{void carregarSugestoes(produtosSelect.value);};
+  pessoasSelect.onchange=()=>{salvar.disabled=!pessoasSelect.value;};
+  lista.onclick=e=>{
+   const escolher=e.target.closest('[data-escolher-sugestao]');if(!escolher)return;
+   if([...pessoasSelect.options].some(o=>o.value===escolher.dataset.escolherSugestao)){
+    pessoasSelect.value=escolher.dataset.escolherSugestao;salvar.disabled=false;
+    pessoasSelect.focus();
+   }
+  };
+  salvar.onclick=async()=>{
+   const id=produtosSelect.value,responsavel_id=pessoasSelect.value;
+   if(!semTitular.some(x=>x.id===id)||!responsavel_id||![...pessoasSelect.options].some(o=>o.value===responsavel_id))return;
+   const pessoa=pessoasSelect.selectedOptions[0]?.textContent||'funcionário';
+   const produto=semTitular.find(x=>x.id===id);
+   if(agrupar.checked&&produto.grupo){
+    const ids=semTitular.filter(x=>x.grupo===produto.grupo).map(x=>x.id);
+    if(!await confirmDialog('Confirmar atribuição em lote',`Atribuir ${ids.length} item(ns) do grupo ${produto.grupo} a ${pessoa}?`))return;
+    salvar.disabled=true;
+    try{
+     const r=await request('/queima',{method:'PATCH',body:{acao:'atribuir_importacao_lote',ids,responsavel_id}});
+     dlg.close();toast(`${r.quantidade} item(ns) atribuídos.`);await renderRoute(state.route);
+    }catch(err){toast('Não foi possível atribuir: '+err.message,true);salvar.disabled=false;}
+    return;
+   }
+   if(!await confirmDialog('Confirmar atribuição',`Atribuir ${pessoa} ao produto ${semTitular.find(x=>x.id===id)?.descricao||id}? Esta ação não altera a aprovação nem cria mapa.`))return;
+   salvar.disabled=true;
+   try{await request('/queima',{method:'PATCH',body:{id,acao:'atribuir_importacao',responsavel_id}});
+    dlg.close();toast('Responsável atribuído. A aprovação e o registro da Queima foram preservados.');await renderRoute(state.route);
+   }catch(err){toast('Não foi possível atribuir: '+err.message,true);salvar.disabled=false;}
+  };
+  abrirSugestoesQueima=async(id)=>{
+   if(!semTitular.length)return toast('Não há produtos aprovados sem responsável para conferir.',true);
+   dlg.showModal();await carregarSugestoes(semTitular.some(x=>x.id===id)?id:semTitular[0].id);
+  };
+  botaoGeral.onclick=()=>abrirAtribuicaoPorSecao('queima');
+ }
+ const apply=()=>{const q=$('#gen-search').value.toLowerCase(),status=$('#gen-status').value,from=$('#gen-since').value,importFiltro=isQueima?$('#gen-import-filter').value:'',filtroResponsavel=isQueima?$('#gen-owner-filter').value:'';
+  filtered=rows.filter(x=>[x.ean,x.ean_resolvido,x.descricao,x.descricao_original,x.lote,x.acao,x.observacao,JSON.stringify(x.dados||{}),x.romaneio].join(' ').toLowerCase().includes(q)&&(!status||String(x.estado||x.situacao)==status)&&(!from||String(x.criado_em||'').slice(0,10)>=from)&&(!importFiltro||(importFiltro==='todos_importados'?x.estado==='aprovado'&&x.aprovado_via_importacao===true:importFiltro==='pendentes'?x.estado==='aprovado'&&x.aprovado_via_importacao===true&&!x.importacao_verificada_em:x.estado==='aprovado'&&x.aprovado_via_importacao===true&&!!x.importacao_verificada_em))&&(!filtroResponsavel||(filtroResponsavel==='sem'?!responsavelQueima(x):filtroResponsavel==='com'?!!responsavelQueima(x):filtroResponsavel.startsWith('func:')?responsavelQueima(x)===filtroResponsavel.slice(5):true)));
+  page=0;draw();};
+ const draw=()=>{const sz=Number($('#gen-size').value),np=Math.max(1,Math.ceil(filtered.length/sz));page=Math.max(0,Math.min(np-1,page));$('#gen-list').innerHTML=renderTable(filtered.slice(page*sz,(page+1)*sz));$('#gen-counter').textContent=`${filtered.length} registro(s)`+(isQueima?` · ${rows.filter(x=>x.estado==='aprovado'&&x.aprovado_via_importacao===true&&!x.importacao_verificada_em).length} aprovação(ões) importada(s) aguardando verificação · ${rows.filter(x=>x.estado==='aprovado'&&x.aprovado_via_importacao===true&&x.sem_responsavel_importacao===true).length} sem responsável`:``);$('#gen-pages').textContent=`Página ${page+1} de ${np}`;$('#gen-prev').disabled=page===0;$('#gen-next').disabled=page>=np-1;};
+ for(const id of ['gen-search','gen-status','gen-since',...(isQueima?['gen-import-filter','gen-owner-filter']:[])])$('#'+id).addEventListener('input',apply);$('#gen-size').onchange=apply;$('#gen-prev').onclick=()=>{page--;draw();};$('#gen-next').onclick=()=>{page++;draw();};
+ $('#gen-list').addEventListener('rv:filtros-restaurados',e=>{const n=Number(e.detail?.paginas?.['gen-pages']);if(n>0){page=n-1;draw();}},{once:true});
+ $('#gen-refresh').onclick=()=>renderRoute(state.route);$('#gen-print').onclick=()=>printableTable('#gen-list',()=>renderTable(filtered));
+ const camposExportacao=isQueima?['Registro','Data','EAN','Descrição','Responsável','Lote','Validade','Validade da Gôndola','Preço da Gôndola','Quantidade','Motivo','Situação']:cols;
+ $('#gen-export').onclick=()=>exportCsv(`${pathname}-${nowBrISO()}.csv`,camposExportacao,filtered.map(x=>camposExportacao.map(k=>{
+  const match={'Registro':x.registro_queima,'Data':x.criado_em,'Data / hora':x.criado_em,'Usuário':x.usuarios?.nome||x.dados?.autor_original||'Não identificado','Evento':x.acao,'Descrição':x.descricao||x.descricao_original||x.dados?.descricao,'Responsável':x.sem_responsavel_importacao?'Sem responsável':(state.staff.find(u=>u.id===x.responsavel_importacao_id)?.nome||x.origem_mapa||''),'EAN':x.ean_resolvido||x.ean||(x.codigo_interno?'Cod. '+x.codigo_interno:''),'Lote':x.lote,'Validade':x.validade,'Validade da Gôndola':x.validade_gondola,'Preço da Gôndola':x.preco_gondola,'Quantidade':x.quantidade,'Motivo':x.motivo,'Situação':x.estado||x.situacao,'Observação':x.observacao,'Loja origem':x.loja_origem,'Loja destino':x.loja_destino,'Romaneio':x.romaneio};return match[k]||'';
+ })));
+ $('#gen-list').onclick=async e=>{
+  const appr=e.target.closest('[data-approve]'),rel=e.target.closest('[data-relaunch]'),sin=e.target.closest('[data-sinal]'),del=e.target.closest('[data-delete-burn]'),edit=e.target.closest('[data-edit-burn]'),verify=e.target.closest('[data-verify-burn]'),assign=e.target.closest('[data-assign-burn]'),detalhes=e.target.closest('[data-details-burn]'),sug=e.target.closest('[data-suggest-burn]');
+  if(!appr&&!rel&&!sin&&!del&&!edit&&!verify&&!assign&&!sug&&!detalhes)return;
+  const id=appr?.dataset.approve||rel?.dataset.relaunch||sin?.dataset.sinal||del?.dataset.deleteBurn||edit?.dataset.editBurn||verify?.dataset.verifyBurn||assign?.dataset.assignBurn||sug?.dataset.suggestBurn||detalhes?.dataset.detailsBurn,old=rows.find(x=>x.id===id);if(!old)return;
+  if(sug){if(abrirSugestoesQueima)await abrirSugestoesQueima(id);return;}
+  if(detalhes){
+    const dlg=$('#queima-detalhes-dialog'),alvo=$('#queima-detalhes-conteudo');
+    const campos=[['Produto',old.descricao||old.descricao_original||old.produto_relatorio],['EAN',old.ean_resolvido||old.ean],
+     ['Código interno',old.codigo_interno],['Registro',old.registro_queima],['Lote',old.lote],
+     ['Data do lançamento',dtBR(old.criado_em)],['Validade',dataBR(old.validade)],
+     ['Validade da gôndola',dataBR(old.validade_gondola)],['Preço da gôndola',old.preco_gondola==null?'Não informado':Number(old.preco_gondola).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})],
+     ['Quantidade',old.quantidade_pendente?'Conferir: '+old.quantidade:old.quantidade],['Motivo',old.motivo],['Situação',old.estado],
+     ['Responsável',state.staff.find(x=>x.id===old.responsavel_importacao_id)?.nome||'Sem responsável']];
+    alvo.innerHTML='<dl class="queima-detalhes-campos">'+campos.map(([nome,valor])=>`<div><dt>${H(nome)}</dt><dd>${H(valor??'—')}</dd></div>`).join('')+'</dl>';
+    $('#queima-detalhes-fechar').onclick=()=>dlg.close();dlg.showModal();return;
+  }
+  if(assign){
+    if(old.estado!=='aprovado'||old.aprovado_via_importacao!==true)
+      return toast('Esta ação só está disponível para aprovações via importação.',true);
+    const dlg=$('#queima-atribuir-dialog'),form=$('#queima-atribuir-form'),sel=$('#queima-atribuir-select');
+    let pessoas;
+    try{pessoas=(await staffList()).filter(u=>u.perfil==='funcionario'&&u.ativo===true&&!u.excluido_em)
+      .sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));}
+    catch(err){return toast('Não foi possível carregar funcionários: '+err.message,true);}
+    sel.innerHTML='<option value="">Sem responsável</option>'+pessoas.map(u=>`<option value="${H(u.id)}">${H(u.nome)}</option>`).join('');
+    sel.value=old.responsavel_importacao_id||'';
+    $('#queima-atribuir-item').textContent=`${old.descricao||old.ean} · Validade ${dataBR(old.validade)} · Registro ${old.registro_queima||'não informado'}`;
+    $('#queima-atribuir-cancelar').onclick=()=>dlg.close();
+    form.onsubmit=async event=>{event.preventDefault();if(!form.reportValidity())return;
+      const responsavel_id=sel.value,btn=form.querySelector('[type="submit"]');btn.disabled=true;
+      try{await request('/queima',{method:'PATCH',body:{id,acao:'atribuir_importacao',responsavel_id}});
+        dlg.close();toast(responsavel_id?'Responsável atribuído à Queima.':'Item mantido Sem responsável.');await renderRoute(state.route);
+      }catch(err){toast(err.message,true);}finally{btn.disabled=false;}
+    };
+    dlg.showModal();return;
+  }
+  if(verify){
+    if(old.estado!=='aprovado'||old.aprovado_via_importacao!==true||old.importacao_verificada_em)
+      return toast('Este item não está aguardando verificação de importação.',true);
+    if(!await confirmDialog('Conferir aprovação importada',`Marcar a aprovação de ${old.descricao||old.ean} como verificada? O marcador será retirado, mas a aprovação e a origem do relatório serão preservadas.`))return;
+    verify.disabled=true;
+    try{await request('/queima',{method:'PATCH',body:{id,acao:'verificar_importacao'}});
+      toast('Importação verificada. Marcador retirado; o registro permanece aprovado.');await renderRoute(state.route);
+    }catch(error){toast(error.message,true);verify.disabled=false;}
+    return;
+  }
+  if(edit){
+    if(old.estado!=='aprovado')return toast('Somente itens aprovados podem ser editados.',true);
+    const dlg=$('#queima-editar-dialog'),form=$('#queima-editar-form');form.reset();
+    $('#queima-editar-item').textContent=`${old.descricao||old.ean} · Registro ${old.registro_queima||'não informado'} · Lote ${old.lote||'não informado'}`;
+    form.elements.quantidade.min=old.aprovado_via_importacao&&old.quantidade_pendente?'0':'1';
+    form.elements.quantidade.value=old.quantidade;
+    form.elements.validade.value=String(old.validade||'').slice(0,10);
+    form.elements.validade_gondola.value=String(old.validade_gondola||'').slice(0,10);
+    form.elements.preco_gondola.value=old.preco_gondola??'';
+    $('#queima-editar-cancelar').onclick=()=>dlg.close();
+    form.onsubmit=async evt=>{evt.preventDefault();if(!form.reportValidity())return;const btn=form.querySelector('[type=submit]');btn.disabled=true;
+      try{const dados={id,acao:'editar_aprovado',quantidade:Number(form.elements.quantidade.value),
+       validade:form.elements.validade.value,validade_gondola:form.elements.validade_gondola.value,
+       preco_gondola:form.elements.preco_gondola.value.trim()===''?null:Number(form.elements.preco_gondola.value)};
+       await request('/queima',{method:'PATCH',body:dados});dlg.close();toast('Produto aprovado corrigido e auditado.');await renderRoute(state.route);
+      }catch(error){toast(error.message,true);}finally{btn.disabled=false;}
+    };dlg.showModal();return;
+  }
+  const action=appr?'aprovar':rel?'relançar':del?'excluir':'alterar sinalização para '+sin.dataset.status;
+  const detalhe=del?'O item será retirado da lista, inclusive se aprovado, e a exclusão ficará registrada na auditoria. O relatório não o recriará automaticamente.':`Deseja ${action} este registro?`;
+  if(!await confirmDialog('Confirmar operação',detalhe))return;
+  try{if(appr){const dados=await solicitarAprovacaoQueima(old);if(!dados)return;await request('/queima',{method:'PATCH',body:{id,estado:'aprovado',...dados}});}
+   else if(rel)await request('/queima/relancar',{method:'POST',body:{id}});
+   else if(del)await request('/queima',{method:'DELETE',body:{id}});
+   else await request('/sinalizacoes',{method:'PATCH',body:{id,situacao:sin.dataset.status}});
+   toast('Operação registrada.');renderRoute(state.route);
+  }catch(err){toast(err.message,true);}
+ };
+ const form=$('#generic-form');if(form)form.onsubmit=async e=>{e.preventDefault();const btn=form.querySelector('[type="submit"]'),body=Object.fromEntries(new FormData(form));
+  for(const key of Object.keys(body))if(body[key]==='')delete body[key];if(body.quantidade)body.quantidade=Number(body.quantidade);if(isTrans){body.requestId=form.dataset.requestId||newId();form.dataset.requestId=body.requestId;}if(isQueima){body.motivo='4';body.estado='pendente';if(prazoInsuficienteParaQueima(body.validade,nowBrISO()))return toast('Queima exige validade de pelo menos 7 dias a partir de hoje.',true);}
+  if(isVenc&&!body.ean&&!body.codigo_interno)return toast('Informe EAN ou código interno.',true);
+  btn.disabled=true;try{await request('/'+pathname,{method:'POST',body});toast('Registro incluído.');if(isTrans)delete form.dataset.requestId;renderRoute(state.route);}catch(err){toast(err.message,true);}finally{btn.disabled=false;}
+ };
+ if(isQueima){
+   const input=$('#queima-relatorio-file'),dlg=$('#queima-relatorio-dialog'),confirm=$('#queima-relatorio-confirmar');
+   const primeira=$('#queima-relatorio-primeira');
+   const resumo=$('#queima-relatorio-resumo'),previa=$('#queima-relatorio-previa');
+   let relatorio=null,versao=0;
+   $('#queima-relatorio-primeira-open').onclick=()=>{primeira.checked=true;confirm.textContent='Cadastrar novos';input.click();};
+   $('#queima-relatorio-open').onclick=()=>{primeira.checked=false;confirm.textContent='Aprovar existentes';input.click();};
+   $('#queima-relatorio-cancelar').onclick=()=>dlg.close();
+   const opcoes=()=>({primeira_carga:primeira.checked,corrigir_aprovados:!primeira.checked});
+   const enviarLote=(itens,simular,modo=opcoes())=>request('/queima/conciliar-relatorio',{
+    method:'POST',body:{itens,...modo,simular},timeout:65000,retries:0});
+   let previaConfirmada=false,emExecucao=false;
+   const mostrarResumo=(dados)=>{
+    const c=dados.contagem||{};
+    const apenasConferir=!primeira.checked;
+    resumo.textContent=apenasConferir
+      ?`Conferir relatório (sem cadastrar): ${relatorio.resumo.total} linhas · ${c.aprovar_existente||0} aprovação(ões) pendente(s) localizada(s) · ${c.ja_aprovado||0} já aprovados · ${c.sem_correspondencia||0} não encontrados · ${c.ambiguo||0} ambíguos · ${c.sem_preco||0} sem preço para aprovação. Produtos desconhecidos nunca serão cadastrados.`
+      :`Primeira importação: ${relatorio.resumo.total} linhas · ${c.cadastrar_e_aprovar||0} novos aptos · ${c.ja_existente||0} existentes ignorados · ${c.ja_excluido||0} excluídos · ${c.vencido||0} vencidos.`;
+    previa.innerHTML=`<p>${apenasConferir?'Apenas aprovações de produtos já cadastrados':'Somente novos produtos'}. Até 100 exemplos:</p><div class="table-wrap"><table><thead><tr><th>Linha XLSX</th><th>Código</th><th>Validade</th><th>Ação</th></tr></thead><tbody>${(dados.amostras||[]).map(x=>`<tr><td>${H(x.linha)}</td><td>${H(x.codigo_interno)}</td><td>${dataBR(x.validade)}</td><td>${H(String(x.acao||'').replaceAll('_',' '))}</td></tr>`).join('')}</tbody></table></div>`;
+   };
+   const conferir=async()=>{
+     if(!relatorio||emExecucao)return;
+     const v=++versao;previaConfirmada=false;confirm.disabled=true;
+     resumo.textContent=primeira.checked?'Comparando produtos novos com a Queima…':'Identificando itens pendentes já existentes para aprovação…';
+     try{
+      const dados=await executarQueimaEmLotes(relatorio.itens,
+       (lote)=>enviarLote(lote,true),{
+       simular:true,progresso:({indice,total,executado,reduzido,tamanho})=>{
+        if(v===versao)resumo.textContent=reduzido?`Tempo limite no lote ${indice}: dividindo ${tamanho} itens em partes menores, sem gravar nada…`:`Prévia sem gravação: ${executado?'Concluído':'Analisando'} lote ${indice} de ${total}…`;
+       }});
+      if(v!==versao)return;
+      mostrarResumo(dados);previaConfirmada=true;
+      confirm.disabled=!Number(primeira.checked?dados.contagem?.cadastrar_e_aprovar: dados.contagem?.aprovar_existente || 0);
+     }catch(error){
+      if(v!==versao)return;
+      confirm.disabled=true;
+      resumo.textContent=`Não foi possível concluir a prévia: ${error.message}. Lote(s) analisado(s): ${error.lotesConcluidos||0} de ${error.totalLotes||'?'}. Nenhum lançamento foi alterado; o botão de confirmação permanece bloqueado.`;
+      previa.textContent='Erro da prévia. A mensagem inclui o código do Supabase quando disponível. É seguro tentar a conferência novamente.';
+      toast('Conferência não concluída. Confira o erro informado no modal.',true);
+     }
+   };
+   primeira.onchange=()=>{if(relatorio&&!emExecucao&&dlg.open)void conferir();};
+   input.onchange=async()=>{const file=input.files?.[0];input.value='';if(!file)return;
+     confirm.disabled=true;previaConfirmada=false;resumo.textContent='Lendo relatório XLSX…';
+     try{relatorio=await lerRelatorioQueimaXlsx(file,{loja:state.loja});
+       if(relatorio.itens.length>50000)throw Error('O relatório ultrapassa 50 mil linhas S.');
+       if(!relatorio.itens.length)throw Error('Não há itens S válidos neste arquivo.');
+       dlg.showModal();await conferir();
+     }catch(error){relatorio=null;toast('Falha ao ler relatório: '+error.message,true);resumo.textContent=error.message;}
+   };
+   $('#queima-relatorio-cancelar').onclick=()=>{
+    // Fechar durante uma confirmação não reverte lotes já aplicados.
+    if(emExecucao)return toast('A importação está em andamento. Aguarde a conclusão dos lotes.',true);
+    ++versao;dlg.close();
+   };
+   dlg.oncancel=e=>{if(emExecucao){e.preventDefault();toast('A importação está em andamento. Aguarde a conclusão dos lotes.',true);}else ++versao;};
+   confirm.onclick=async()=>{
+    if(!relatorio||!previaConfirmada||emExecucao)return;
+    confirm.disabled=true;
+    if(!await confirmDialog(primeira.checked?'Primeira importação':'Conferir aprovações existentes',
+      primeira.checked?'Cadastrar somente produtos novos do relatório?':'Aprovar somente itens pendentes já existentes na Queima, com S no relatório, sem cadastrar nenhum novo produto?')){
+       confirm.disabled=false;return;
+    }
+    emExecucao=true;primeira.disabled=true;
+    const modoConfirmado=opcoes();
+    try{
+      const dados=await executarQueimaEmLotes(relatorio.itens,
+       lote=>enviarLote(lote,false,modoConfirmado),{
+       simular:false,progresso:({indice,total,executado,reduzido,tamanho})=>{
+        resumo.textContent=reduzido?`Tempo limite no lote ${indice}: dividindo ${tamanho} itens.`:`${primeira.checked?'Cadastrando novos':'Conferindo aprovações'}: lote ${indice} de ${total}.`;
+       }});
+      const c=dados.contagem||{};
+      dlg.close();previaConfirmada=false;
+      toast(primeira.checked?`Primeira importação concluída: ${c.cadastrar_e_aprovar||0} novos cadastrados.`:`Conferência concluída: ${c.aprovar_existente||0} aprovados, ${c.sem_correspondencia||0} não localizados. Nenhum novo cadastro.`);
+      await renderRoute(state.route);
+    }catch(error){
+      previaConfirmada=false;
+      resumo.textContent=`A importação parou no lote ${(error.lotesConcluidos||0)+1} de ${error.totalLotes||'?'}. ${error.message} ${error.lotesConcluidos?'Os lotes anteriores foram confirmados. ':''}Reimporte o mesmo relatório para continuar sem duplicar. Registros existentes não terão quantidade alterada.`;
+      toast('Importação interrompida. Confira a situação no modal.',true);
+    }finally{emExecucao=false;primeira.disabled=false;confirm.disabled=true;}
+   };
+ }
+ if(isQueima){
+   const checkBtn=$('#queima-conferir-mapas'),modal=$('#queima-mapa-dialog');
+   let conferenciaRegistro='',conferenciaPagina=1,conferenciaItens=[],conferenciaGrupos=[],conferenciaExecutando=false;
+   const tamanhoConferencia=20;
+   const renderConferencia=()=>{
+    const resumo=$('#queima-mapa-resumo'),lista=$('#queima-mapa-lista');
+    const totalPaginas=Math.max(1,Math.ceil(conferenciaGrupos.length/tamanhoConferencia));
+    conferenciaPagina=Math.min(totalPaginas,Math.max(1,conferenciaPagina));
+    const inicio=(conferenciaPagina-1)*tamanhoConferencia;
+    const visiveis=conferenciaGrupos.slice(inicio,inicio+tamanhoConferencia).flat();
+    const unicos=conferenciaGrupos.filter(g=>g.length===1&&g[0].tipo_mapa==='funcionario'&&!g[0].aba_protegida);
+    const duplicados=conferenciaGrupos.filter(g=>g.length>1).length;
+    resumo.textContent=(conferenciaRegistro?'Registro Procfit '+conferenciaRegistro+' · ':'')+`${conferenciaGrupos.length} pendente(s), ${duplicados} duplicado(s), ${unicos.length} marcação(ões) individual(is) disponível(is). Os concluídos saem desta lista; o Queima e as quantidades do mapa permanecem intactos.`;
+    $('#queima-mapa-paginacao').textContent=`Página ${conferenciaPagina} de ${totalPaginas} · ${conferenciaGrupos.length} produto(s)`;
+    $('#queima-mapa-anterior').disabled=conferenciaExecutando||conferenciaPagina<=1;
+    $('#queima-mapa-proximo').disabled=conferenciaExecutando||conferenciaPagina>=totalPaginas;
+    $('#queima-mapa-marcar-todos').disabled=conferenciaExecutando||!unicos.length||conferenciaItens.length>=1500;
+    lista.innerHTML=visiveis.length?`<table><thead><tr><th>Produto / descrição</th><th>Lote / validade</th><th>Queima</th><th>Mapa / responsável</th><th>Qtd. mapa</th><th>Ação</th></tr></thead><tbody>${visiveis.map(r=>{
+      const multiplos=conferenciaGrupos.find(g=>g[0].queima_id===r.queima_id)?.length>1;
+      const acao=r.tipo_mapa==='funcionario'&&!r.aba_protegida?`<button type="button" class="btn-outline" data-queima-vincular="${H(r.queima_id)}" data-mapa-id="${H(r.mapa_id)}" data-excluir-outros="${multiplos?'1':'0'}" title="${multiplos?'Manter este mapa e arquivar os outros':'Marcar produto como Queima'}">${multiplos?'Manter este mapa / excluir outros':'Marcar como Queima'}</button>`:`<span class="footer-hint">${H(r.aba_protegida?'Aba especial protegida':'Revisar manualmente')}</span>`;
+      return `<tr><td><strong>${H(r.descricao||'Descrição indisponível')}</strong><span class="second">${H(r.codigo_interno||r.ean||'—')}</span></td><td>${H(r.lote)}<span class="second">${H(dataBR(r.validade))}</span></td><td>${H(r.quantidade_queima)}<span class="second">Registro ${H(r.registro_queima||'—')}</span></td><td>${H(r.mapa_nome||'—')}</td><td>${H(r.quantidade_mapa)}</td><td>${acao}</td></tr>`;
+     }).join('')}</tbody></table>`:'<p>Não há itens pendentes. Os registros já marcados foram removidos da conferência.</p>';
+   };
+   const mostrarConferencia=async(registro=conferenciaRegistro,{reiniciar=false}={})=>{
+    conferenciaRegistro=registro;
+    if(reiniciar)conferenciaPagina=1;
+    const resumo=$('#queima-mapa-resumo'),lista=$('#queima-mapa-lista');
+    resumo.textContent='Conferindo itens '+(registro?'do Registro Procfit '+registro:'do Queima')+'…';lista.innerHTML='';
+    if(!modal.open)modal.showModal();
+    try{
+     const caminho='/queima/conferir-mapas'+(registro?'?registro='+encodeURIComponent(registro):'');
+     const resposta=await request(caminho,{timeout:120000,retries:0});
+     const dados=resposta.resultado||{};conferenciaItens=dados.itens||[];
+     const grupos=new Map();
+     for(const r of conferenciaItens){if(!grupos.has(r.queima_id))grupos.set(r.queima_id,[]);grupos.get(r.queima_id).push(r);}
+     // Mesmo que um item já esteja vinculado, uma duplicidade ainda exige revisão;
+     // somente correspondências únicas vinculadas saem da fila.
+     conferenciaGrupos=[...grupos.values()].filter(g=>g.length>1||g[0].lancamento_id!==g[0].mapa_id);
+     if(dados.total>conferenciaItens.length)$('#queima-mapa-progress').textContent='A consulta atingiu o limite de resultados; use o filtro por Registro Procfit para processar com segurança.';
+     else $('#queima-mapa-progress').textContent='';
+     renderConferencia();
+    }catch(err){resumo.textContent='Falha na conferência: '+err.message;}
+   };
+   checkBtn.onclick=()=>mostrarConferencia('',{reiniciar:true});
+   checkBtn.addEventListener('conferir-registro-xls',e=>mostrarConferencia(e.detail?.registro||'',{reiniciar:true}));
+   $('#queima-mapa-fechar').onclick=()=>{if(!conferenciaExecutando)modal.close();};
+   $('#queima-mapa-anterior').onclick=()=>{conferenciaPagina--;renderConferencia();};
+   $('#queima-mapa-proximo').onclick=()=>{conferenciaPagina++;renderConferencia();};
+   $('#queima-mapa-marcar-todos').onclick=async()=>{
+    if(conferenciaExecutando||conferenciaItens.length>=1500)return;
+    const elegiveis=conferenciaGrupos.filter(g=>g.length===1&&g[0].tipo_mapa==='funcionario'&&!g[0].aba_protegida).map(g=>g[0]);
+    if(!elegiveis.length)return;
+    if(!await confirmDialog('Marcar todos como Queima',`Confirmar ${elegiveis.length} produto(s) com correspondência única? Nenhum mapa será excluído e nenhuma quantidade será descontada. Os duplicados continuarão aguardando escolha manual.`))return;
+    conferenciaExecutando=true;renderConferencia();let ok=0;const falhas=[];
+    try{
+     for(const r of elegiveis){
+      $('#queima-mapa-progress').textContent=`Marcando ${ok+falhas.length+1} de ${elegiveis.length}…`;
+      try{await request('/queima/conferir-mapas',{method:'POST',body:{queima_id:r.queima_id,mapa_id:r.mapa_id,excluir_outros:false,confirmacao:true},timeout:120000,retries:0});ok++;}
+      catch(err){falhas.push(`${r.descricao||r.codigo_interno||r.ean}: ${err.message}`);}
+     }
+    }finally{
+     conferenciaExecutando=false;
+     await mostrarConferencia(conferenciaRegistro);
+     $('#queima-mapa-progress').textContent=`${ok} marcado(s). ${falhas.length} falha(s).`+(falhas.length?' '+falhas.slice(0,3).join(' | '):'');
+    }
+   };
+   $('#queima-mapa-lista').onclick=async e=>{
+    const botao=e.target.closest('[data-queima-vincular]');if(!botao||conferenciaExecutando)return;
+    const excluir=botao.dataset.excluirOutros==='1';
+    const mensagem=excluir?'Manter este lançamento no mapa escolhido e marcar Queima? Os OUTROS mapas do mesmo produto, lote e validade serão arquivados (exclusão lógica). O mapa escolhido e a quantidade dele não serão alterados.':'Manter o produto no Queima e também no mapa escolhido, sem descontar quantidades? Será acrescentada apenas a indicação Queima.';
+    if(!await confirmDialog(excluir?'Escolher mapa e excluir duplicidades':'Marcar produto como no Queima',mensagem))return;
+    botao.disabled=true;
+    try{
+     await request('/queima/conferir-mapas',{method:'POST',body:{queima_id:botao.dataset.queimaVincular,mapa_id:botao.dataset.mapaId,excluir_outros:excluir,confirmacao:true}});
+     toast(excluir?'Mapa escolhido mantido e demais correspondências arquivadas.':'Vínculo confirmado sem alterar quantidades.');
+     await mostrarConferencia(conferenciaRegistro);
+    }catch(err){toast('Não foi possível confirmar: '+err.message,true);botao.disabled=false;}
+   };
+   const recuperarDialog=$('#queima-recuperacao-dialog');
+   const mostrarRecuperacao=async()=>{
+    const resumo=$('#queima-recuperacao-resumo'),lista=$('#queima-recuperacao-lista');
+    if(!recuperarDialog.open)recuperarDialog.showModal();
+    resumo.textContent='Verificando histórico de correções antigas…';lista.innerHTML='';
+    try{
+     const resposta=await request('/queima/recuperar-conferencia-antiga',{timeout:120000,retries:0});
+     const itens=resposta.resultado?.itens||[];
+     resumo.textContent=`${itens.length} lançamento(s) encontrado(s) no histórico. Apenas registros sem alterações posteriores podem ser restaurados.`;
+     lista.innerHTML=itens.length?`<table><thead><tr><th>Mapa</th><th>EAN / lote</th><th>Validade</th><th>Quantidade atual</th><th>Quantidade a recuperar</th><th>Ação</th></tr></thead><tbody>${itens.map(r=>`<tr><td>${H(r.mapa_nome||'—')}</td><td>${H(r.ean||'—')} · ${H(r.lote||'—')}</td><td>${H(dataBR(r.validade))}</td><td>${H(r.quantidade_atual??'—')}</td><td>${H(r.quantidade_movida??'—')}</td><td>${r.pode_recuperar?`<button type="button" class="btn-outline" data-restaurar-antigo="${H(r.auditoria_id)}">Revisar e restaurar</button>`:'<span class="footer-hint">Bloqueado: registro alterado ou sem evidência suficiente</span>'}</td></tr>`).join('')}</tbody></table>`:'<p>Não foram encontradas correções antigas elegíveis para análise.</p>';
+    }catch(err){resumo.textContent='Falha na consulta histórica: '+err.message;}
+   };
+   $('#queima-recuperar-antigo').onclick=mostrarRecuperacao;
+   $('#queima-recuperacao-fechar').onclick=()=>recuperarDialog.close();
+   $('#queima-recuperacao-lista').onclick=async e=>{
+    const botao=e.target.closest('[data-restaurar-antigo]');if(!botao)return;
+    const id=Number(botao.dataset.restaurarAntigo);
+    if(!await confirmDialog('Restaurar lançamento retirado',`Restaurar somente a quantidade descontada pela conferência antiga deste registro? O produto continuará no Queima e a operação será registrada no histórico.`))return;
+    botao.disabled=true;
+    try{await request('/queima/recuperar-conferencia-antiga',{method:'POST',body:{auditoria_id:id,confirmacao:true},timeout:120000});toast('Quantidade do mapa restaurada sem alterar o Queima.');await mostrarRecuperacao();}
+    catch(err){toast('Recuperação não permitida: '+err.message,true);botao.disabled=false;}
+   };
+   const file=$('#queima-xls-file'),dlg=$('#queima-import-dialog'),confirm=$('#queima-import-confirm');let preparado=null;
+   $('#queima-import-open').onclick=()=>file.click();
+   $('#queima-import-cancel').onclick=()=>dlg.close();
+   file.onchange=async()=>{const selected=file.files?.[0];file.value='';if(!selected)return;
+    try{
+      const dados=await lerArquivoQueimaOds(selected),hoje=nowBrISO();
+      const limite=limiteMinimoQueima(hoje);
+      const vencidos=dados.itens.filter(r=>r.validade<hoje);
+      const prazoInsuficiente=dados.itens.filter(r=>r.validade>=hoje&&prazoInsuficienteParaQueima(r.validade,hoje));
+      const validos=dados.itens.filter(r=>!prazoInsuficienteParaQueima(r.validade,hoje));
+      if(dados.itens.length>3000)throw new Error('Arquivo com mais de 3000 linhas. Divida o relatório.');
+      preparado=dados;
+      $('#queima-import-summary').textContent=`Registro ${dados.registro} · ${dados.itens.length} linha(s) · ${validos.length} apta(s) (validade mínima ${dataBR(limite)}) · ${vencidos.length} vencida(s) · ${prazoInsuficiente.length} com menos de 7 dias, todas ignoradas. Motivo 4. A aprovação e os dados da gôndola ficam para depois.`;
+      const primeiras=dados.itens.slice(0,40);
+      $('#queima-import-preview').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Linha</th><th>Produto</th><th>Descrição</th><th>Lote</th><th>Validade</th><th>Qtd.</th><th>Situação</th></tr></thead><tbody>${primeiras.map(x=>`<tr><td>${x.linha}</td><td>${H(x.codigo_interno||x.ean)}</td><td>${H(x.descricao)}</td><td>${H(x.lote)}</td><td>${dataBR(x.validade)}</td><td>${x.quantidade}</td><td>${x.validade<hoje?pill('Vencido · ignorar','red'):prazoInsuficienteParaQueima(x.validade,hoje)?pill('Menos de 7 dias · ignorar','red'):pill('Validar no catálogo','green')}</td></tr>`).join('')}</tbody></table></div>${dados.itens.length>40?`<p>Exibindo 40 de ${dados.itens.length} linhas. A importação considerará todas as linhas.</p>`:''}`;
+      confirm.disabled=!validos.length;dlg.showModal();
+    }catch(err){preparado=null;toast('Não foi possível ler o ODS: '+err.message,true);}
+   };
+   confirm.onclick=async()=>{if(!preparado)return;confirm.disabled=true;
+    try{const {registro,itens}=preparado;const res=await request('/queima/importar-xls',{method:'POST',body:{registro,itens},timeout:120000,retries:0});
+      const r=res.resultado||{};dlg.close();preparado=null;
+      toast(`Registro ${registro}: ${r.importados||0} lançado(s); ${r.ignorados_vencidos||0} vencido(s), ${r.ignorados_prazo_insuficiente||0} com menos de 7 dias, ${r.ignorados_duplicados||0} já importado(s), ${r.ignorados_sem_catalogo||0} sem catálogo, ${r.ignorados_formula_especial||0} Fórmula(s) Especial(is), ${r.ignorados_abas_especiais||0} de abas especiais e ${r.ignorados_invalidos||0} inválidos ignorados.`);
+      await renderRoute(state.route);
+      // Conferência automática SOMENTE do registro importado; não movimenta nem exclui mapas.
+      const conferir=$('#queima-conferir-mapas');
+      if(conferir)conferir.dispatchEvent(new CustomEvent('conferir-registro-xls',{detail:{registro}}));
+    }catch(err){toast('Falha na importação: '+err.message,true);$('#queima-import-summary').textContent='Importação não confirmada: '+err.message+' Confira o Registro antes de repetir.';}
+    finally{confirm.disabled=false;}
+   };
+ }
+ apply();
+}
+  return generic(...args);
+}

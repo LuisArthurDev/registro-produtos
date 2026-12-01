@@ -1,3 +1,4 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -7,7 +8,7 @@ const token='3'.repeat(64),hash=createHash('sha256').update(token).digest('hex')
 const admin='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const staff='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const id1='cccccccc-cccc-4ccc-8ccc-cccccccccccc',id2='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
-const front=readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
+const front=fonteApp();
 const index=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
 const stand=readFileSync(new URL('../public/lancamentos.html',import.meta.url),'utf8');
 const sql=readFileSync(new URL('../supabase/019_descer_estoque_em_lote.sql',import.meta.url),'utf8');

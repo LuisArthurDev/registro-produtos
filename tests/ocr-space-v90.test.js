@@ -9,7 +9,7 @@ const validFetch=async(url,opts)=>{
  assert.equal(opts.body.get('OCREngine'),'3');
  assert.equal(opts.body.get('isTable'),'true');
  assert.equal(opts.body.get('base64Image'),image);
- return {ok:true,status:200,json:async()=>({IsErroredOnProcessing:false,ParsedResults:[{ParsedText:'7891234567890; L-1; 30/12/2027; 2'}]})};
+ return {ok:true,status:200,json:async()=>({IsErroredOnProcessing:false,ParsedResults:[{ParsedText:'7891234567890; L-1; 30/12/2099; 2'}]})};
 };
 test('OCR.space usa Engine 3 e retorna apenas texto para revisão, sem gravar produtos',async()=>{
  const v=await reconhecerMapaOCRSpace({imagem:image,apikey:'minha-chave-ficticia',fetchImpl:validFetch});
@@ -27,5 +27,5 @@ test('OCR não mascara falhas do provedor nem cadastra sem revisar',async()=>{
  await assert.rejects(reconhecerMapaOCRSpace({imagem:image,apikey:'abc',fetchImpl:async()=>({ok:true,status:200,json:async()=>({IsErroredOnProcessing:true,ErrorMessage:['Limite atingido']})})}),/não conseguiu processar/i);
  const linhas=interpretarLinhasFoto('7891234567890; L-1; 01/01/2027; 2');
  assert.equal(linhas[0].selecionado,false);
- assert.equal(validarLinhaFoto({...linhas[0],validade:'30/12/2027'}).quantidade,2);
+ assert.equal(validarLinhaFoto({...linhas[0],validade:'30/12/2099'}).quantidade,2);
 });

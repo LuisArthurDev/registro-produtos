@@ -1,3 +1,4 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -94,7 +95,7 @@ test('SQL 026 marca apenas aprovações pelo relatório, preserva confirmação 
  assert.doesNotMatch(sql,/\bDELETE FROM public\.queima\b|\bTRUNCATE public\.queima\b/);
 });
 test('Badge, filtro pendentes/verificados e botão Verificado estão na tela de Queima',()=>{
- const app=read('public/assets/app.js');
+ const app=fonteApp();
  assert.match(app,/id="gen-import-filter"/);
  assert.match(app,/value="todos_importados"/);
  assert.match(app,/value="pendentes"/);

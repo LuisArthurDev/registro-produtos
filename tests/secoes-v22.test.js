@@ -19,7 +19,7 @@ const products=[
 const mapas=products.map((p,i)=>({
  id:`${i+1}${i+1}${i+1}${i+1}${i+1}${i+1}${i+1}${i+1}-aaaa-4aaa-aaaa-aaaaaaaaaaaa`,
  loja_id:'151',tipo_mapa:'funcionario',mapa_nome:'Isabela',funcionario_id:null,
- ean:p.ean,produto_id:p.id,excluido_em:null,lote:'L1',validade:'2027-10-02',quantidade:3,
+ ean:p.ean,produto_id:p.id,excluido_em:null,lote:'L1',validade:'2099-10-02',quantidade:3,
  produtos:{codigo_interno:'1',descricao:p.descricao,secao:p.secao,grupo:p.grupo}
 }));
 function mock({perfil='admin',customExcluded=false}={}){
@@ -149,7 +149,7 @@ test('seção customizada também some de todas as listagens da loja',async()=>{
 
 test('bloqueia lançamento novo em seção ignorada, para não criar linha invisível',async()=>{
  const env=mock();try{
-  const r=await env.request('/mapas','POST',{ean:EAN.brinde,mapa:'Estoque',lote:'L1',validade:'2027-01-01',quantidade:1,requestId:'abcdefabcdefabce'});
+  const r=await env.request('/mapas','POST',{ean:EAN.brinde,mapa:'Estoque',lote:'L1',validade:'2099-01-01',quantidade:1,requestId:'abcdefabcdefabce'});
   assert.equal(r.statusCode,409);assert.ok(!env.calls.some(x=>x.table==='rpc/gravar_lancamento'));
  }finally{env.restore();}
 });

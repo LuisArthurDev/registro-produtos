@@ -1,3 +1,4 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -18,7 +19,7 @@ test('permissões e problemas da câmera retornam instruções úteis',()=>{
   assert.match(mensagemErroCamera({name:'NotReadableError'}),/outro aplicativo/);
 });
 test('formulário compartilhado inclui botão de scanner e leitura não envia mapa automaticamente',()=>{
-  const app=readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
+  const app=fonteApp();
   const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
   assert.match(app,/id=\\?"scan-ean\\?"/);
   assert.match(app,/abrirScannerEAN\(\{input:codigoEntrada/);

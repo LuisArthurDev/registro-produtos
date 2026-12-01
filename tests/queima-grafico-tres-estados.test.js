@@ -1,3 +1,4 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -39,7 +40,7 @@ test('sem lançamentos, gráfico usa zero e não NaN',()=>{
  assert.deepEqual(Object.values(r.percentuais),[0,0,0]);
 });
 test('gráfico está somente no Dashboard; Visualização usa a rota restrita',()=>{
- const app=readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
+ const app=fonteApp();
  const vis=readFileSync(new URL('../public/assets/visualizacao.js',import.meta.url),'utf8');
  assert.match(app,/const grafico=resumoQueima\(ativos,queue\)/);
  assert.match(app,/Não lançados na Queima/);

@@ -1,3 +1,4 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -6,7 +7,7 @@ import {conciliarMapaComEstoque} from '../public/assets/conciliacao-estoque.js';
 import {montarListaProcfit} from '../public/assets/procfit.js';
 import {carregarTodasPaginas} from '../public/assets/paginacao-completa.js';
 
-const app=readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
+const app=fonteApp();
 const sw=readFileSync(new URL('../public/sw.js',import.meta.url),'utf8');
 const EAN='07898962711477';
 const r=(tipo_mapa,mapa_nome,lote,validade='2026-12-15',quantidade=2)=>({

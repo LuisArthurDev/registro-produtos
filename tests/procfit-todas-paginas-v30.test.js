@@ -1,3 +1,4 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -5,7 +6,7 @@ import {createHash} from 'node:crypto';
 import {carregarTodasPaginas} from '../public/assets/paginacao-completa.js';
 import {montarListaProcfit} from '../public/assets/procfit.js';
 import handler from '../api/index.js';
-const app=readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
+const app=fonteApp();
 const sw=readFileSync(new URL('../public/sw.js',import.meta.url),'utf8');
 const EAN = i => String(1000000000000+i).padStart(14,'0');
 const mapa=i=>({id:String(i),ean:EAN(i),codigoInterno:String(i+1),lote:'LOTE'+i,

@@ -1,3 +1,4 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -51,7 +52,7 @@ test('continua aceitando apenas mês/ano, inclusive 4 dígitos no ano',()=>{
 });
 
 test('campo do lançamento mantém entrada numérica com barras automáticas',()=>{
- const src=readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
+ const src=fonteApp();
  assert.match(src,/id="launch-validade"[^>]*inputmode="numeric"/);
  assert.match(src,/validade\.value=mascararValidade\(old\)/);
  assert.match(src,/validadeParaISO\(f\.elements\.validade_digitada\.value\)/);

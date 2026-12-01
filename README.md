@@ -1,14 +1,21 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V92** (dezembro/2026).
+Versão atual: **V93** (dezembro/2026).
 
 ```
 GitHub Pages (/docs)  ──redireciona──>  Vercel: public/ (site/PWA) + api/ (API)
                                                     └──> Supabase: Postgres + RLS
 ```
 
-## Novidade da V92
+## Novidade da V93
+
+Login mais seguro (limite por rede, sem revelar se o usuário existe, troca obrigatória de PIN de 4–5 dígitos),
+uma consulta a menos em toda chamada da API, código dividido em módulos (`api/_lib/`, `public/assets/telas/`),
+versão/cache automatizados e testes que não quebram com a data. **Requer a SQL 041.**
+Guia: [ATUALIZAR-V93.md](documentacao/historico/ATUALIZAR-V93.md).
+
+## V92
 
 Os botões XLS da Conferência e do Mapa foram trocados por **Gerar TXT Procfit**, no formato aceito pela
 *Importação de dados de outra fonte* do Procfit (partes de até 80 itens ou **Arquivo único**). Fórmulas Especiais e as
@@ -20,8 +27,10 @@ abas Termolábil, Psicotrópicos e Antibióticos nunca entram no arquivo. Passo 
 | Pasta | Conteúdo |
 |---|---|
 | `public/` | Site/PWA publicado pelo Vercel (`index.html`, `lancamentos.html`, `visualizacao.html`, `assets/`, `sw.js`) |
-| `api/` | API do Vercel (`index.js` + módulos). Usa a chave secreta do Supabase **somente no servidor** |
-| `supabase/` | Migrações SQL em ordem numérica (001 a 040) |
+| `public/assets/telas/` | Telas separadas do `app.js` (recebem as dependências por parâmetro) |
+| `api/` | API do Vercel (`index.js` = rotas). Usa a chave secreta do Supabase **somente no servidor** |
+| `api/_lib/` | Banco (`supabase.js`), validações (`regras.js`), login/sessão/permissões (`acesso.js`) |
+| `supabase/` | Migrações SQL em ordem numérica (001 a 041; a 035 nunca existiu) |
 | `scripts/` | Importações e conversões em Python (ODS, SQLite, controle de vencidos) |
 | `tests/` | Testes (`node --test` e `unittest` do Python) |
 | `.github/workflows/` | Validação, migrações, notificações das 8h, grupos de produtos e controle de vencidos |
@@ -33,18 +42,20 @@ abas Termolábil, Psicotrópicos e Antibióticos nunca entram no arquivo. Passo 
 ## Publicar uma versão
 
 1. Se a versão tiver SQL nova, rode a migração antes (GitHub Actions → *Supabase - preparar e importar*).
-2. Ao alterar arquivos de `public/assets/`, atualize no `public/sw.js` o nome do cache (`registro-validades-vNN-…`)
-   e a lista `STATIC`, e o `?v=` do `app.js` nos três HTML. **Todo módulo importado pelo `app.js` precisa estar
-   em `STATIC`**, senão o app não abre sem internet.
-3. Faça o push. O GitHub Actions roda `npm run check`, e o Vercel publica `public/` e `api/`.
+2. Ao alterar `public/`, rode **`npm run versao -- NN descricao`** (ex.: `npm run versao -- 94 nova tela`).
+   Ele atualiza o `?v=` nos três HTML, o nome do cache e a lista de pré-cache do `public/sw.js`, gerada pelos
+   imports (nenhum módulo fica fora do modo offline). O `npm run check` falha se algo estiver inconsistente.
+3. Rode `npm run check` e faça o push. O GitHub Actions repete a verificação, e o Vercel publica `public/` e `api/`.
 4. Feche e reabra o app no celular para receber o cache novo.
 
 ## Testar localmente
 
-Requer **Node.js 20+** e Python 3.
+Requer **Node.js 20+** e Python 3. Na primeira vez, `npm ci` (instala o ESLint, só para desenvolvimento).
 
 ```
-npm run check
+npm run check      # sintaxe + ESLint (erros reais) + versão/cache + testes
+npm run lint       # só o ESLint
+npm run versao     # só confere versão e pré-cache
 python -m unittest discover -s tests -p "testar*.py"
 ```
 
@@ -64,16 +75,16 @@ python -m unittest discover -s tests -p "testar*.py"
 
 - `SUPABASE_SECRET_KEY` fica só nas variáveis do Vercel e do Actions. Nunca em `public/`, no GitHub ou em conversas.
 - PINs com scrypt; sessões guardadas apenas como hash SHA-256; bloqueio de 15 minutos após 5 PINs errados.
+- Limite por rede: 20 falhas em 15 minutos bloqueiam a rede por 15 minutos (guarda só o hash do IP; SQL 041).
+- Respostas de login não revelam se um nome existe. PIN de 4–5 dígitos obriga troca imediata.
 - `private_data/` (dados e PINs gerados) nunca é versionado.
 
 ## Pendências conhecidas
 
-- **Migrações 024 e 035 não estão no repositório.** O workflow `migracao-supabase.yml` referencia
-  `supabase/024_corrigir_importacao_queima_ean_ambiguo.sql`. O banco em produção provavelmente já recebeu essa correção,
-  mas um banco novo montado do zero falha nessa etapa. Recupere os arquivos originais ou remova a etapa do workflow.
-- Revisão de dezembro/2026, para depois de validar a V92 no Vercel:
-  - cada chamada da API faz duas consultas seguidas (sessão e usuário), que podem virar uma só;
-  - o login não tem limite de tentativas por IP;
-  - o login ainda aceita PIN de 4 dígitos;
-  - o CSS tem cerca de 230 `!important`;
-  - `app.js` e `api/index.js` são arquivos únicos muito grandes.
+- **CSS:** ainda há ~226 `!important`, vindos de correções por versão que vencem regras de outros seletores.
+  Removê-los muda a cascata; precisa ser feito tela a tela, com comparação visual (ver V93).
+- **Núcleo do `app.js`** (sessão, rotas, Dashboard, envio de lançamento) continua junto: usa variáveis que mudam
+  durante o uso e não pode ser separado da mesma forma automática que as telas.
+- Depois que ninguém mais usar PIN de 4–5 dígitos (auditoria `login_pin_curto_troca_obrigatoria`), o login pode
+  passar a exigir 6 a 12 dígitos.
+- Avisos do ESLint (variáveis sem uso, código morto antigo): não quebram nada; limpar aos poucos.

@@ -1,8 +1,9 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
-const standalone=read('public/lancamentos.html'),root=read('public/index.html'),js=read('public/assets/app.js'),css=read('public/assets/app.css'),sw=read('public/sw.js');
+const standalone=read('public/lancamentos.html'),root=read('public/index.html'),js=fonteApp(),css=read('public/assets/app.css'),sw=read('public/sw.js');
 test('lancamentos.html é uma página verdadeira e não um redirecionamento',()=>{
  assert.match(standalone,/<body class="launch-route">/);
  assert.match(standalone,/<main id="content"/);

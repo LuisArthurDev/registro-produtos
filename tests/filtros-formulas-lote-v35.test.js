@@ -1,3 +1,4 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -82,7 +83,7 @@ test('SQL valida autorização, EANs repetidos e total antes do único UPDATE',(
  assert.match(wf,/supabase\/021_formulas_especiais_lote\.sql/);
 });
 test('produto e mapa têm seleção em lote, e a marcação é por EAN, não por lançamento',()=>{
- const app=file('public/assets/app.js'),sw=file('public/sw.js');
+ const app=fonteApp(),sw=file('public/sw.js');
  assert.match(app,/id="product-select-page"/);assert.match(app,/data-select-product=/);
  assert.match(app,/id="map-formula-on"/);assert.match(app,/id="map-formula-off"/);
  assert.match(app,/id="product-formula-on"/);assert.match(app,/id="product-formula-off"/);

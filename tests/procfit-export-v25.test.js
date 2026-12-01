@@ -1,8 +1,9 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {montarListaProcfit, dataProcfit, copiarListaProcfit, CABECALHO_PROCFIT} from '../public/assets/procfit.js';
-const app = readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
+const app = fonteApp();
 const actions = readFileSync(new URL('../public/assets/icones-acoes.js',import.meta.url),'utf8');
 const map = (overrides={})=>({codigoInterno:'97362',ean:'07898962711477',lote:'ABC123',validade:'2026-11-30',quantidade:2,...overrides});
 

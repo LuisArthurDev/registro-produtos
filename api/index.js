@@ -1,51 +1,19 @@
-import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { tratarNotificacoes } from './notificacoes.js';
 import { reconhecerMapaOCRSpace } from './ocr-space.js';
 import { inicioCicloMapa, fimCicloMapa } from './ciclo-mapa.js';
 import { elegivelTentativaVenda } from '../public/assets/tentativa.js';
-import { chaveSecao, secaoPadraoIgnorada, secaoNaoVisivel, filtrarSecoes } from './secoes.js';
+import { chaveSecao, secaoPadraoIgnorada, secaoNaoVisivel } from './secoes.js';
 import { ordenarSugestoesQueima } from './sugestoes-queima.js';
 
-const urlBase = () => String(process.env.SUPABASE_URL || '').replace(/\/$/, '');
-const secret = () => process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-const bad = (message, status=400) => Object.assign(new Error(message), { status });
-const norm = value => String(value ?? '').trim();
-export const normalizarNome = s => norm(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ');
-export const eanValido = ean => /^\d{8,14}$/.test(String(ean ?? ''));
-export const dataValida = iso => { if(!/^\d{4}-\d\d-\d\d$/.test(String(iso)))return false; const dt = new Date(iso+'T00:00:00Z'); return !isNaN(dt) && dt.toISOString().slice(0,10)===iso; };
-export function hojeSaoPaulo(data=new Date()){
- const v=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(data).map(x=>[x.type,x.value]));
- return `${v.year}-${v.month}-${v.day}`;
-}
-// Regra de calendário: o produto precisa vencer em 7 dias ou mais,
-// contando a partir da data local da loja em São Paulo. Ex.: 14/11 -> 21/11.
-export const limiteMinimoQueima=(hoje=hojeSaoPaulo())=>{
- if(!dataValida(hoje))throw bad('Data atual inválida para Queima.',422);
- const limite=new Date(`${hoje}T00:00:00Z`);
- limite.setUTCDate(limite.getUTCDate()+7);
- return limite.toISOString().slice(0,10);
-};
-export const prazoInsuficienteParaQueima=(validade,hoje=hojeSaoPaulo())=>!dataValida(validade)||validade<limiteMinimoQueima(hoje);
-// Alias legado para clientes da v40; agora inclui validade de 0 a 6 dias.
-export const validadeVencidaParaQueima=prazoInsuficienteParaQueima;
-const validarRegistroQueima=valor=>{const registro=norm(valor);if(!/^\d{1,20}$/.test(registro))throw bad('Informe o Registro da Queima (número da solicitação Procfit).',422);return registro;};
-const validarPrazoQueima=validade=>{if(prazoInsuficienteParaQueima(validade))throw bad('A Queima exige pelo menos 7 dias até a validade (data local de São Paulo).',409);return validade;};
-export function hashPin(pin,salt=randomBytes(24).toString('hex')) {
-  if(!/^\d{6,12}$/.test(String(pin))) throw bad('O novo PIN deve ter 6 a 12 dígitos.');
-  return `scrypt$${salt}$${scryptSync(String(pin), salt, 64).toString('hex')}`;
-}
-export function validarPin(pin,hash) {
-  if (!hash || typeof hash!=='string') return false;
-  const [kind,salt,hex] = hash.split('$');
-  if(kind!=='scrypt' || !/^[a-f\d]{48}$/.test(salt||'') || !/^[a-f\d]{128}$/.test(hex||''))return false;
-  const calculado=scryptSync(String(pin),salt,64); return timingSafeEqual(calculado,Buffer.from(hex,'hex'));
-}
-const sha=s=>createHash('sha256').update(s).digest('hex');
-const encoder=v=>encodeURIComponent(v);
+import { urlBase, secret, bad, norm, json, db, rows, one, parametrosPaginacaoCompleta, requestBody } from './_lib/supabase.js';
+import { normalizarNome, eanValido, dataValida, hojeSaoPaulo, limiteMinimoQueima, prazoInsuficienteParaQueima, validadeVencidaParaQueima, validarRegistroQueima, validarPrazoQueima, matriculaNormalizada } from './_lib/regras.js';
+import { hashPin, validarPin, cleanUser, actorLoja, admin, geral, podeMapa, audit, authenticate, LIMITE_LOGIN_IP, ipDaRequisicao, login, alternarModo, alterarMeuPinGeral, alterarPinInicial } from './_lib/acesso.js';
+// Compatibilidade: estes nomes continuam importáveis de api/index.js (testes e módulos existentes).
+export { normalizarNome, eanValido, dataValida, hojeSaoPaulo, limiteMinimoQueima, prazoInsuficienteParaQueima, validadeVencidaParaQueima, hashPin, validarPin, LIMITE_LOGIN_IP, ipDaRequisicao };
 const cleanProduct=p=>({ean:norm(p.ean),codigo_interno:norm(p.codigo_interno)||null,descricao:norm(p.descricao),secao:norm(p.secao),...('grupo' in p?{grupo:norm(p.grupo)}:{}),...('formula_especial' in p?{formula_especial:p.formula_especial}:{}),atualizado_em:new Date().toISOString()});
 const specials=['Estoque','Termolabil','Psicotropicos','Antibioticos'];
 const queimaMapasProibidos=new Set(specials.filter(x=>x!=='Estoque'));
-const formulaFlag=x=>x===true||x==='true';
 const validarFlagFormula=(val)=>{if(typeof val!=='boolean')throw bad('Fórmula Especial deve ser verdadeiro ou falso.',422);return val;};
 async function produtoFormulaEspecial(ean){return (await one('produtos',{ean:`eq.${ean}`,select:'formula_especial'}))?.formula_especial===true;}
 async function validarLiberacaoQueima({ean,lancamento_id,origem_mapa},loja){
@@ -73,62 +41,6 @@ function validarDadosGondola(body){
  return {validade_gondola:validade,preco_gondola:preco};
 }
 const getTipo=nome=>specials.includes(nome)?nome:'funcionario';
-const json=(res,status,data)=>{res.statusCode=status;res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.end(JSON.stringify(data));};
-function queryString(obj={}) {let p=new URLSearchParams(); for(const [k,v] of Object.entries(obj)) if(v!==undefined&&v!==null)p.set(k,String(v));return p.toString();}
-async function db(table,{method='GET',params={},body,prefer,range}={}) {
-  if(!urlBase() || !secret()) throw bad('Supabase não configurado no servidor.',503);
-  const endpoint=`${urlBase()}/rest/v1/${table}${Object.keys(params).length?'?'+queryString(params):''}`;
-  const headers={'apikey':secret(),'Content-Type':'application/json','Accept':'application/json'};
-  if (secret().split('.').length===3) headers.Authorization=`Bearer ${secret()}`;
-  if(prefer) headers.Prefer=prefer;
-  if(range) headers.Range=range;
-  let resp;
-  try{
-    resp=await fetch(endpoint,{method,headers,body:body===undefined?undefined:JSON.stringify(body),
-      signal:AbortSignal.timeout(table==='rpc/conciliar_queima_relatorio_v43'?55000:26000)});
-  }catch(err){
-    const tempo=err?.name==='AbortError'||err?.name==='TimeoutError';
-    const problem=bad(tempo?'Supabase demorou mais que o limite da consulta. Nenhum resultado de conferência foi confirmado.':'Não foi possível conectar ao Supabase. Consulte os logs do Vercel.',tempo?504:table==='rpc/conciliar_queima_relatorio_v43'?502:500);
-    problem.upstreamCode=tempo?'TIMEOUT':'NETWORK';
-    console.error('[Supabase]',table,tempo?'TIMEOUT':'NETWORK',err?.name||'Error',err?.message||'');
-    throw problem;
-  }
-  const raw=await resp.text();let data;
-  try {data=raw?JSON.parse(raw):null;}catch {data=raw;}
-  if(!resp.ok){
-    const sqlstate=typeof data?.code==='string'&&/^[A-Z0-9]{5,12}$/i.test(data.code)?data.code:null;
-    const timedout=sqlstate==='57014'||resp.status===504;
-    const e=bad(data?.message||`Erro do banco (${resp.status})`,timedout?504:resp.status>=500?502:resp.status);
-    e.upstreamCode=sqlstate;e.upstreamStatus=resp.status;
-    if(resp.status>=500||timedout){
-      // Jamais registrar apikey, cabeçalhos de autenticação ou todo o payload do XLSX.
-      console.error('[Supabase]',table,'HTTP',resp.status,'SQLSTATE',sqlstate||'não informado',
-        'Mensagem:',String(data?.message||'Erro não especificado').slice(0,450),
-        'Detalhe:',String(data?.details||'').slice(0,450));
-    }
-    throw e;
-  }
-  return data;
-}
-async function rows(table,params={},size=1000,maxPages=25) {
-  const out=[];
-  for(let page=0;page<maxPages;page++){
-    const chunk=await db(table,{params:{...params,limit:size,offset:page*size}});
-    if(!Array.isArray(chunk))throw bad('Consulta inválida no banco.',502);
-    out.push(...chunk);if(chunk.length<size)return out;
-  }
-  throw bad('Muitos registros para esta consulta. Utilize filtros.',413);
-}
-async function one(table,params={}) {const d=await db(table,{params:{...params,limit:1}});return d?.[0]||null;}
-// Paginação explícita da leitura completa. Não interfere nas consultas legadas.
-// O offset avança pelo lote bruto, inclusive quando a loja oculta seções/grupos.
-function parametrosPaginacaoCompleta(query){
-  if(!query.has('offset')&&!query.has('limit'))return null;
-  const offset=Number(query.get('offset')),limit=Number(query.get('limit'));
-  if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>1000)
-    throw bad('Parâmetros de paginação inválidos.',422);
-  return {offset,limit};
-}
 
 // Seções fixas ignoradas em toda a aplicação e seções excluídas pelo gestor da própria loja.
 async function secoesExcluidas(loja){
@@ -180,134 +92,6 @@ async function formulasSemVinculo(registros){
   for(const r of encontrados)m.set(r.ean,r.formula_especial===true);
  }
  return r=>r.produtos?.formula_especial===true||m.get(r.ean)===true;
-}
-const matriculaNormalizada=v=>{const n=String(v??'').trim();if(!n)return null;if(!/^\d{1,20}$/.test(n))throw bad('Matrícula deve conter somente números.',422);const normal=n.replace(/^0+(?=\d)/,'');if(normal==='0')throw bad('Matrícula não pode conter apenas zeros.',422);return normal;};
-const cleanUser=u=>({matricula:u.matricula||null,pinInicialPendente:u.pin_inicial_pendente===true,id:u.id,nome:u.nome,loja:u.loja_id,perfil:u.perfil,perfilBase:u.perfilBase||u.perfil,acessoGeral:u.titular_painel_geral===true&&(u.perfil==='geral'||u.acesso_geral===true),administrador:u.perfil!=='funcionario',administradorGeral:u.perfil==='geral',especial:u.especial,ativo:u.ativo,celularProprio:u.celular_proprio});
-function requestBody(req){if(req.body&&typeof req.body==='object')return req.body;try{return JSON.parse(req.body||'{}');}catch{throw bad('Corpo JSON inválido.');}}
-function actorLoja(actor,requested){
-  if(actor.perfil==='geral'){
-    if(!requested)throw bad('Informe uma loja para esta operação.');
-    if(!/^\d{1,12}$/.test(String(requested)))throw bad('Loja inválida.');
-    return String(requested);
-  }
-  return actor.loja_id;
-}
-function admin(actor){if(actor.perfil==='funcionario')throw bad('Acesso restrito ao administrador.',403);}
-function geral(actor){if(actor.perfil!=='geral'||actor.titular_painel_geral!==true)throw bad('Painel Geral exclusivo da conta titular.',403);}
-function podeMapa(actor,mapa){if(actor.perfil==='funcionario'&&normalizarNome(mapa)!==actor.nome_normalizado)throw bad('Você só pode acessar seu próprio mapa.',403);}
-async function audit(actor,acao,dados={}) {try {await db('auditoria',{method:'POST',body:{loja_id:actor.loja_id,usuario_id:actor.id,acao,dados},prefer:'return=minimal'});}catch(e){console.error('Auditoria indisponível:',e.message);}}
-async function authenticate(req){
-  const bearer=String(req.headers.authorization||'').match(/^Bearer ([a-f\d]{64})$/i)?.[1];
-  if(!bearer)throw bad('Sessão não encontrada. Faça login.',401);
-  const sessao=await one('sessoes',{token_hash:`eq.${sha(bearer)}`,select:'*'});
-  if(!sessao)throw bad('Sessão inválida. Faça login.',401);
-  const hora=Date.now();if(Date.parse(sessao.expira_em)<hora || (!sessao.manter_conectado && hora-Date.parse(sessao.ultima_atividade)>30*60*1000)) {
-    await db('sessoes',{method:'DELETE',params:{token_hash:`eq.${sessao.token_hash}`}});
-    throw bad('Sessão expirada. Faça login novamente.',401);
-  }
-  const user=await one('usuarios',{id:`eq.${sessao.usuario_id}`,select:'*'});
-  if(!user?.ativo||user.excluido_em)throw bad('Usuário inativo ou inexistente.',403);
-  if(user.perfil==='geral'&&user.titular_painel_geral!==true)throw bad('Painel Geral exclusivo da conta titular.',403);
-  if(hora-Date.parse(sessao.ultima_atividade)>60*1000) {
-    // Atividade REAL validada pelo servidor: renova o período de trabalho para
-    // sessões não persistentes, sem permitir sessão eterna sem interação.
-    const atualizacao={ultima_atividade:new Date(hora).toISOString()};
-    if(!sessao.manter_conectado)atualizacao.expira_em=new Date(hora+8*3600000).toISOString();
-    // A indisponibilidade momentânea no PATCH nunca invalida uma sessão válida.
-    try{await db('sessoes',{method:'PATCH',params:{token_hash:`eq.${sessao.token_hash}`},body:atualizacao});}
-    catch(err){console.warn('Atualização de atividade não concluída:',err.name);}
-  }
-  // Perfil é resolvido NO SERVIDOR a cada chamada, nunca pelo campo perfil da requisição.
-  // O acesso Geral temporário só vale para uma sessão autorizada com o PIN da própria conta.
-  const geralAtivo=user.perfil==='admin' && user.titular_painel_geral===true && user.acesso_geral===true &&
-    sessao.modo_acesso==='geral' && Date.parse(sessao.modo_expira_em)>hora;
-  const actor={...user,perfilBase:user.perfil,perfil:geralAtivo?'geral':user.perfil};
-  return {actor, sessao};
-}
-async function login(body) {
-  const nome=normalizarNome(body.nome), pin=String(body.pin??'');
-  if(nome.length<1||nome.length>120||!/^\d{4,12}$/.test(pin))throw bad('Credenciais inválidas.',401);
-  let candidatos=/^\d{1,20}$/.test(nome)?await rows('usuarios',{matricula:`eq.${matriculaNormalizada(nome)}`,ativo:'eq.true',select:'*'},100):await rows('usuarios',{nome_normalizado:`eq.${nome}`,ativo:'eq.true',select:'*'},100);
-  if(body.loja) {const sameStore=candidatos.filter(u=>u.loja_id===String(body.loja));candidatos=sameStore.length?sameStore:candidatos.filter(u=>u.perfil==='geral'&&u.loja_id===null);}
-  if(candidatos.length>1)throw bad('Há nomes iguais em mais de uma loja. Informe o número da loja.',409);
-  const user=candidatos[0];
-  if(!user||user.excluido_em||(user.perfil==='geral'&&user.titular_painel_geral!==true))throw bad('Credenciais inválidas.',401);
-  if(user.bloqueado_ate&&Date.parse(user.bloqueado_ate)>Date.now())throw bad('Login temporariamente bloqueado. Aguarde 15 minutos.',429);
-  if(!validarPin(pin,user.pin_hash)){
-    const tentativas=(user.tentativas||0)+1;
-    await db('usuarios',{method:'PATCH',params:{id:`eq.${user.id}`},body:{tentativas:tentativas>=5?0:tentativas,bloqueado_ate:tentativas>=5?new Date(Date.now()+15*60000).toISOString():null}});
-    throw bad('Credenciais inválidas.',401);
-  }
-  const manter=body.manterConectado===true;
-  const token=randomBytes(32).toString('hex');
-  await db('usuarios',{method:'PATCH',params:{id:`eq.${user.id}`},body:{tentativas:0,bloqueado_ate:null}});
-  await db('sessoes',{method:'POST',body:{token_hash:sha(token),usuario_id:user.id,expira_em:new Date(Date.now()+(manter?30*24:8)*3600000).toISOString(),manter_conectado:manter},prefer:'return=minimal'});
-  return {sucesso:true,token,usuario:cleanUser(user)};
-}
-// Alternar perfis na mesma conta: confirma o PIN atual para elevar uma sessão a Geral.
-// O navegador jamais determina qual ID ou loja ganha permissão.
-async function alternarModo(actor,sessao,body){
-  if(actor.perfilBase!=='admin'||actor.acesso_geral!==true||actor.titular_painel_geral!==true)
-    throw bad('Esta conta não possui acesso duplo habilitado.',403);
-  const modo=norm(body.modo);
-  if(!['admin','geral'].includes(modo))throw bad('Modo de acesso inválido.',422);
-  if(modo==='geral'){
-    if(actor.bloqueado_ate && Date.parse(actor.bloqueado_ate)>Date.now())
-      throw bad('PIN temporariamente bloqueado. Tente novamente mais tarde.',429);
-    const pin=String(body.pin??'');
-    if(!/^\d{6,12}$/.test(pin)||!validarPin(pin,actor.pin_hash)){
-      const tentativas=(Number(actor.tentativas)||0)+1;
-      await db('usuarios',{method:'PATCH',params:{id:`eq.${actor.id}`},body:{
-        tentativas:tentativas>=5?0:tentativas,
-        bloqueado_ate:tentativas>=5?new Date(Date.now()+15*60000).toISOString():null
-      }});
-      throw bad(tentativas>=5?'Muitas tentativas. Aguarde 15 minutos.':'PIN incorreto.',tentativas>=5?429:401);
-    }
-    // Elevação limitada a 30 minutos; ao expirar, a sessão retorna a Administrador.
-    await db('sessoes',{method:'PATCH',params:{token_hash:`eq.${sessao.token_hash}`,usuario_id:`eq.${actor.id}`},body:{
-      modo_acesso:'geral',modo_expira_em:new Date(Date.now()+30*60*1000).toISOString()
-    }});
-    await db('usuarios',{method:'PATCH',params:{id:`eq.${actor.id}`},body:{tentativas:0,bloqueado_ate:null}});
-    await audit(actor,'alternar_perfil',{de:'admin',para:'geral'});
-    return {sucesso:true,usuario:cleanUser({...actor,perfil:'geral'})};
-  }
-  await db('sessoes',{method:'PATCH',params:{token_hash:`eq.${sessao.token_hash}`,usuario_id:`eq.${actor.id}`},body:{modo_acesso:'admin',modo_expira_em:null}});
-  await audit(actor,'alternar_perfil',{de:'geral',para:'admin'});
-  return {sucesso:true,usuario:cleanUser({...actor,perfil:'admin'})};
-}
-// Troca de PIN do próprio Administrador Geral. Nunca aceita ID fornecido pelo navegador.
-async function alterarMeuPinGeral(actor,sessao,body){
-  geral(actor);
-  const atual=String(body.pinAtual??''),novo=String(body.pinNovo??''),confirmacao=String(body.confirmacao??'');
-  if(!/^\d{6,12}$/.test(novo))throw bad('O novo PIN deve conter de 6 a 12 dígitos.',422);
-  if(novo!==confirmacao)throw bad('A confirmação não corresponde ao novo PIN.',422);
-  if(novo===atual)throw bad('Escolha um PIN diferente do atual.',422);
-  if(actor.bloqueado_ate&&Date.parse(actor.bloqueado_ate)>Date.now())throw bad('Aguarde o fim do bloqueio temporário antes de alterar o PIN.',429);
-  if(!validarPin(atual,actor.pin_hash)){
-    const n=(Number(actor.tentativas)||0)+1;
-    await db('usuarios',{method:'PATCH',params:{id:`eq.${actor.id}`},body:{tentativas:n>=5?0:n,bloqueado_ate:n>=5?new Date(Date.now()+15*60000).toISOString():null}});
-    throw bad(n>=5?'Muitas tentativas incorretas. Aguarde 15 minutos.':'PIN atual incorreto.',n>=5?429:422);
-  }
-  // RPC transacional: altera apenas a própria conta e invalida outras sessões.
-  const ok=await db('rpc/alterar_pin_geral',{method:'POST',body:{p_usuario:actor.id,p_sessao_hash:sessao.token_hash,p_pin_hash:hashPin(novo)}});
-  if(ok!==true)throw bad('Não foi possível alterar seu PIN. Atualize a página e tente novamente.',409);
-  await audit(actor,'alterar_proprio_pin',{outras_sessoes_encerradas:true});
-  return {sucesso:true,mensagem:'Seu PIN foi atualizado e as demais sessões foram encerradas.'};
-}
-async function alterarPinInicial(actor,body,sessao){
- if(actor.pin_inicial_pendente!==true)throw bad('A troca inicial de PIN já foi utilizada.',403);
- const atual=String(body.pinAtual??''),novo=String(body.pinNovo??''),conf=String(body.confirmacao??'');
- if(actor.bloqueado_ate&&Date.parse(actor.bloqueado_ate)>Date.now())throw bad('PIN temporariamente bloqueado.',429);
- if(!validarPin(atual,actor.pin_hash)){
-  const tentativas=(Number(actor.tentativas)||0)+1;
-  await db('usuarios',{method:'PATCH',params:{id:`eq.${actor.id}`},body:{tentativas:tentativas>=5?0:tentativas,bloqueado_ate:tentativas>=5?new Date(Date.now()+15*60000).toISOString():null}});
-  throw bad(tentativas>=5?'Muitas tentativas. Aguarde 15 minutos.':'PIN atual incorreto.',tentativas>=5?429:401);
- }
- if(novo!==conf||!/^\d{6,12}$/.test(novo)||novo===atual)throw bad('Informe um novo PIN diferente, de 6 a 12 dígitos, com confirmação.',422);
- const anterior=actor.pin_hash,alterados=await db('usuarios',{method:'PATCH',params:{id:`eq.${actor.id}`,pin_hash:`eq.${anterior}`,pin_inicial_pendente:'eq.true'},body:{pin_hash:hashPin(novo),pin_inicial_pendente:false,tentativas:0,bloqueado_ate:null},prefer:'return=representation'});
- if(!alterados?.length)throw bad('PIN já alterado em outra sessão. Entre novamente.',409);
- await db('sessoes',{method:'DELETE',params:{usuario_id:`eq.${actor.id}`,token_hash:`neq.${sessao.token_hash}`}});
- await audit(actor,'alterar_pin_inicial',{outras_sessoes_encerradas:true});return {sucesso:true,mensagem:'PIN alterado. A redefinição inicial não está mais disponível.'};
 }
 async function produtos(req,actor,pathname,body,query){
  if(req.method==='GET'&&pathname==='/produtos/formulas'){
@@ -1505,7 +1289,7 @@ async function handle(req){
   if(req.method!=='GET'&&Number(req.headers['content-length']||0)>2_000_000)throw bad('Solicitação muito grande.',413);
   const body=req.method==='GET'?{}:requestBody(req);
   if(pathname==='/health') {const configurado=!!(urlBase()&&secret());if(query.get('check')==='1'){if(!configurado)throw bad('Configuração Supabase ausente no Vercel.',503);await one('lojas',{select:'id'});return {sucesso:true,servico:'operacional',banco:'acessivel'};}return {sucesso:true,servico:'operacional',supabaseConfigurado:configurado};}
-  if(pathname==='/login'&&req.method==='POST')return login(body);
+  if(pathname==='/login'&&req.method==='POST')return login(body,req);
   if(pathname.startsWith('/notificacoes/'))return tratarNotificacoes(req,{pathname,body,query,db,rows,one,authenticate,admin,actorLoja,audit});
   const {actor,sessao}=await authenticate(req);
   // Acompanhamento mensal: ciclo 20 -> 19, independente do mês de validade.

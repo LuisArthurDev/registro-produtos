@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inicioCicloMapa,fimCicloMapa } from '../api/ciclo-mapa.js';
 import {readFileSync} from 'node:fs';
-const api=readFileSync(new URL('../api/index.js',import.meta.url),'utf8');
-const app=readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
+import { fonteApi, fonteApp } from './_fonte.js';
+const api=fonteApi();
+const app=fonteApp();
 const sql=readFileSync(new URL('../supabase/040_ciclo_mensal_mapa_v91.sql',import.meta.url),'utf8');
 test('ciclo dia 20 até o próximo dia 19 inclusive em janeiro',()=>{
  assert.equal(inicioCicloMapa('2026-11-19'),'2026-10-20');

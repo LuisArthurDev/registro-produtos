@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { hashPin } from '../api/index.js';
+import { fonteApi, fonteApp } from './_fonte.js';
 
-const apiSource=fs.readFileSync(new URL('../api/index.js',import.meta.url),'utf8');
-const appSource=fs.readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
+const apiSource=fonteApi();
+const appSource=fonteApp();
 const mainHtml=fs.readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
 const migration=fs.readFileSync(new URL('../supabase/007_pin_administrador_geral.sql',import.meta.url),'utf8');
 

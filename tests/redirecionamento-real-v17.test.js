@@ -1,8 +1,9 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
-const app=fs.readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
+const app=fonteApp();
 const snippet=app.slice(app.indexOf('function showApp(fromLogin=false){'),app.indexOf('async function logout('));
 function simulate(perfil,mobile,{hash='',fromLogin=false}={}){
  let route='',bridge=0;

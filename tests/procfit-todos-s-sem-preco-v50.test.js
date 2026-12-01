@@ -4,10 +4,11 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import handler from '../api/index.js';
 import {interpretarRelatorioQueimaLinhas} from '../public/assets/queima-relatorio-xlsx.js';
+import { fonteApi, fonteApp } from './_fonte.js';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const sql=read('supabase/029_importacao_queima_todos_s_sem_preco.sql');
-const ui=read('public/assets/app.js');
-const api=read('api/index.js');
+const ui=fonteApp();
+const api=fonteApi();
 const cab={linha:3,colunas:['Data','Produto','Regional','Loja','Usuário','Curva','Data da Aprovação','Data de Validade','Aproado','Unidade','Valor Total','Preço']};
 const R=(linha,B,H,I,J,L)=>({linha,colunas:['46340',B,'','V151 - Loja','','','',H,I,J,'',L]});
 const rows=[cab,

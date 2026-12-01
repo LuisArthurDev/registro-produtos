@@ -1,9 +1,10 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import handler from '../api/index.js';
-const app=readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
+const app=fonteApp();
 const sql=readFileSync(new URL('../supabase/012_exclusividade_geral_funcionarios.sql',import.meta.url),'utf8');
 const flow=readFileSync(new URL('../.github/workflows/migracao-supabase.yml',import.meta.url),'utf8');
 const adminId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';

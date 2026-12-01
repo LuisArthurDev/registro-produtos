@@ -1,9 +1,10 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const css=read('public/assets/app.css');
-const app=read('public/assets/app.js');
+const app=fonteApp();
 const html=read('public/index.html');
 test('menu oculta barras mas permite rolagem vertical quando necessária',()=>{
  assert.match(css,/\.sidebar \.nav::\-webkit\-scrollbar/);

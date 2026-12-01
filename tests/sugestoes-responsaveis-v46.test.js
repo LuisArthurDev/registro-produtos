@@ -1,3 +1,4 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -130,7 +131,7 @@ test('API recusa funcionário, id inválido e item que deixou de estar sem respo
 });
 
 test('frontend tem modal global e por produto, opção manual e confirmação antes da atribuição',()=>{
- const app=readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
+ const app=fonteApp();
  const sw=readFileSync(new URL('../public/sw.js',import.meta.url),'utf8');
  assert.match(app,/id="queima-sug-open"/);
  assert.match(app,/id="queima-sug-dialog"/);

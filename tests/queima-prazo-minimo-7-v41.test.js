@@ -9,6 +9,7 @@ import {
  limiteMinimoQueima as limiteWeb,
  prazoInsuficienteParaQueima as insuficienteWeb
 } from '../public/assets/queima-xls.js';
+import { fonteApi, fonteApp } from './_fonte.js';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const aumentar=(iso,offset)=>{const d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);};
 
@@ -38,7 +39,7 @@ test('Datas inválidas nunca podem ser lançadas, nem por importação XLS',()=>
 });
 
 test('A API bloqueia manual e mapa antes de gravar; XLS registra ignorados de prazo',()=>{
- const api=read('api/index.js'),front=read('public/assets/app.js');
+ const api=fonteApi(),front=fonteApp();
  assert.match(api,/const validarPrazoQueima=validade=>\{if\(prazoInsuficienteParaQueima\(validade\)\)/);
  assert.match(api,/validarPrazoQueima\(data\.validade\)/);
  assert.match(api,/for\(const item of itens\)validarPrazoQueima\(item\.validade\)/);

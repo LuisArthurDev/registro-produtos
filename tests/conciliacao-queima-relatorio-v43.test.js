@@ -1,3 +1,4 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -146,7 +147,7 @@ test('migration 025 protege Fórmulas Especiais, exige 7 dias para novas entrada
  assert.match(sql,/CREATE OR REPLACE FUNCTION public\.exigir_gondola_aprovacao_v40/);
 });
 test('botões da interface importam apenas novos e edição dos aprovados é manual',()=>{
- const app=read('public/assets/app.js'),worker=read('public/sw.js'),workflow=read('.github/workflows/migracao-supabase.yml');
+ const app=fonteApp(),worker=read('public/sw.js'),workflow=read('.github/workflows/migracao-supabase.yml');
  assert.match(app,/id="queima-relatorio-open"/);
  assert.match(app,/id="queima-relatorio-primeira"/);
  assert.doesNotMatch(app,/id="queima-relatorio-corrigir"/);

@@ -1,3 +1,4 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -6,7 +7,7 @@ import handler,{ hashPin } from '../api/index.js';
 
 const token='a'.repeat(64), tokenHash=createHash('sha256').update(token).digest('hex');
 const accountId='11111111-1111-4111-8111-111111111111';
-const frontend=readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
+const frontend=fonteApp();
 const prior=Object.fromEntries(['SUPABASE_URL','SUPABASE_SECRET_KEY'].map(k=>[k,process.env[k]]));
 process.env.SUPABASE_URL='https://fake.supabase.co';
 process.env.SUPABASE_SECRET_KEY='sb_secret_test';

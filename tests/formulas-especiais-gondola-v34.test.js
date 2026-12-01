@@ -1,3 +1,4 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -11,17 +12,20 @@ const m1='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const m2='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const token='a'.repeat(64),hash=createHash('sha256').update(token).digest('hex');
 const EAN='07898962711477';
-function environment({perfil='admin',formula=false,tipo='Estoque',validadeMapa='2027-12-31'}={}){
+// A API só aprova Queima criada no MÊS ATUAL (São Paulo). Data fixa fazia o teste
+// falhar a partir do mês seguinte; a Queima pendente q1 acompanha o mês corrente.
+const MES_ATUAL_SP=(()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return `${p.year}-${p.month}`;})();
+function environment({perfil='admin',formula=false,tipo='Estoque',validadeMapa='2099-12-31'}={}){
  const prev=globalThis.fetch,oldUrl=process.env.SUPABASE_URL,oldSecret=process.env.SUPABASE_SECRET_KEY;
  process.env.SUPABASE_URL='https://mock.supabase.co';process.env.SUPABASE_SECRET_KEY='sb_secret_test';
  let p={id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',ean:EAN,codigo_interno:'97362',descricao:'Produto da loja',secao:'HIGIENE',grupo:'BELEZA',formula_especial:formula};
  const mapa=[{id:m1,loja_id:'151',tipo_mapa:tipo,mapa_nome:tipo==='funcionario'?'Isabela':tipo,produto_id:p.id,ean:EAN,lote:'ABC123',validade:validadeMapa,quantidade:3,excluido_em:null,produtos:{codigo_interno:'97362',descricao:'Produto da loja',secao:'HIGIENE',grupo:'BELEZA',formula_especial:formula}},
-  {id:m2,loja_id:'151',tipo_mapa:'funcionario',mapa_nome:'Isabela',ean:'07890000123456',lote:'XYZ',validade:'2027-11-30',quantidade:2,excluido_em:null,produtos:null}];
+  {id:m2,loja_id:'151',tipo_mapa:'funcionario',mapa_nome:'Isabela',ean:'07890000123456',lote:'XYZ',validade:'2099-11-30',quantidade:2,excluido_em:null,produtos:null}];
  const queimas=[
-  {id:'q1',loja_id:'151',lancamento_id:m1,ean:EAN,lote:'ABC123',quantidade:3,estado:'pendente',criado_em:'2026-11-11T14:00:00Z',validade_gondola:'2026-11-29',preco_gondola:8.9},
-  {id:'q2',loja_id:'151',lancamento_id:m1,ean:EAN,lote:'ABC123',quantidade:2,estado:'aprovado',criado_em:'2026-11-11T15:00:00Z',validade_gondola:'2026-11-30',preco_gondola:9.5},
-  {id:'q3',loja_id:'151',lancamento_id:null,ean:EAN,lote:'ABC123',quantidade:1,estado:'relancado',criado_em:'2026-11-11T16:00:00Z',validade_gondola:null,preco_gondola:null},
-  {id:'q4',loja_id:'151',lancamento_id:null,ean:EAN,lote:'OTHER',quantidade:1,estado:'aprovado',criado_em:'2026-11-11T17:00:00Z'},
+  {id:'q1',loja_id:'151',lancamento_id:m1,ean:EAN,lote:'ABC123',quantidade:3,estado:'pendente',criado_em:`${MES_ATUAL_SP}-11T14:00:00Z`,validade_gondola:'2026-11-29',preco_gondola:8.9},
+  {id:'q2',loja_id:'151',lancamento_id:m1,ean:EAN,lote:'ABC123',quantidade:2,estado:'aprovado',criado_em:`${MES_ATUAL_SP}-11T15:00:00Z`,validade_gondola:'2026-11-30',preco_gondola:9.5},
+  {id:'q3',loja_id:'151',lancamento_id:null,ean:EAN,lote:'ABC123',quantidade:1,estado:'relancado',criado_em:`${MES_ATUAL_SP}-11T16:00:00Z`,validade_gondola:null,preco_gondola:null},
+  {id:'q4',loja_id:'151',lancamento_id:null,ean:EAN,lote:'OTHER',quantidade:1,estado:'aprovado',criado_em:`${MES_ATUAL_SP}-11T17:00:00Z`},
  ];
  const calls=[];
  globalThis.fetch=async(url,opt={})=>{
@@ -72,7 +76,7 @@ test('Antes da cópia, a API retorna a lista atual de Fórmulas Especiais',async
  const env=environment({formula:true});try{
   const r=await env.call('produtos/formulas');
   assert.equal(r.statusCode,200);assert.deepEqual(r.data.eans,[EAN]);
-  const app=read('public/assets/app.js');
+  const app=fonteApp();
   assert.match(app,/await request\('\/produtos\/formulas'/);
   assert.match(app,/bloqueados\.has\(String\(r\.ean\)\)/);
  }finally{env.restore();}
@@ -110,13 +114,13 @@ test('Estoque pode enviar dois registros para uma solicitação sem dados de gô
 });
 test('Queima manual de Fórmula Especial é bloqueada mesmo com dados válidos da Gôndola',async()=>{
  const env=environment({formula:true});try{
-  const r=await env.call('queima','POST',{ean:EAN,lote:'ABC123',validade:'2027-12-01',quantidade:2,registro_queima:'166240'});
+  const r=await env.call('queima','POST',{ean:EAN,lote:'ABC123',validade:'2099-12-01',quantidade:2,registro_queima:'166240'});
   assert.equal(r.statusCode,409);assert.equal(env.calls.filter(c=>c.table==='queima'&&c.method==='POST').length,0);
  }finally{env.restore();}
 });
 test('Cadastro da Queima exige Registro e validade não vencida, mas não exige dados da gôndola',async()=>{
  const env=environment();try{
-  const base={ean:EAN,lote:'L1',validade:'2027-12-01',quantidade:2};
+  const base={ean:EAN,lote:'L1',validade:'2099-12-01',quantidade:2};
   assert.equal((await env.call('queima','POST',base)).statusCode,422);
   assert.equal((await env.call('queima','POST',{...base,registro_queima:'166240'})).statusCode,200);
   const gravado=env.calls.find(x=>x.table==='queima'&&x.method==='POST');
@@ -216,7 +220,7 @@ test('Visualização não disponibiliza lançamento de Queima por POST, inclusiv
 });
 test('Conferência e Procfit ignoram Fórmulas Especiais sem eliminar o item do mapa',()=>{
  const saldos=[{ean:EAN,codigo_interno:'97362',quantidade:5},{ean:'07890000123456',codigo_interno:'97363',quantidade:2}];
- const mapa=[{id:'a',ean:EAN,lote:'L1',validade:'2027-11-30',quantidade:4,formula_especial:true},{id:'b',ean:'07890000123456',lote:'L2',validade:'2027-12-30',quantidade:2,formula_especial:false}];
+ const mapa=[{id:'a',ean:EAN,lote:'L1',validade:'2099-11-30',quantidade:4,formula_especial:true},{id:'b',ean:'07890000123456',lote:'L2',validade:'2027-12-30',quantidade:2,formula_especial:false}];
  const resultado=conciliarMapaComEstoque(mapa,saldos);assert.equal(resultado.resumo.registros,2);
  assert.equal(resultado.itens[0].formulaEspecial,true);
  const copia=montarListaProcfit(resultado.itens,{corrigido:true});
@@ -237,7 +241,7 @@ test('SQL 020 acrescenta colunas, trigger de proteção e RPC de lote por produt
  assert.doesNotMatch(sql,/DELETE FROM public\.(queima|produtos|mapa_lancamentos)/i);
 });
 test('Interface possui olho no início, novos campos de Queima e os controles de Fórmula Especial',()=>{
- const app=read('public/assets/app.js'),view=read('public/assets/visualizacao.js'),html=read('public/index.html'),flow=read('.github/workflows/migracao-supabase.yml');
+ const app=fonteApp(),view=read('public/assets/visualizacao.js'),html=read('public/index.html'),flow=read('.github/workflows/migracao-supabase.yml');
  assert.match(view,/class="view-eye-queima" data-view-info/);
  assert.match(view,/Histórico completo da Queima/);
  assert.match(view,/found\.length.*lançamento\(s\) encontrados/);

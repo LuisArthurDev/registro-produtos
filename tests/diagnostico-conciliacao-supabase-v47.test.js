@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import handler from '../api/index.js';
+import { fonteApi, fonteApp } from './_fonte.js';
 
 const root=new URL('../',import.meta.url);
-const app=readFileSync(new URL('public/assets/app.js',root),'utf8');
-const api=readFileSync(new URL('api/index.js',root),'utf8');
+const app=fonteApp();
+const api=fonteApi();
 const TOKEN='7'.repeat(64);
 const HASH=createHash('sha256').update(TOKEN).digest('hex');
 const ID='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';

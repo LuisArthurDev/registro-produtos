@@ -1,3 +1,4 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';import assert from 'node:assert/strict';import {createHash} from 'node:crypto';
 import handler from '../api/index.js';
 import {elegivelTentativaVenda,somarMesesLimitandoDia} from '../public/assets/tentativa.js';
@@ -48,7 +49,7 @@ test('Editar transferências não permite alterar loja destino',async()=>{
  try{const r=await api('/transferencias','PATCH',{id,loja_destino:'999',quantidade:5,romaneio:'001-A'});assert.equal(r.sucesso,true);assert.equal(db.saved.patch.loja_destino,undefined);assert.equal(db.saved.patch.quantidade,5);assert.equal(db.saved.audit.acao,'editar_transferencias');}finally{db.restore();}
 });
 test('Front contém botões, modais e cálculo exato, não 90/270 dias',()=>{
- const app=read('public/assets/app.js'),schema=read('supabase/009_operacoes_perdas_transferencias.sql'),workflow=read('.github/workflows/migracao-supabase.yml');
+ const app=fonteApp(),schema=read('supabase/009_operacoes_perdas_transferencias.sql'),workflow=read('.github/workflows/migracao-supabase.yml');
  assert.match(app,/data-remove-map/);assert.match(app,/data-loss-edit/);assert.match(app,/data-loss-delete/);assert.match(app,/data-transfer-edit/);assert.match(app,/data-transfer-delete/);assert.match(app,/id="transfer-dialog"/);assert.match(app,/data-tv-retirar/);assert.match(app,/elegivelTentativaVenda/);
  assert.doesNotMatch(app,/d>=90&&d<=270/);
  assert.match(schema,/vencidos add column if not exists excluido_em/);assert.match(schema,/transferencias add column if not exists excluido_em/);
@@ -58,5 +59,5 @@ test('OneSignal permite diagnóstico e worker correto, Vercel serve JS',()=>{
  assert.match(read('public/assets/push.js'),/export async function diagnosticarPush/);
  assert.match(read('public/assets/push.js'),/serviceWorkerPath:'push\/onesignal\/OneSignalSDKWorker.js'/);
  assert.match(read('vercel.json'),/application\/javascript/);
- assert.match(read('public/assets/app.js'),/id="push-diagnosticar"/);
+ assert.match(fonteApp(),/id="push-diagnosticar"/);
 });

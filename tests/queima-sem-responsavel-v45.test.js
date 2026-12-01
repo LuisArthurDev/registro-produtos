@@ -1,3 +1,4 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -5,7 +6,7 @@ import {createHash} from 'node:crypto';
 import handler from '../api/index.js';
 const source=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const sql=source('supabase/027_queima_importada_sem_responsavel.sql');
-const app=source('public/assets/app.js');
+const app=fonteApp();
 const userId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const itemId='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const funcionarioId='cccccccc-cccc-4ccc-8ccc-cccccccccccc';

@@ -1,8 +1,9 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import handler from '../api/index.js';
-const code=readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
+const code=fonteApp();
 const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
 const sql=readFileSync(new URL('../supabase/004_painel_conferente.sql',import.meta.url),'utf8');
 const yaml=readFileSync(new URL('../.github/workflows/migracao-supabase.yml',import.meta.url),'utf8');

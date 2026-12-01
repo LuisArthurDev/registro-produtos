@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import handler from '../api/index.js';
 import {TAM_LOTE_QUEIMA,dividirQueimaEmLotes,executarQueimaEmLotes} from '../public/assets/queima-conciliacao-lotes.js';
+import { fonteApi, fonteApp } from './_fonte.js';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const staffId='33333333-3333-4333-8333-333333333333',adminId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',otherId='44444444-4444-4444-8444-444444444444';
 const mapId='11111111-1111-4111-8111-111111111111',otherMap='22222222-2222-4222-8222-222222222222',specialMap='55555555-5555-4555-8555-555555555555';
@@ -73,7 +74,7 @@ test('Administrador vê aprovados das abas especiais, sem acesso aos mapas dos f
  const denied=await doRequest('/visualizacao/queima-aprovados?mapa=Isabela','admin');assert.equal(denied.res.statusCode,403);
 });
 test('Edição de aprovado recebe as duas validades independentes, sem corrigir pelo XLSX',()=>{
- const js=read('public/assets/app.js'),api=read('api/index.js'),sql=read('supabase/030_conciliacao_queima_indice_lotes_editar_validade.sql');
+ const js=fonteApp(),api=fonteApi(),sql=read('supabase/030_conciliacao_queima_indice_lotes_editar_validade.sql');
  assert.match(js,/Validade do Produto<input name="validade" type="date" required/);
  assert.match(js,/Validade da Gôndola<input name="validade_gondola" type="date" required/);
  assert.match(js,/validade:form\.elements\.validade\.value,validade_gondola:form\.elements\.validade_gondola\.value/);

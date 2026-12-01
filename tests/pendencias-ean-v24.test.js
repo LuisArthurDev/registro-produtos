@@ -14,7 +14,7 @@ function mock({role='admin',loja='151',catalogado=false}={}){
   calls.push({t,m,body,p:u.searchParams});let v=[];
   if(t==='sessoes')v=[{token_hash:hash,usuario_id:actor,expira_em:'2099-01-01T00:00:00Z',ultima_atividade:new Date().toISOString()}];
   if(t==='usuarios')v=[{id:actor,nome:'Administrador',nome_normalizado:'administrador',loja_id:'151',perfil:role,ativo:true}];
-  if(t==='lancamento_pendencias')v=m==='GET'?[{id:pending,lancamento_id:id,loja_id:loja,ean:'0001234567890',status:'pendente',mapa_lancamentos:{mapa_nome:'Isabela',lote:'A',validade:'2027-03-01',quantidade:2}}]:null;
+  if(t==='lancamento_pendencias')v=m==='GET'?[{id:pending,lancamento_id:id,loja_id:loja,ean:'0001234567890',status:'pendente',mapa_lancamentos:{mapa_nome:'Isabela',lote:'A',validade:'2099-03-01',quantidade:2}}]:null;
   if(t==='catalogo_pendencias'||t==='migracao_pendencias')v=m==='GET'?[]:null;
   if(t==='organizacao_secoes')v=[];
   if(t==='produtos')v=catalogado?[{id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',ean:'0001234567890'}]:[];
@@ -29,7 +29,7 @@ function mock({role='admin',loja='151',catalogado=false}={}){
 }
 test('lançamento não cadastrado pode ser gravado e retorna indicação de pendência',async()=>{
  const t=mock({role:'funcionario'});try{
-  const r=await t.req('mapas','POST',{ean:'0001234567890',lote:'A',validade:'2027-03-01',quantidade:2,requestId:'1234567890'});
+  const r=await t.req('mapas','POST',{ean:'0001234567890',lote:'A',validade:'2099-03-01',quantidade:2,requestId:'1234567890'});
   assert.equal(r.statusCode,200);assert.equal(r.json.status,'saved');assert.equal(r.json.pendenciaEan,true);
   assert.ok(t.calls.some(x=>x.t==='lancamento_pendencias'&&x.m==='GET'));
  }finally{t.restore();}

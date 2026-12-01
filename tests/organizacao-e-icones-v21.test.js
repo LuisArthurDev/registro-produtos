@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {recomendacaoSecao} from '../public/assets/organizacao-secoes.js';
 import {detectarAcao,classeDaAcao} from '../public/assets/icones-acoes.js';
+import { fonteApi, fonteApp } from './_fonte.js';
 const read=x=>readFileSync(new URL('../'+x,import.meta.url),'utf8');
-const app=read('public/assets/app.js'),api=read('api/index.js'),sql=read('supabase/013_organizacao_secoes.sql'),sqlMonth=read('supabase/014_mes_opcional_transferencias.sql'),css=read('public/assets/app.css'),workflow=read('.github/workflows/migracao-supabase.yml'),sw=read('public/sw.js');
+const app=fonteApp(),api=fonteApi(),sql=read('supabase/013_organizacao_secoes.sql'),sqlMonth=read('supabase/014_mes_opcional_transferencias.sql'),css=read('public/assets/app.css'),workflow=read('.github/workflows/migracao-supabase.yml'),sw=read('public/sw.js');
 const mockBtn={getAttribute:()=>'',attributes:[]};
 test('ícones SVG locais atendem ações sem depender de CDN',()=>{
  assert.equal(detectarAcao('Editar',mockBtn),'edit');assert.equal(detectarAcao('Excluir',mockBtn),'delete');

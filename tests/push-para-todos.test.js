@@ -1,8 +1,9 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync as read } from 'node:fs';
 const api=read(new URL('../api/notificacoes.js',import.meta.url),'utf8');
-const app=read(new URL('../public/assets/app.js',import.meta.url),'utf8');
+const app=fonteApp();
 const main=read(new URL('../public/index.html',import.meta.url),'utf8');
 const launch=read(new URL('../public/lancamentos.html',import.meta.url),'utf8');
 const sql=read(new URL('../supabase/006_notificacoes_para_todos.sql',import.meta.url),'utf8');

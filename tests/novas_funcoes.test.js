@@ -1,3 +1,4 @@
+import { fonteApp } from './_fonte.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -17,7 +18,7 @@ const admin={id:'11111111-1111-4111-8111-111111111111',nome:'Admin',nome_normali
 const sessao={token_hash:'unused',usuario_id:admin.id,expira_em:new Date(Date.now()+1000*3600).toISOString(),ultima_atividade:new Date().toISOString(),manter_conectado:true};
 const auth={authorization:'Bearer '+('a'.repeat(64))};
 test('login oferece campo de loja persistente com botão para apagar',()=>{
-  const html=read('../public/index.html'), js=read('../public/assets/app.js');
+  const html=read('../public/index.html'), js=fonteApp();
   assert.match(html,/id="login-loja-clear"/);
   assert.match(js,/input\.addEventListener\('input',save\)/);
   assert.match(js,/input\.readOnly=valid/);
@@ -26,7 +27,7 @@ test('login oferece campo de loja persistente com botão para apagar',()=>{
   assert.match(js,/clear\.onclick=.*input\.focus/);
 });
 test('edição dos mapas inclui EAN, lote, validade e quantidade com modal',()=>{
-  const html=read('../public/index.html'), js=read('../public/assets/app.js');
+  const html=read('../public/index.html'), js=fonteApp();
   assert.match(html,/id="edit-map-dialog"/); assert.match(js,/function openMapEdit/);
   assert.match(js,/await request\(urlWithLoja\('\/mapas'\),\{method:'PATCH'/);
   for(const field of ['ean','lote','quantidade','validade'])assert.match(html,new RegExp('name="'+field+'"'));

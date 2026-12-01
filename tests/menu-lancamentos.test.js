@@ -1,9 +1,10 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const root=new URL('../',import.meta.url);
 const html=readFileSync(new URL('public/index.html',root),'utf8');
-const js=readFileSync(new URL('public/assets/app.js',root),'utf8');
+const js=fonteApp();
 const css=readFileSync(new URL('public/assets/app.css',root),'utf8');
 const route=readFileSync(new URL('public/lancamentos.html',root),'utf8');
 const sw=readFileSync(new URL('public/sw.js',root),'utf8');

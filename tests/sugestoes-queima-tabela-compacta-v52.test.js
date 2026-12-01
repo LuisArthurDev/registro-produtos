@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import { fonteApi, fonteApp } from './_fonte.js';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
-const api=read('api/index.js'),ui=read('public/assets/app.js'),css=read('public/assets/app.css');
+const api=fonteApi(),ui=fonteApp(),css=read('public/assets/app.css');
 
 test('Sugestões de Queima usam amostras com limite real, não rows 75 em 1 página',()=>{
  assert.doesNotMatch(api,/await rows\('produtos',\{grupo:[\s\S]*?\},75,1\)/);

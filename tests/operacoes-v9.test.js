@@ -1,7 +1,8 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 import {mascararValidade,validadeParaISO} from '../public/assets/validade.js';
-const frontend=fs.readFileSync('public/assets/app.js','utf8');
-const api=fs.readFileSync('api/index.js','utf8');
+import { fonteApi, fonteApp } from './_fonte.js';
+const frontend=fonteApp();
+const api=fonteApi();
 const sql=fs.readFileSync('supabase/008_operacoes_lancamento.sql','utf8');
 const html=fs.readFileSync('public/index.html','utf8');
 const standalone=fs.readFileSync('public/lancamentos.html','utf8');

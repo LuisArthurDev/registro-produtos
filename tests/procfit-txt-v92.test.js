@@ -1,9 +1,10 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gerarTxtProcfit, prepararItensProcfitTxt, codificarCp1252, limiteValidadeQueima, CAMPOS_PROCFIT_TXT } from '../public/assets/procfit-txt.js';
 
-const app = readFileSync(new URL('../public/assets/app.js', import.meta.url), 'utf8');
+const app = fonteApp();
 const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
 const HOJE = new Date(2026, 10, 17); // 17/11/2026 → limite 31/05/2027
 const item = (n, extra = {}) => ({ tipo_mapa: 'funcionario', mapa_nome: 'Ana', codigoInterno: String(80000 + n), ean: '0789114220561' + (n % 10), lote: 'L' + n, validade: '2027-01-15', quantidade: 2, quantidadeCorrigida: 2, ...extra });
@@ -73,6 +74,9 @@ test('Fórmula Especial vinda da API (formula_especial) também fica fora, inclu
 test('interface: sem botões XLS; TXT na Conferência e no Mapa com Arquivo único; SW atualizado', () => {
   assert.doesNotMatch(app, /id="compare-xls"|id="map-xls"|gerarConferenciaXls|gerarMapaProcfitEmLotes/);
   assert.match(app, /id="compare-txt"[^>]*>Gerar TXT Procfit/);
+  // V93: sem aria-label, icones-acoes.js usava o title longo como texto visível do botão.
+  assert.match(app, /id="compare-txt"[^>]*aria-label="Gerar TXT Procfit"/);
+  assert.match(app, /id="map-txt"[^>]*aria-label="Gerar TXT Procfit"/);
   assert.match(app, /id="map-txt"[^>]*>Gerar TXT Procfit/);
   assert.match(app, /id="compare-txt-unico"/); assert.match(app, /id="map-txt-unico"/);
   assert.match(app, /request\('\/produtos\/formulas'/);

@@ -1,8 +1,9 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const app = readFileSync(new URL('../public/assets/app.js', import.meta.url), 'utf8');
+const app = fonteApp();
 const css = readFileSync(new URL('../public/assets/app.css', import.meta.url), 'utf8');
 
 test('Conferência usa somente o próprio mês, sem o "mês de lançamento" da aba Mapa', () => {

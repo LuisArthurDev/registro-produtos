@@ -1,3 +1,4 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -40,7 +41,7 @@ async function simulate(path,method='GET',payload={}){
  finally{global.fetch=previous;if(oldUrl===undefined)delete process.env.SUPABASE_URL;else process.env.SUPABASE_URL=oldUrl;if(oldKey===undefined)delete process.env.SUPABASE_SECRET_KEY;else process.env.SUPABASE_SECRET_KEY=oldKey;}
 }
 test('Página nova usa o mesmo app, possui layout próprio e scanner permanece em Lançamentos',()=>{
- const html=read('public/visualizacao.html'),launch=read('public/lancamentos.html'),js=read('public/assets/app.js');
+ const html=read('public/visualizacao.html'),launch=read('public/lancamentos.html'),js=fonteApp();
  assert.match(html,/<body class="launch-route view-route">/);
  assert.match(html,/src="\/assets\/app\.js\?v=\d+"/);
  assert.match(js,/case 'visualizacao':await renderVisualizacao/);

@@ -1,9 +1,10 @@
+import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {conciliarMapaComEstoque} from '../public/assets/conciliacao-estoque.js';
 import {montarListaProcfit, copiarListaProcfit} from '../public/assets/procfit.js';
-const app=readFileSync(new URL('../public/assets/app.js',import.meta.url),'utf8');
+const app=fonteApp();
 const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
 const css=readFileSync(new URL('../public/assets/app.css',import.meta.url),'utf8');
 const map=(ean,lote,quantidade,validade='2026-11-30')=>({id:lote,ean,codigoInterno:'',lote,quantidade,validade,descricao:'Produto'});

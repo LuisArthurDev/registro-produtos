@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,existsSync} from 'node:fs';
 import {lerArquivoQueimaXls,registroDaQueimaNome,vencidoParaQueima} from '../public/assets/queima-xls.js';
 import {hojeSaoPaulo,validadeVencidaParaQueima} from '../api/index.js';
+import { fonteApi, fonteApp } from './_fonte.js';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 
 test('Nome do arquivo define Registro; rejeita nomes e extensões errados',()=>{
@@ -65,7 +66,7 @@ test('Migração v40 estabelece a base e preserva dados da gôndola somente na a
  assert.match(sql,/relancar_queima/);
 });
 test('Front separa importação pendente de aprovação e aplica validação do mínimo de 7 dias',()=>{
- const app=read('public/assets/app.js'),api=read('api/index.js');
+ const app=fonteApp(),api=fonteApi();
  assert.match(app,/id="queima-import-open"/);
  assert.match(app,/lerArquivoQueimaOds\(selected\)/);
  assert.match(app,/prazoInsuficienteParaQueima\(r\.validade,hoje\)/);

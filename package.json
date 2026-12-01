@@ -6,7 +6,15 @@
   "type": "module",
   "scripts": {
     "dev": "vercel dev",
-    "check": "node --check api/index.js && node --check public/assets/app.js && node --test tests/*.test.js"
+    "check": "node --check api/index.js && node --check public/assets/app.js && eslint . && node scripts/versao.mjs && node --test tests/*.test.js",
+    "lint": "eslint .",
+    "versao": "node scripts/versao.mjs"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "eslint": "9.17.0",
+    "globals": "15.14.0"
+  }
 }
