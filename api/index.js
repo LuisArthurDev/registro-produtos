@@ -1293,7 +1293,7 @@ async function handle(req){
   if(pathname.startsWith('/notificacoes/'))return tratarNotificacoes(req,{pathname,body,query,db,rows,one,authenticate,admin,actorLoja,audit});
   const {actor,sessao}=await authenticate(req);
   // Acompanhamento mensal: ciclo 20 -> 19, independente do mês de validade.
-  if(pathname==='/mapa-ciclo' && ['GET','POST'].includes(req.method)){
+  if(pathname==='/mapa-ciclo' && ['GET','POST','DELETE'].includes(req.method)){
     if(!['admin','gerente','funcionario'].includes(actor.perfil))throw bad('Acesso não permitido.',403);
     const inicioAtual=inicioCicloMapa(hojeSaoPaulo());
     if(req.method==='GET'){
@@ -1304,13 +1304,27 @@ async function handle(req){
       const lista=await db('rpc/resumo_ciclo_mapa_v91',{method:'POST',body:{p_loja:actor.loja_id,p_inicio:periodo,p_usuario:filtro}});
       return {sucesso:true,inicio:periodo,fim:fimCicloMapa(periodo),atual:periodo===inicioAtual,funcionarios:lista||[]};
     }
-    if(actor.perfil!=='funcionario')throw bad('A finalização deve ser sinalizada pelo próprio funcionário.',403);
-    if(body.confirmar!==true)throw bad('Confirme a conclusão do mapa.',422);
-    const ja=await one('mapa_fechamentos',{loja_id:`eq.${actor.loja_id}`,funcionario_id:`eq.${actor.id}`,ciclo_inicio:`eq.${inicioAtual}`,select:'finalizado_em'});
+    // V94: quem finaliza é o CONFERENTE (administrador da loja), na aba Funcionários,
+    // para um funcionário da PRÓPRIA loja. O funcionário não sinaliza mais o próprio mapa.
+    if(actor.perfil!=='admin')throw bad('Somente o administrador da loja (conferente) finaliza o mapa do funcionário.',403);
+    const funcionarioId=norm(body.funcionario_id);
+    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(funcionarioId))throw bad('Informe o funcionário.',422);
+    const func=await one('usuarios',{id:`eq.${funcionarioId}`,loja_id:`eq.${actor.loja_id}`,perfil:'eq.funcionario',excluido_em:'is.null',select:'id,nome'});
+    if(!func)throw bad('Funcionário não encontrado nesta loja.',404);
+    const chaveCiclo={loja_id:`eq.${actor.loja_id}`,funcionario_id:`eq.${func.id}`,ciclo_inicio:`eq.${inicioAtual}`};
+    if(req.method==='DELETE'){
+      // Desfazer vale só para o ciclo ATUAL (correção de clique no funcionário errado).
+      const removidos=await db('mapa_fechamentos',{method:'DELETE',params:chaveCiclo,prefer:'return=representation'});
+      if(!removidos?.length)return {sucesso:true,jaEmAndamento:true};
+      await audit(actor,'desfazer_finalizacao_mapa_mensal',{ciclo_inicio:inicioAtual,funcionario_id:func.id,funcionario_nome:func.nome});
+      return {sucesso:true,desfeito:true};
+    }
+    if(body.confirmar!==true)throw bad('Confirme a finalização do mapa.',422);
+    const ja=await one('mapa_fechamentos',{...chaveCiclo,select:'finalizado_em'});
     if(ja)return {sucesso:true,jaFinalizado:true,finalizado_em:ja.finalizado_em};
-    const gravado=await db('mapa_fechamentos',{method:'POST',body:{loja_id:actor.loja_id,funcionario_id:actor.id,ciclo_inicio:inicioAtual},params:{on_conflict:'loja_id,funcionario_id,ciclo_inicio'},prefer:'resolution=ignore-duplicates,return=representation'});
-    const final=gravado?.[0]||await one('mapa_fechamentos',{loja_id:`eq.${actor.loja_id}`,funcionario_id:`eq.${actor.id}`,ciclo_inicio:`eq.${inicioAtual}`});
-    await audit(actor,'finalizar_mapa_mensal',{ciclo_inicio:inicioAtual});
+    const gravado=await db('mapa_fechamentos',{method:'POST',body:{loja_id:actor.loja_id,funcionario_id:func.id,ciclo_inicio:inicioAtual},params:{on_conflict:'loja_id,funcionario_id,ciclo_inicio'},prefer:'resolution=ignore-duplicates,return=representation'});
+    const final=gravado?.[0]||await one('mapa_fechamentos',chaveCiclo);
+    await audit(actor,'finalizar_mapa_mensal',{ciclo_inicio:inicioAtual,funcionario_id:func.id,funcionario_nome:func.nome});
     return {sucesso:true,finalizado_em:final?.finalizado_em};
   }
   if(actor.perfil==='gerente'){

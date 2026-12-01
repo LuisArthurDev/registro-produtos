@@ -19,15 +19,17 @@ test('check preserva histórico mensal em tabela com chave usuário/ciclo',()=>{
  assert.match(sql,/m\.criado_em >=/);
  assert.doesNotMatch(sql,/DELETE\s+FROM\s+public\.mapa_fechamentos/i);
 });
-test('conclusão só pode ser sinalizada pelo próprio funcionário autenticado',()=>{
- assert.match(api,/actor\.perfil!=='funcionario'/);
- assert.match(api,/funcionario_id:actor\.id/);
+test('V94: conclusão é feita pelo administrador da loja para um funcionário da própria loja',()=>{
+ assert.match(api,/if\(actor\.perfil!=='admin'\)throw bad\('Somente o administrador da loja \(conferente\) finaliza/);
+ assert.match(api,/funcionario_id:func\.id/);
+ assert.doesNotMatch(api,/funcionario_id:actor\.id,ciclo_inicio/);
  assert.match(api,/body\.confirmar!==true/);
  assert.match(api,/inicioCicloMapa\(hojeSaoPaulo\(\)\)/);
 });
 test('funcionário consulta seus lançamentos e admin vê acompanhamento e média',()=>{
  assert.match(api,/const filtro=actor\.perfil==='funcionario'\?actor\.id:null/);
- assert.match(app,/Sinalizar mapa finalizado/);
+ assert.doesNotMatch(app,/Sinalizar mapa finalizado/);
+ assert.match(app,/Concluir mapa/);
  assert.match(app,/Média dos últimos 3 ciclos com lançamentos/);
  assert.match(app,/dash-ciclo-periodo/);
 });

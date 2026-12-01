@@ -627,7 +627,7 @@ async function nomesMapasComFuncionariosAtivos(registros=[]){
  return [...new Set([...ativos,...registros.map(r=>r.mapa_nome)].filter(Boolean))]
    .sort((a,b)=>a.localeCompare(b,'pt-BR'));
 }
-function lancamentos(...args){return telaLancamentos({$,H,IS_LAUNCH_PAGE,PENDING_KEY,abrirScannerEAN,chaveMapaDestino,chaveRascunho,chaveTipoCodigo,chaveUltimos,confirmDialog,dataBR,dtBR,header,isAdmin,isGerente,logout,mascararValidade,newId,nowBrISO,prepararAudio,request,special,staffList,state,submitLaunch,toast,validadeParaISO},...args);} // tela em ./telas/lancamentos.js (V93)
+function lancamentos(...args){return telaLancamentos({$,H,IS_LAUNCH_PAGE,PENDING_KEY,abrirScannerEAN,chaveMapaDestino,chaveRascunho,chaveTipoCodigo,chaveUltimos,header,isAdmin,isGerente,logout,mascararValidade,newId,nowBrISO,prepararAudio,request,special,staffList,state,submitLaunch,toast,validadeParaISO},...args);} // tela em ./telas/lancamentos.js (V93)
 
 async function importarMapaFoto(){
  if(!isAdmin())return toast('A leitura por foto é exclusiva do conferente.',true);
@@ -958,7 +958,7 @@ function openPinReset(person){
   try{await request('/usuarios',{method:'PATCH',body:{id:person.id,pin}});dlg.close();toast('PIN redefinido. Informe o novo código ao funcionário por canal privado.');renderRoute(state.route);}catch(err){$('#pin-error').textContent=err.message;$('#pin-error').hidden=false;}finally{btn.disabled=false;}
  };dlg.showModal();
 }
-function usuarios(...args){return telaUsuarios({$,H,abrirAtribuicaoPorSecao,confirmDialog,dataBR,empty,getMaps,header,isAdmin,openPinReset,pill,printableTable,renderRoute,request,state,table,toast},...args);} // tela em ./telas/usuarios.js (V93)
+function usuarios(...args){return telaUsuarios({$,abrirAtribuicaoPorSecao,confirmDialog,dataBR,dtBR,empty,getMaps,H,header,isAdmin,openPinReset,pill,printableTable,renderRoute,request,state,table,toast},...args);} // tela em ./telas/usuarios.js (V93)
 function diasVencimento(iso){const v=Date.parse(String(iso||'').slice(0,10)+'T12:00:00Z'),h=Date.parse(nowBrISO()+'T12:00:00Z');return Number.isFinite(v)?Math.round((v-h)/86400000):null;}
 function controleValidade(...args){return telaControleValidade({$,H,badgeValidade,confirmDialog,dataBR,diasVencimento,elegivelTentativaVenda,exportCsv,getMaps,header,isAdmin,nomesMapasComFuncionariosAtivos,nowBrISO,printableTable,renderRoute,request,state,statusVal,table,toast},...args);} // tela em ./telas/controleValidade.js (V93)
 function notificacoes(...args){return telaNotificacoes({$,H,ativarPush,canManage,diagnosticarPush,escolhaPush,header,isGeral,pill,recusarPush,renderRoute,request,state,toast,urlWithLoja},...args);} // tela em ./telas/notificacoes.js (V93)

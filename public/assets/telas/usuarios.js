@@ -2,10 +2,12 @@
  * As dependências chegam do app.js por parâmetro (mesmo padrão de organizacao-secoes.js e visualizacao.js).
  * Lista gerada por análise de escopo: só constantes e funções do app.js, nunca variáveis mutáveis. */
 export function telaUsuarios(ctx, ...args) {
-  const { $, H, abrirAtribuicaoPorSecao, confirmDialog, dataBR, empty, getMaps, header, isAdmin, openPinReset, pill, printableTable, renderRoute, request, state, table, toast } = ctx;
+  const { $, H, abrirAtribuicaoPorSecao, confirmDialog, dataBR, dtBR, empty, getMaps, header, isAdmin, openPinReset, pill, printableTable, renderRoute, request, state, table, toast } = ctx;
 async function usuarios(){
  if(!isAdmin())throw new Error('Funcionários podem ser gerenciados somente por administradores de loja.');
- const [resp,mapasAtivos]=await Promise.all([request('/usuarios'),getMaps()]);
+ // V94: situação do mapa no ciclo atual (20 → 19). Se a consulta falhar, a tela abre normalmente sem a coluna preenchida.
+ const [resp,mapasAtivos,ciclo]=await Promise.all([request('/usuarios'),getMaps(),request('/mapa-ciclo').catch(err=>({erro:err.message}))]);
+ const finalizadoEm=new Map((ciclo?.funcionarios||[]).filter(x=>x.finalizado_em).map(x=>[x.usuario_id,x.finalizado_em]));
  const usuarios=(resp.usuarios||[]).filter(u=>u.perfil==='funcionario');
  const ativos=usuarios.filter(u=>u.ativo);
  const counts=new Map();
@@ -19,7 +21,7 @@ async function usuarios(){
  $('#content').innerHTML=header('Funcionários','Edite nomes, transfira lançamentos de qualquer mês e organize as seções sem alterar mapas operacionais.',
  '<button class="primary" id="staff-move-open" type="button">Transferir lançamentos</button><button class="btn-outline" id="staff-sug-secoes" type="button" data-icon-keep-label>Sugestões sem responsável</button>')+
  `<section class="card card-pad"><div class="filter-row"><input id="staff-search" class="wide" placeholder="Buscar funcionário"><select id="staff-filter"><option value="">Todos</option><option value="ativo">Ativos</option><option value="inativo">Inativos</option><option value="com">Com lançamentos</option><option value="sem">Sem lançamentos</option></select><button class="btn-outline" id="staff-print" type="button">Imprimir</button></div>
- <p id="staff-total" class="footer-hint"></p><div class="notice" style="margin-bottom:14px"><strong>Lançamentos sem responsável:</strong> ${semResponsavel}. Utilize <strong>Transferir lançamentos</strong> para atribuí-los a um novo funcionário.</div><div id="staff-list"></div></section>
+ <p id="staff-total" class="footer-hint"></p><div class="notice" style="margin-bottom:14px"><strong>Lançamentos sem responsável:</strong> ${semResponsavel}. Utilize <strong>Transferir lançamentos</strong> para atribuí-los a um novo funcionário.</div><p id="staff-ciclo" class="footer-hint">${ciclo?.inicio?`<strong>Mapa do ciclo:</strong> ${dataBR(ciclo.inicio)} a ${dataBR(ciclo.fim)}. Use <strong>Concluir mapa do ciclo</strong> nas ações quando o mapa do funcionário estiver conferido.`:`Mapa do ciclo indisponível: ${H(ciclo?.erro||'sem resposta do servidor')}.`}</p><div id="staff-list"></div></section>
  <section class="card card-pad secondary-card"><h2>Adicionar funcionário</h2><form id="user-form" class="form-grid"><label>Nome<input name="nome" maxlength="120" required></label><label>Matrícula (opcional)<input name="matricula" inputmode="numeric" pattern="[0-9]{1,20}" placeholder="0154575"></label><label>PIN inicial<input required type="password" name="pin" inputmode="numeric" pattern="[0-9]{6,12}" autocomplete="new-password"></label><div class="form-actions"><button class="primary">Cadastrar funcionário</button></div></form></section>
  <dialog id="staff-rename-dialog" class="dialog operational-dialog"><form id="staff-rename-form" class="dialog-inner"><h2>Editar nome do funcionário</h2><p class="footer-hint">Todos os lançamentos ativos do mapa acompanharão o novo nome, sem alterar os registros históricos de auditoria.</p><label>Novo nome<input name="nome" maxlength="120" minlength="2" required></label><p role="alert" id="staff-rename-error" class="error-note" hidden></p><div class="dialog-actions"><button class="btn-outline" type="button" data-close-staff>Cancelar</button><button class="primary" type="submit">Salvar nome</button></div></form></dialog>
  <dialog id="staff-delete-dialog" class="dialog operational-dialog"><form id="staff-delete-form" class="dialog-inner"><h2>Excluir funcionário</h2><p id="staff-delete-description" class="notice warn"></p><p class="footer-hint">A conta será desativada e o PIN deixará de funcionar. Nenhum lançamento será apagado. O histórico conservará o nome original.</p>
@@ -40,7 +42,12 @@ async function usuarios(){
  const render=()=>{const q=$('#staff-search').value.toLowerCase().trim(),f=$('#staff-filter').value;
   const filtrados=usuarios.filter(u=>u.nome.toLowerCase().includes(q)&&(f==='ativo'?u.ativo:f==='inativo'?!u.ativo:f==='com'?quantidadeUsuario(u)>0:f==='sem'?quantidadeUsuario(u)===0:true));
   $('#staff-total').textContent=`${filtrados.length} funcionário(s) · ${usuarios.length} conta(s) cadastrada(s) nesta loja.`;
-  $('#staff-list').innerHTML=table(['Funcionário','Matrícula','PIN inicial','Loja','Lançamentos','Situação','Celular próprio','Ações'],filtrados.map(u=>`<tr><td>${H(u.nome)}</td><td>${H(u.matricula||'—')}</td><td>${u.pin_inicial_pendente?'⚠️ Padrão':'Alterado / não identificado'}</td><td>${H(u.loja_id)}</td><td>${quantidadeUsuario(u)}</td><td>${pill(u.ativo?'Ativo':'Inativo',u.ativo?'green':'red')}</td><td>${H(u.celular_proprio?'Sim':'Não')}</td><td class="row-actions"><button class="action-link" data-staff-matricula="${H(u.id)}">Matrícula</button><button class="action-link" data-staff-rename="${H(u.id)}">Editar nome</button><button class="action-link" data-staff-move="${H(u.id)}">Transferir lançamentos</button><button class="action-link danger-text" data-staff-delete="${H(u.id)}">Excluir</button><button class="action-link" data-user="${H(u.id)}" data-flag="ativo">${u.ativo?'Inativar':'Ativar'}</button><button class="action-link" data-user="${H(u.id)}" data-flag="celular_proprio">${u.celular_proprio?'Bloquear':'Permitir'} celular</button><button class="action-link" data-pin="${H(u.id)}">Redefinir PIN</button></td></tr>`));};
+  const situacaoCiclo=u=>!ciclo?.inicio||!u.ativo?'—':finalizadoEm.has(u.id)?`${pill('Finalizado','green')}<span class="second">${dtBR(finalizadoEm.get(u.id))}</span>`:pill('Em andamento','amber');
+  const acaoCiclo=u=>!ciclo?.inicio||!u.ativo?'':finalizadoEm.has(u.id)
+    // Com texto visível (data-icon-keep-label): evita confundir com o ✓ de "Permitir celular".
+    ?`<button class="action-link staff-ciclo-btn" data-icon-keep-label data-staff-ciclo-desfazer="${H(u.id)}" aria-label="Retomar mapa" title="Desfazer a finalização: o mapa deste ciclo volta para em andamento">Retomar mapa</button>`
+    :`<button class="action-link staff-ciclo-btn" data-icon-keep-label data-staff-ciclo-concluir="${H(u.id)}" aria-label="Concluir mapa" title="Marcar o mapa deste funcionário como finalizado no ciclo atual">Concluir mapa</button>`;
+  $('#staff-list').innerHTML=table(['Funcionário','Matrícula','PIN inicial','Loja','Lançamentos','Mapa do ciclo','Situação','Celular próprio','Ações'],filtrados.map(u=>`<tr><td>${H(u.nome)}</td><td>${H(u.matricula||'—')}</td><td>${u.pin_inicial_pendente?'⚠️ Padrão':'Alterado / não identificado'}</td><td>${H(u.loja_id)}</td><td>${quantidadeUsuario(u)}</td><td>${situacaoCiclo(u)}</td><td>${pill(u.ativo?'Ativo':'Inativo',u.ativo?'green':'red')}</td><td>${H(u.celular_proprio?'Sim':'Não')}</td><td class="row-actions">${acaoCiclo(u)}<button class="action-link" data-staff-matricula="${H(u.id)}">Matrícula</button><button class="action-link" data-staff-rename="${H(u.id)}">Editar nome</button><button class="action-link" data-staff-move="${H(u.id)}">Transferir lançamentos</button><button class="action-link danger-text" data-staff-delete="${H(u.id)}">Excluir</button><button class="action-link" data-user="${H(u.id)}" data-flag="ativo">${u.ativo?'Inativar':'Ativar'}</button><button class="action-link" data-user="${H(u.id)}" data-flag="celular_proprio">${u.celular_proprio?'Bloquear':'Permitir'} celular</button><button class="action-link" data-pin="${H(u.id)}">Redefinir PIN</button></td></tr>`));};
  $('#staff-search').oninput=render;$('#staff-filter').onchange=render;render();
  $('#staff-print').onclick=()=>printableTable('#staff-list',()=>$('#staff-list').innerHTML);
  document.querySelectorAll('[data-close-staff]').forEach(x=>x.onclick=()=>x.closest('dialog').close());
@@ -115,6 +122,23 @@ async function usuarios(){
   finally{btn.disabled=false;}
  };
  $('#staff-list').onclick=async e=>{
+  // V94: finalizar / desfazer a finalização do mapa do funcionário no ciclo atual.
+  const cicloBtn=e.target.closest('[data-staff-ciclo-concluir],[data-staff-ciclo-desfazer]');
+  if(cicloBtn){
+   const concluir=cicloBtn.hasAttribute('data-staff-ciclo-concluir');
+   const u=usuarios.find(x=>x.id===(cicloBtn.dataset.staffCicloConcluir||cicloBtn.dataset.staffCicloDesfazer));if(!u)return;
+   const periodo=`${dataBR(ciclo.inicio)} a ${dataBR(ciclo.fim)}`;
+   if(!await confirmDialog(concluir?'Concluir mapa do ciclo':'Desfazer finalização',concluir
+     ?`Marcar o mapa de ${u.nome} como finalizado no ciclo ${periodo}? A marcação não bloqueia novos lançamentos e fica registrada no histórico.`
+     :`Voltar o mapa de ${u.nome} para "em andamento" no ciclo ${periodo}? A correção fica registrada no histórico.`))return;
+   cicloBtn.disabled=true;
+   try{
+    await request('/mapa-ciclo',{method:concluir?'POST':'DELETE',body:{funcionario_id:u.id,confirmar:true}});
+    toast(concluir?`Mapa de ${u.nome} finalizado no ciclo ${periodo}.`:`Mapa de ${u.nome} voltou para em andamento.`);
+    await renderRoute(state.route);
+   }catch(err){toast(err.message,true);cicloBtn.disabled=false;}
+   return;
+  }
   const matricula=e.target.closest('[data-staff-matricula]');if(matricula){const u=usuarios.find(v=>v.id===matricula.dataset.staffMatricula);if(!u)return;const valor=prompt(`Matrícula de ${u.nome} (deixe vazio para remover):`,u.matricula||'');if(valor===null)return;try{await request('/usuarios',{method:'PATCH',body:{id:u.id,matricula:valor}});toast('Matrícula atualizada.');renderRoute(state.route);}catch(err){toast(err.message,true);}return;}
 
   const rn=e.target.closest('[data-staff-rename]'),del=e.target.closest('[data-staff-delete]'),move=e.target.closest('[data-staff-move]');

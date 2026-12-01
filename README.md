@@ -1,14 +1,20 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V93** (dezembro/2026).
+Versão atual: **V94** (dezembro/2026).
 
 ```
 GitHub Pages (/docs)  ──redireciona──>  Vercel: public/ (site/PWA) + api/ (API)
                                                     └──> Supabase: Postgres + RLS
 ```
 
-## Novidade da V93
+## Novidade da V94
+
+A finalização do mapa do ciclo (20 → 19) passou para o **conferente**: botões **Concluir mapa** / **Retomar mapa**
+nas ações da aba **Funcionários**, com a coluna *Mapa do ciclo*. Saiu da página de Lançamentos do funcionário.
+**Requer a SQL 042.** Guia: [ATUALIZAR-V94.md](documentacao/historico/ATUALIZAR-V94.md).
+
+## V93
 
 Login mais seguro (limite por rede, sem revelar se o usuário existe, troca obrigatória de PIN de 4–5 dígitos),
 uma consulta a menos em toda chamada da API, código dividido em módulos (`api/_lib/`, `public/assets/telas/`),
@@ -30,7 +36,7 @@ abas Termolábil, Psicotrópicos e Antibióticos nunca entram no arquivo. Passo 
 | `public/assets/telas/` | Telas separadas do `app.js` (recebem as dependências por parâmetro) |
 | `api/` | API do Vercel (`index.js` = rotas). Usa a chave secreta do Supabase **somente no servidor** |
 | `api/_lib/` | Banco (`supabase.js`), validações (`regras.js`), login/sessão/permissões (`acesso.js`) |
-| `supabase/` | Migrações SQL em ordem numérica (001 a 041; a 035 nunca existiu) |
+| `supabase/` | Migrações SQL em ordem numérica (001 a 042; a 035 nunca existiu) |
 | `scripts/` | Importações e conversões em Python (ODS, SQLite, controle de vencidos) |
 | `tests/` | Testes (`node --test` e `unittest` do Python) |
 | `.github/workflows/` | Validação, migrações, notificações das 8h, grupos de produtos e controle de vencidos |

@@ -882,9 +882,6 @@ button.primary.icon-action--labeled .icon-action-svg{width:18px!important;height
 #dash-ciclo-mensal .page-head label{display:flex;flex-direction:column;gap:5px;min-width:150px}
 #dash-ciclo-mensal th,#dash-ciclo-mensal td{vertical-align:middle}
 #dash-ciclo-mensal td:last-child{min-width:160px}
-.launch-monthly-check{margin-top:14px}
-.launch-monthly-check h3{margin:0 0 8px;font-size:1.02rem}
-.launch-monthly-check p{margin:0 0 12px}
 #launch-recent li{line-height:1.8}
 #launch-recent [data-corrigir-ultimo]{display:inline-flex;vertical-align:middle;padding:5px 9px;margin-left:8px;font-size:.82rem;min-height:30px}
 @media(max-width:700px){#dash-ciclo-mensal .page-head{align-items:stretch}#dash-ciclo-mensal .page-head label{width:100%}}

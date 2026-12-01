@@ -2,7 +2,7 @@
  * As dependências chegam do app.js por parâmetro (mesmo padrão de organizacao-secoes.js e visualizacao.js).
  * Lista gerada por análise de escopo: só constantes e funções do app.js, nunca variáveis mutáveis. */
 export function telaLancamentos(ctx, ...args) {
-  const { $, H, IS_LAUNCH_PAGE, PENDING_KEY, abrirScannerEAN, chaveMapaDestino, chaveRascunho, chaveTipoCodigo, chaveUltimos, confirmDialog, dataBR, dtBR, header, isAdmin, isGerente, logout, mascararValidade, newId, nowBrISO, prepararAudio, request, special, staffList, state, submitLaunch, toast, validadeParaISO } = ctx;
+  const { $, H, IS_LAUNCH_PAGE, PENDING_KEY, abrirScannerEAN, chaveMapaDestino, chaveRascunho, chaveTipoCodigo, chaveUltimos, header, isAdmin, isGerente, logout, mascararValidade, newId, nowBrISO, prepararAudio, request, special, staffList, state, submitLaunch, toast, validadeParaISO } = ctx;
 async function lancamentos(emModal=false){
  const saved=state.pending;
  const notice=saved?`<div class="notice warn">Existe uma solicitação ainda não confirmada neste dispositivo (EAN ${H(saved.ean)}). Use <strong>Retomar tentativa</strong> antes de criar outra.</div>`:'';
@@ -29,7 +29,7 @@ async function lancamentos(emModal=false){
  <label>Quantidade<input name="quantidade" required type="number" min="1" max="999999" step="1" placeholder="Informe a quantidade"></label></div>
  <div class="notice">A gravação registra o mês automaticamente e mantém o identificador da tentativa caso a conexão caia.</div>
  <div class="form-actions"><button class="btn-outline" type="button" id="lookup-product">Consultar EAN</button>${saved?'<button class="btn-outline" type="button" id="retry-launch">Retomar tentativa pendente</button>':''}<button class="primary" type="submit" id="save-launch">Registrar produto</button></div>
- </form><div id="launch-result" aria-live="polite"></div><div id="launch-recent" class="launch-recent" aria-live="polite"></div>${IS_LAUNCH_PAGE&&!isAdmin()&&!isGerente()?'<section class="launch-monthly-check card card-pad" id="launch-monthly-check"><h3>Finalização do mapa mensal</h3><p id="launch-monthly-status">Consultando ciclo atual…</p><button type="button" class="btn-outline" id="launch-monthly-finish" disabled>Sinalizar mapa finalizado</button></section>':''}</div>
+ </form><div id="launch-result" aria-live="polite"></div><div id="launch-recent" class="launch-recent" aria-live="polite"></div></div>
  <div class="card card-pad"><h2>Consulta do catálogo</h2><div id="product-preview" class="notice">Digite o EAN e consulte. Você ainda pode registrar o produto se o catálogo estiver temporariamente indisponível.</div><div class="footer-hint">O nome encontrado também aparece sobre o EAN. Códigos são sempre tratados como texto, inclusive os que começam com zero.</div></div></div>`;
  if(emModal){$('#launch-body').innerHTML=launchMarkup;$('#launch-dialog').showModal();}else{$('#content').innerHTML=launchMarkup;}
  const f=$('#form-launch'),ident=$('#product-identity');
@@ -59,25 +59,8 @@ async function lancamentos(emModal=false){
    };
    dialog.showModal();
  });
- if(IS_LAUNCH_PAGE&&!isAdmin()&&!isGerente()){
-   const area=$('#launch-monthly-check'),status=$('#launch-monthly-status'),botao=$('#launch-monthly-finish');
-   const atualizar=async()=>{
-     botao.disabled=true;
-     try{
-       const r=await request('/mapa-ciclo');const meu=r.funcionarios?.[0];
-       status.textContent=`Ciclo ${dataBR(r.inicio)} a ${dataBR(r.fim)} · ${meu?.lancamentos||0} registro(s) no seu mapa · ${meu?.bipados||0} lançamento(s) identificados na auditoria. `+
-         (meu?.finalizado_em?`Finalização sinalizada em ${dtBR(meu.finalizado_em)}.`:'Ainda não sinalizado como concluído.');
-       botao.hidden=!!meu?.finalizado_em;botao.disabled=!!meu?.finalizado_em;
-     }catch(err){status.textContent='Acompanhamento indisponível: '+err.message;botao.disabled=true;}
-   };
-   botao.onclick=async()=>{
-     if(!await confirmDialog('Finalizar mapa do ciclo','Confirma que terminou os lançamentos do mapa deste ciclo? Essa sinalização fica registrada para o conferente.'))return;
-     botao.disabled=true;
-     try{await request('/mapa-ciclo',{method:'POST',body:{confirmar:true}});toast('Mapa do ciclo sinalizado como concluído.');await atualizar();}
-     catch(err){toast(err.message,true);botao.disabled=false;}
-   };
-   void atualizar();
- }
+ // V94: a finalização do mapa do ciclo saiu daqui. Agora é feita pelo conferente,
+ // nas ações da aba Funcionários do Painel Conferente.
  let timerRascunho=null;
  function salvarRascunho(){
    clearTimeout(timerRascunho);
