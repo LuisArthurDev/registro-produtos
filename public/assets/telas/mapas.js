@@ -149,7 +149,7 @@ async function mapas(forced=''){
  // somar o filtro "mês de lançamento" do Mapa; meses diferentes zeravam a conferência.
  const filtrarMapaLinhas=(incluirAba=true,{ignorarMesLancamento=false}={})=>{const q=$('#map-search').value.toLowerCase().trim(),l=$('#map-lot').value.toLowerCase().trim(),st=$('#map-status').value,owner=$('#map-owner')?.value||forced,
  m=$('#map-month').value,lancamento=ignorarMesLancamento?'':$('#map-launch-month').value,v1=$('#map-valid-from').value,v2=$('#map-valid-to').value,queima=state.mapaEmQueimaDisponivel?($('#map-queima-status')?.value||''):'',duplicados=$('#map-duplicados')?.value||'';
-  return rows.filter(r=>(!incluirAba||isStock||(grupoMapaAtivo==='especiais'?ehMapaEspecial(r):!ehMapaEspecial(r)))&&(!owner||r.mapa_nome===owner)&&(!st||statusVal(r.validade,r.secao)[0]===st)
+  return rows.filter(r=>(!incluirAba||isStock||(grupoMapaAtivo==='especiais'?ehMapaEspecial(r):!ehMapaEspecial(r)))&&(!owner||r.mapa_nome===owner)&&(!st||statusVal(r.validade,r.secao,!!state.mapaEmQueima?.has(String(r.id)))[0]===st)
    &&(!queima||(queima==='sim' ? state.mapaEmQueima.has(String(r.id)) : !state.mapaEmQueima.has(String(r.id))))&&(!duplicados||(duplicados==='sim'?(frequenciaMapa.get(chaveDuplicidadeMapa(r))||0)>1:(frequenciaMapa.get(chaveDuplicidadeMapa(r))||0)===1))&&(!m||mesReferenciaMapa(r.mes_lancamento)===m)&&(!lancamento||String(r.mes_lancamento||'').slice(0,7)===lancamento)&&(!v1||r.validade>=v1)&&(!v2||r.validade<=v2)
    &&(!l||String(r.lote).toLowerCase().includes(l))&&(!q||[r.ean,r.codigoInterno,r.descricao,r.secao].join(' ').toLowerCase().includes(q)));
  };
@@ -185,7 +185,7 @@ async function mapas(forced=''){
  $('#map-main-card').addEventListener('rv:filtros-restaurados',e=>{const p=Number(e.detail?.paginas?.['map-page-label']);if(p>0){page=Math.min(p-1,Math.max(0,Math.ceil(filtered.length/Number($('#map-size').value))-1));draw();}} ,{once:true});
  $('#reload-maps').onclick=()=>renderRoute(state.route);
  $('#map-print').onclick=()=>printableTable('#maps-table',()=>mapsTable(filtered,{actions:false}));
- $('#map-csv').onclick=()=>exportCsv('mapa-'+nowBrISO()+'.csv',['Mapa','EAN','Codigo interno','Descricao','Lote','Validade','Quantidade','Mes lancamento','Situacao'],filtered.map(r=>[r.mapa_nome,r.ean,r.codigoInterno,r.descricao,r.lote,r.validade,r.quantidade,String(r.mes_lancamento).slice(0,7),statusVal(r.validade,r.secao)[0]]));
+ $('#map-csv').onclick=()=>exportCsv('mapa-'+nowBrISO()+'.csv',['Mapa','EAN','Codigo interno','Descricao','Lote','Validade','Quantidade','Mes lancamento','Situacao'],filtered.map(r=>[r.mapa_nome,r.ean,r.codigoInterno,r.descricao,r.lote,r.validade,r.quantidade,String(r.mes_lancamento).slice(0,7),statusVal(r.validade,r.secao,!!state.mapaEmQueima?.has(String(r.id)))[0]]));
  const copiarProcfit=async(registros)=>{
   let bloqueados;
   try{

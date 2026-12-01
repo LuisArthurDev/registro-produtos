@@ -46,7 +46,7 @@ async function generic(pathname,title){
    <h2 id="queima-mapa-titulo">Conferir Queima × Mapa de Validade</h2>
    <p class="footer-hint">Para cada produto do Queima, marque <strong>o mapa que fica</strong>. Os <strong>outros mapas</strong> do mesmo produto, lote e validade são <strong>arquivados</strong> (exclusão lógica, com histórico). Produtos sem escolha não mudam. Nenhuma quantidade é descontada e abas especiais nunca são arquivadas.</p>
    <p id="queima-mapa-resumo" role="status"></p>
-   <div class="conferencia-filtros"><input id="queima-mapa-busca" type="search" placeholder="Buscar produto, código, lote ou responsável" aria-label="Buscar na conferência"><select id="queima-mapa-filtro" aria-label="Mostrar"><option value="todos">Todos os produtos</option><option value="duplicados">Só com mais de um mapa</option><option value="unicos">Só com um mapa</option><option value="sem-escolha">Sem escolha</option><option value="selecionados">Só os selecionados</option></select><button type="button" class="btn-outline" id="queima-mapa-sel-unicos" data-icon-keep-label>Selecionar todos de um mapa só</button><button type="button" class="btn-outline" id="queima-mapa-limpar" data-icon-keep-label>Limpar seleção</button></div>
+   <div class="conferencia-filtros"><input id="queima-mapa-busca" type="search" placeholder="Buscar produto, código, lote ou responsável" aria-label="Buscar na conferência"><select id="queima-mapa-filtro" aria-label="Mostrar"><option value="todos">Todos os produtos</option><option value="duplicados">Só com mais de um mapa</option><option value="unicos">Só com um mapa</option><option value="sem-escolha">Sem escolha</option><option value="selecionados">Só os selecionados</option></select><button type="button" class="primary" id="queima-mapa-auto" data-acao-confirmar title="Em cada produto, mantém o lançamento de mapa MAIS RECENTE (mesmo funcionário ou funcionários diferentes) e arquiva os mais antigos">Conferir automaticamente</button><button type="button" class="btn-outline" id="queima-mapa-sel-unicos" data-icon-keep-label>Selecionar todos de um mapa só</button><button type="button" class="btn-outline" id="queima-mapa-limpar" data-icon-keep-label>Limpar seleção</button></div>
    <div id="queima-mapa-lista" class="conferencia-lista" aria-live="polite"></div>
    <div class="conferencia-rodape"><div class="pager"><button type="button" class="btn-outline" id="queima-mapa-anterior">Anterior</button><span id="queima-mapa-paginacao"></span><button type="button" class="btn-outline" id="queima-mapa-proximo">Próxima</button></div><span id="queima-mapa-progress" role="status"></span>
    <div class="dialog-actions"><button type="button" id="queima-mapa-fechar" class="btn-outline">Fechar</button><button type="button" id="queima-mapa-aplicar" class="primary" data-acao-confirmar disabled>Aplicar seleção</button></div></div>
@@ -399,6 +399,10 @@ async function generic(pathname,title){
    const POR_PAGINA=12,LOTE=40;
    const selecionavel=r=>r.tipo_mapa==='funcionario'&&!r.aba_protegida;
    const idGrupo=g=>g[0].queima_id;
+   // Conferência automática: mantém o lançamento MAIS RECENTE entre os selecionáveis (mesmo funcionário ou não).
+   // Empate de data: o de maior id, só para o resultado ser sempre o mesmo.
+   const maisRecente=g=>{const op=g.filter(selecionavel);if(!op.length)return null;
+    return [...op].sort((a,b)=>String(b.mapa_criado_em||'').localeCompare(String(a.mapa_criado_em||''))||String(b.mapa_id).localeCompare(String(a.mapa_id)))[0].mapa_id;};
    const arquivaveis=g=>{const fica=escolhas.get(idGrupo(g));return fica&&g.length>1?g.filter(r=>r.mapa_id!==fica&&selecionavel(r)).length:0;};
    const filtrarGrupos=()=>{
     const busca=($('#queima-mapa-busca').value||'').toLowerCase().trim(),filtro=$('#queima-mapa-filtro').value;
@@ -414,7 +418,7 @@ async function generic(pathname,title){
     const qid=idGrupo(g),fica=escolhas.get(qid),pode=selecionavel(r);
     const estado=!fica?'':r.mapa_id===fica?'fica':g.length>1&&pode?'arquiva':'protegido';
     const destino={fica:'Fica',arquiva:'Será arquivado',protegido:'Mantido (aba especial)'}[estado]||(pode?'':'Aba especial protegida');
-    return `<label class="conf-opcao${pode?'':' bloqueada'}" data-estado="${estado}"><input type="radio" name="conf-${H(qid)}" value="${H(r.mapa_id)}" data-conf-grupo="${H(qid)}" ${r.mapa_id===fica?'checked':''} ${pode&&!conferenciaExecutando?'':'disabled'}><span class="conf-info"><b>${H(r.mapa_nome||'—')}</b> · ${H(r.quantidade_mapa)} un. no mapa${r.tipo_mapa!=='funcionario'?` <span class="pill">${H(r.tipo_mapa)}</span>`:''}</span><span class="conf-destino">${H(destino)}</span></label>`;
+    return `<label class="conf-opcao${pode?'':' bloqueada'}" data-estado="${estado}"><input type="radio" name="conf-${H(qid)}" value="${H(r.mapa_id)}" data-conf-grupo="${H(qid)}" ${r.mapa_id===fica?'checked':''} ${pode&&!conferenciaExecutando?'':'disabled'}><span class="conf-info"><b>${H(r.mapa_nome||'—')}</b> · ${H(r.quantidade_mapa)} un. no mapa${r.mapa_criado_em?` · lançado ${H(dataBR(String(r.mapa_criado_em).slice(0,10)))}`:''}${r.tipo_mapa!=='funcionario'?` <span class="pill">${H(r.tipo_mapa)}</span>`:''}</span><span class="conf-destino">${H(destino)}</span></label>`;
    };
    const renderConferencia=()=>{
     const lista=$('#queima-mapa-lista'),grupos=filtrarGrupos();
@@ -466,12 +470,12 @@ async function generic(pathname,title){
     if(radio.value)escolhas.set(radio.dataset.confGrupo,radio.value);else escolhas.delete(radio.dataset.confGrupo);
     const topo=$('#queima-mapa-lista').scrollTop;renderConferencia();$('#queima-mapa-lista').scrollTop=topo;
    };
-   $('#queima-mapa-aplicar').onclick=async()=>{
+   const aplicarEscolhas=async({confirmar=true}={})=>{
     if(conferenciaExecutando||!escolhas.size)return;
     const porId=new Map(conferenciaGrupos.map(g=>[idGrupo(g),g]));
     const itens=[...escolhas].filter(([q])=>porId.has(q)).map(([queima_id,mapa_id])=>({queima_id,mapa_id,excluir_outros:porId.get(queima_id).length>1}));
     const aArquivar=itens.reduce((s,i)=>s+arquivaveis(porId.get(i.queima_id)),0);
-    if(!await confirmDialog('Aplicar seleção',`Vincular ${itens.length} produto(s) do Queima ao mapa escolhido${aArquivar?` e ARQUIVAR ${aArquivar} lançamento(s) de mapa não marcados (mesmo produto, lote e validade)`:''}? Nenhuma quantidade é descontada; o histórico registra tudo. Produtos sem escolha não mudam.`))return;
+    if(confirmar&&!await confirmDialog('Aplicar seleção',`Vincular ${itens.length} produto(s) do Queima ao mapa escolhido${aArquivar?` e ARQUIVAR ${aArquivar} lançamento(s) de mapa não marcados (mesmo produto, lote e validade)`:''}? Nenhuma quantidade é descontada; o histórico registra tudo. Produtos sem escolha não mudam.`))return;
     conferenciaExecutando=true;renderConferencia();let vinculados=0,arquivados=0;const falhas=[];
     try{
      for(let i=0;i<itens.length;i+=LOTE){
@@ -489,6 +493,19 @@ async function generic(pathname,title){
      $('#queima-mapa-progress').textContent=`${vinculados} produto(s) vinculado(s), ${arquivados} mapa(s) arquivado(s).`+(falhas.length?` ${falhas.length} falha(s) — continuam selecionadas para tentar de novo: ${nomes.join(' | ')}`:'');
      toast(falhas.length?`Conferência aplicada com ${falhas.length} falha(s). Veja no modal.`:`Conferência aplicada: ${vinculados} vinculado(s), ${arquivados} arquivado(s).`,!!falhas.length);
     }
+   };
+   $('#queima-mapa-aplicar').onclick=()=>aplicarEscolhas();
+   // V96: um clique marca, em TODOS os produtos da conferência, o lançamento mais recente (mesmo funcionário ou
+   // funcionários diferentes); os mais antigos serão arquivados. Cancelar deixa a seleção marcada para revisão.
+   $('#queima-mapa-auto').onclick=async()=>{
+    if(conferenciaExecutando||!conferenciaGrupos.length)return;
+    let n=0;for(const g of conferenciaGrupos){const m=maisRecente(g);if(m){escolhas.set(idGrupo(g),m);n++;}}
+    if(!n){toast('Nenhum produto pode ser escolhido automaticamente (só aparecem em abas especiais).',true);return;}
+    $('#queima-mapa-filtro').value='todos';$('#queima-mapa-busca').value='';conferenciaPagina=1;renderConferencia();
+    const aArquivar=conferenciaGrupos.reduce((s,g)=>s+arquivaveis(g),0);
+    if(!await confirmDialog('Conferir automaticamente',`Foi marcado o lançamento MAIS RECENTE de ${n} produto(s), seja do mesmo funcionário ou de funcionários diferentes.${aArquivar?` ${aArquivar} lançamento(s) mais antigo(s) serão ARQUIVADOS.`:''} Nenhuma quantidade é descontada. Aplicar agora? Se cancelar, a seleção fica marcada para você revisar.`)){
+     $('#queima-mapa-progress').textContent='Seleção automática marcada: revise e use "Aplicar seleção".';return;}
+    await aplicarEscolhas({confirmar:false});
    };   const recuperarDialog=$('#queima-recuperacao-dialog');
    const mostrarRecuperacao=async()=>{
     const resumo=$('#queima-recuperacao-resumo'),lista=$('#queima-recuperacao-lista');

@@ -30,10 +30,20 @@ Depois faça o push (GitHub Desktop) e reabra o app no celular.
   mapa só", "Limpar seleção" e **Aplicar seleção (N)** com confirmação resumida. Envio em lotes de 40
   (`POST /queima/conferir-mapas/lote`), usando a mesma função do banco de antes; falhas ficam selecionadas para repetir.
 
+- **Conferir automaticamente:** um clique marca, em cada produto, o lançamento de mapa **mais recente**
+  (mesmo funcionário ou funcionários diferentes) e os mais antigos ficam para arquivar. A confirmação resume tudo;
+  **Cancelar** deixa a seleção marcada para revisão. Cada opção mostra a data do lançamento.
+
+## Prazo de retirada para produto na Queima
+- Produto da seção **NUTRIÇÃO** que está **na Queima** só aparece como **"Retirar"** com **3 dias ou menos**.
+  Nas outras seções, estar na Queima não muda o prazo: 15 dias (alimentos/conveniência/nutrição fora da Queima) e 60 dias (demais).
+- Antes a informação "está na Queima" não chegava à etiqueta (aparecia "Retirar · 15 dias" em item da Queima).
+  Corrigido na etiqueta e no filtro "Situação" do Mapa, no CSV do Mapa e na Visualização.
+
 ## Layout
 - Menus de ações usam o mesmo componente do "⋯" da Queima e abrem para o lado que cabe na tela.
 - Tabela da Queima não sai mais do cartão (11 colunas somando 100%); filtros e títulos sem sobreposição.
 
 ## Verificação
-- `npm run check`: lint sem erros, 445/445 testes.
+- `npm run check`: lint sem erros, 455/455 testes.
 - **Não testado** com o Supabase real nem com um ODS real: importe um relatório grande e confira o total no aviso.

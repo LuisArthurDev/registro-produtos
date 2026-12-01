@@ -67,3 +67,32 @@ test('V96: modal com cartões, seleção entre páginas, aplicar em lote e lista
   assert.match(app, /Será arquivado/); assert.match(app, /Não mexer agora/);
   assert.match(app, /id="queima-mapa-sel-unicos"/); assert.match(app, /id="queima-mapa-filtro"/);
 });
+
+test('V96: a consulta da conferência traz a data de cada lançamento de mapa (para manter o mais recente)', async () => {
+  const original = globalThis.fetch, calls = [];
+  process.env.SUPABASE_URL = 'https://mock.supabase.co'; process.env.SUPABASE_SECRET_KEY = 'sb_secret_test';
+  globalThis.fetch = async (url, opt = {}) => {
+    const u = new URL(url), t = u.pathname.replace('/rest/v1/', ''); calls.push({ t, q: Object.fromEntries(u.searchParams) });
+    const r = d => new Response(JSON.stringify(d), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (t === 'sessoes') return r([{ token_hash: tokenHash, usuario_id: ADMIN, expira_em: new Date(Date.now() + 3600000).toISOString(), ultima_atividade: new Date().toISOString(), manter_conectado: true, usuario: { id: ADMIN, nome: 'C', loja_id: '151', perfil: 'admin', ativo: true } }]);
+    if (t === 'rpc/conferir_queima_mapa_v76') return r({ total: 2, itens: [{ queima_id: id(1), mapa_id: id(11) }, { queima_id: id(1), mapa_id: id(12) }] });
+    if (t === 'mapa_lancamentos') return r([{ id: id(11), criado_em: '2026-11-02T10:00:00Z' }, { id: id(12), criado_em: '2026-11-20T10:00:00Z' }]);
+    return r(null);
+  };
+  try {
+    const res = { statusCode: 200, headers: {}, setHeader() {}, end(v) { this.data = JSON.parse(v); } };
+    await handler({ method: 'GET', url: '/api/queima/conferir-mapas', headers: { host: 't', authorization: 'Bearer ' + token } }, res);
+    assert.equal(res.statusCode, 200, JSON.stringify(res.data));
+    assert.deepEqual(res.data.resultado.itens.map(i => i.mapa_criado_em), ['2026-11-02T10:00:00Z', '2026-11-20T10:00:00Z']);
+    const q = calls.find(c => c.t === 'mapa_lancamentos').q;
+    assert.equal(q.loja_id, 'eq.151'); assert.match(q.id, /^in\.\(/); assert.equal(q.select, 'id,criado_em');
+  } finally { globalThis.fetch = original; delete process.env.SUPABASE_URL; delete process.env.SUPABASE_SECRET_KEY; }
+});
+
+test('V96: "Conferir automaticamente" mantém o lançamento mais recente, mesmo funcionário ou não', () => {
+  assert.match(app, /id="queima-mapa-auto"[^>]*>Conferir automaticamente</);
+  assert.match(app, /const maisRecente=g=>\{const op=g\.filter\(selecionavel\)/);
+  assert.match(app, /sort\(\(a,b\)=>String\(b\.mapa_criado_em\|\|''\)\.localeCompare\(String\(a\.mapa_criado_em\|\|''\)\)/);
+  assert.match(app, /await aplicarEscolhas\(\{confirmar:false\}\)/);
+  assert.match(app, /Se cancelar, a seleção fica marcada para você revisar/);
+});

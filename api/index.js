@@ -1108,6 +1108,14 @@ async function conferirQueimaMapa(req,actor,body,query){
   const registro=norm(query.get('registro'));
   if(registro&&!/^\d{1,20}$/.test(registro))throw bad('Registro Procfit inválido.',422);
   const resultado=await db('rpc/conferir_queima_mapa_v76',{method:'POST',body:{p_loja_id:loja,p_usuario_id:actor.id,p_registro:registro||null}});
+  // V96: data de cada lançamento de mapa, para a conferência automática manter o MAIS RECENTE.
+  const itens=Array.isArray(resultado?.itens)?resultado.itens:[];
+  const ids=[...new Set(itens.map(i=>i.mapa_id).filter(Boolean))],datas=new Map();
+  for(let i=0;i<ids.length;i+=150){
+   const lote=await rows('mapa_lancamentos',{loja_id:`eq.${loja}`,id:`in.(${ids.slice(i,i+150).join(',')})`,select:'id,criado_em'},200,1);
+   for(const m of lote)datas.set(m.id,m.criado_em);
+  }
+  for(const it of itens)it.mapa_criado_em=datas.get(it.mapa_id)||null;
   return {sucesso:true,resultado};
  }
  if(req.method==='POST'){
