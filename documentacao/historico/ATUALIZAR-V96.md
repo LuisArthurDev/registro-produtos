@@ -67,3 +67,4 @@ Depois faça o push (GitHub Desktop) e reabra o app no celular.
 
 ## V98
 - Prévia do **Conferir relatório** avisa em destaque ("Conferência antiga em uso") quando o SQL 046 não está instalado e a API caiu na função v80 — antes caía em silêncio e os itens iguais apareciam como "ambíguo".
+- **Conferir Queima × Mapa → Duplicados no Queima:** ao abrir, o modal procura lançamentos do Queima com o MESMO produto (código interno, código do catálogo pelo EAN ou EAN), LOTE e VALIDADE, entre pendentes e aprovados. Fica o **aprovado** (vários aprovados: o mais atual); sem aprovado, fica o **mais atual**. Botão apaga os demais de uma vez (exclusão lógica só no Queima, com auditoria; mapas não mudam). O servidor recalcula a lista na hora de apagar. Itens sem lote não são considerados duplicados. Rota `/queima/duplicados` (GET/POST). Sem SQL novo.

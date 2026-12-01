@@ -1177,6 +1177,61 @@ async function conferirQueimaMapa(req,actor,body,query){
  }
  throw bad('Método não permitido.',405);
 }
+// V98: lançamentos DUPLICADOS dentro do próprio Queima: mesmo produto (código interno, ou o código do catálogo
+// pelo EAN, ou o próprio EAN), mesmo LOTE e mesma VALIDADE, entre pendentes e aprovados (relançado/excluído é
+// histórico). Fica o APROVADO (se houver mais de um aprovado, o mais atual); sem aprovado, fica o MAIS ATUAL.
+// Itens sem lote ou sem validade nunca são tratados como duplicados (não dá para ter certeza).
+export function agruparDuplicadosQueima(registros,codigoPorEan=new Map()){
+ const semZeros=v=>String(v??'').trim().replace(/^0+(?=\d)/,'');
+ const grupos=new Map();
+ for(const r of registros){
+  const lote=String(r.lote??'').trim().toUpperCase();
+  if(!lote||!r.validade||!['pendente','aprovado'].includes(r.estado))continue;
+  const codigo=semZeros(r.codigo_interno)||semZeros(codigoPorEan.get(r.ean));
+  const produto=codigo?'cod:'+codigo:(r.ean?'ean:'+r.ean:'');
+  if(!produto)continue;
+  const chave=[produto,lote,r.validade].join('|');
+  if(!grupos.has(chave))grupos.set(chave,[]);
+  grupos.get(chave).push(r);
+ }
+ const recente=(a,b)=>String(b.criado_em||'').localeCompare(String(a.criado_em||''))||String(b.id).localeCompare(String(a.id));
+ return [...grupos.values()].filter(g=>g.length>1).map(g=>{
+  const ordenados=[...g].sort((a,b)=>(a.estado==='aprovado'?0:1)-(b.estado==='aprovado'?0:1)||recente(a,b));
+  return {fica:ordenados[0],apagar:ordenados.slice(1)};
+ });
+}
+async function duplicadosQueima(loja){
+ const registros=await rows('queima',{loja_id:`eq.${loja}`,excluido_em:'is.null',estado:'in.(pendente,aprovado)',
+   select:'id,ean,codigo_interno,descricao_original,produto_relatorio,lote,validade,quantidade,estado,registro_queima,criado_em',order:'id.asc'},1000,30);
+ const eans=[...new Set(registros.filter(r=>!String(r.codigo_interno??'').trim()&&r.ean).map(r=>r.ean))],codigoPorEan=new Map(),descricao=new Map();
+ for(let i=0;i<eans.length;i+=150){
+  for(const p of await rows('produtos',{ean:`in.(${eans.slice(i,i+150).join(',')})`,select:'ean,codigo_interno,descricao'},200,2)){codigoPorEan.set(p.ean,p.codigo_interno);descricao.set(p.ean,p.descricao);}
+ }
+ const nome=r=>({...r,descricao:r.descricao_original||descricao.get(r.ean)||r.produto_relatorio||'Produto não identificado'});
+ return agruparDuplicadosQueima(registros,codigoPorEan).map(g=>({fica:nome(g.fica),apagar:g.apagar.map(nome)}));
+}
+async function duplicadosQueimaRota(req,actor,body){
+ admin(actor);const loja=actorLoja(actor,body.loja);
+ if(req.method==='GET'){
+  const grupos=await duplicadosQueima(loja);
+  return {sucesso:true,grupos,total_apagar:grupos.reduce((s,g)=>s+g.apagar.length,0)};
+ }
+ if(req.method==='POST'){
+  if(body.confirmacao!==true)throw bad('Confirme a ação no modal.',422);
+  // Recalcula no servidor: só apaga o que AINDA é duplicado e não é o que fica (nunca confia na lista do navegador).
+  const grupos=await duplicadosQueima(loja),ids=grupos.flatMap(g=>g.apagar.map(x=>x.id));
+  const agora=new Date().toISOString();let apagados=0;
+  for(let i=0;i<ids.length;i+=100){
+   const r=await db('queima',{method:'PATCH',params:{id:`in.(${ids.slice(i,i+100).join(',')})`,loja_id:`eq.${loja}`,excluido_em:'is.null'},
+     body:{excluido_em:agora,excluido_por:actor.id,atualizado_em:agora},prefer:'return=representation'});
+   apagados+=r?.length||0;
+  }
+  await audit(actor,'apagar_duplicados_queima_v98',{grupos:grupos.length,apagados,
+   itens:grupos.slice(0,300).map(g=>({fica:g.fica.id,apagados:g.apagar.map(x=>x.id)}))});
+  return {sucesso:true,grupos:grupos.length,apagados};
+ }
+ throw bad('Método não permitido.',405);
+}
 // V96: aplica várias escolhas da conferência de uma vez (até 40 por chamada). Cada item usa a MESMA função
 // vincular_queima_mapa_v76 (mesmas regras: abas protegidas nunca são arquivadas; nenhuma quantidade muda).
 // Um item que falhar não interrompe os demais; as falhas voltam na resposta.
@@ -1506,6 +1561,7 @@ async function handle(req){
   }
   if(pathname==='/mapas/encaminhar'&&req.method==='POST')return encaminharMapa(req,actor,body);
   if(pathname==='/queima/sugestoes'&&req.method==='GET')return sugestoesResponsavelQueima(req,actor,query);
+  if(pathname==='/queima/duplicados'&&['GET','POST'].includes(req.method))return duplicadosQueimaRota(req,actor,body);
   if(pathname==='/queima/conferir-mapas/lote'&&req.method==='POST')return conferirQueimaMapaLote(req,actor,body);
   if(pathname==='/queima/conferir-mapas'&&['GET','POST'].includes(req.method))return conferirQueimaMapa(req,actor,body,query);
   if(pathname==='/mapas/sinalizacoes-queima'&&req.method==='GET')return sinalizacoesQueimaMapa(req,actor);

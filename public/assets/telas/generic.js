@@ -46,6 +46,7 @@ async function generic(pathname,title){
    <h2 id="queima-mapa-titulo">Conferir Queima × Mapa de Validade</h2>
    <p class="footer-hint">Para cada produto do Queima, marque <strong>o mapa que fica</strong>. Os <strong>outros mapas</strong> do mesmo produto, lote e validade são <strong>arquivados</strong> (exclusão lógica, com histórico). Produtos sem escolha não mudam. Nenhuma quantidade é descontada e abas especiais nunca são arquivadas.</p>
    <p id="queima-mapa-resumo" role="status"></p>
+   <div id="queima-dup-bloco" aria-live="polite"></div>
    <div class="conferencia-filtros"><input id="queima-mapa-busca" type="search" placeholder="Buscar produto, código, lote ou responsável" aria-label="Buscar na conferência"><select id="queima-mapa-filtro" aria-label="Mostrar"><option value="todos">Todos os produtos</option><option value="duplicados">Só com mais de um mapa</option><option value="unicos">Só com um mapa</option><option value="sem-escolha">Sem escolha</option><option value="selecionados">Só os selecionados</option></select><button type="button" class="primary" id="queima-mapa-auto" data-acao-confirmar title="Em cada produto, mantém o lançamento de mapa MAIS RECENTE (mesmo funcionário ou funcionários diferentes) e arquiva os mais antigos">Conferir automaticamente</button><button type="button" class="btn-outline" id="queima-mapa-sel-unicos" data-icon-keep-label>Selecionar todos de um mapa só</button><button type="button" class="btn-outline" id="queima-mapa-limpar" data-icon-keep-label>Limpar seleção</button></div>
    <div id="queima-mapa-lista" class="conferencia-lista" aria-live="polite"></div>
    <div class="conferencia-rodape"><div class="pager"><button type="button" class="btn-outline" id="queima-mapa-anterior">Anterior</button><span id="queima-mapa-paginacao"></span><button type="button" class="btn-outline" id="queima-mapa-proximo">Próxima</button></div><span id="queima-mapa-progress" role="status"></span>
@@ -441,8 +442,32 @@ async function generic(pathname,title){
      return `<article class="conf-grupo${g.length>1?' conf-grupo--duplicado':''}${escolhas.has(qid)?' conf-grupo--escolhido':''}"><header><div><strong>${H(r.descricao||'Descrição indisponível')}</strong><span class="second">${H(r.codigo_interno||r.ean||'—')} · Lote ${H(r.lote||'—')} · Validade ${H(dataBR(r.validade))} · Queima: ${H(r.quantidade_queima)} un. · Registro ${H(r.registro_queima||'—')}</span></div>${pill(g.length>1?`${g.length} mapas`:'1 mapa',g.length>1?'amber':'')}</header><div class="conf-opcoes">${g.map(x=>opcao(g,x)).join('')}${algumSelecionavel?`<label class="conf-opcao conf-opcao--nenhuma"><input type="radio" name="conf-${H(qid)}" value="" data-conf-grupo="${H(qid)}" ${escolhas.has(qid)?'':'checked'} ${conferenciaExecutando?'disabled':''}><span class="conf-info">Não mexer agora</span></label>`:'<p class="footer-hint">Só aparece em aba especial protegida: revise manualmente.</p>'}</div></article>`;
     }).join(''):`<p class="conf-vazio">${conferenciaGrupos.length?'Nenhum produto neste filtro.':'Não há itens pendentes. Os já conferidos saem desta lista.'}</p>`;
    };
+   // V98: duplicados DENTRO do Queima (mesmo produto, lote e validade). Fica o aprovado ou o mais atual.
+   let duplicadosQueima=[];
+   const linhaDup=(r,fica)=>`<li class="${fica?'':'danger-text'}">${fica?'<strong>Fica</strong>':'Apaga'}: ${H(r.descricao)} · ${H(r.codigo_interno||r.ean||'—')} · Lote ${H(r.lote)} · Validade ${H(dataBR(r.validade))} · ${H(r.estado==='aprovado'?'Aprovado':'Pendente')} · lançado ${H(dtBR(r.criado_em))}${r.registro_queima?` · Registro ${H(r.registro_queima)}`:''}</li>`;
+   const renderDuplicados=(mensagem='')=>{
+    const bloco=$('#queima-dup-bloco');if(!bloco)return;
+    const total=duplicadosQueima.reduce((s,g)=>s+g.apagar.length,0);
+    if(!duplicadosQueima.length){bloco.innerHTML=mensagem?`<p class="notice">${H(mensagem)}</p>`:'';return;}
+    bloco.innerHTML=`<div class="notice warn"><p><strong>${duplicadosQueima.length} produto(s) lançados em duplicidade no Queima</strong> (mesmo produto, lote e validade) · <strong>${total}</strong> lançamento(s) sobrando. Fica o <strong>aprovado</strong>; sem aprovado, fica o <strong>mais atual</strong>. Os outros são apagados só do Queima, com histórico; os mapas não mudam.</p>
+     <details><summary>Ver duplicados</summary><ul class="conf-dup-lista">${duplicadosQueima.slice(0,200).map(g=>linhaDup(g.fica,true)+g.apagar.map(x=>linhaDup(x,false)).join('')).join('<li aria-hidden="true">—</li>')}</ul>${duplicadosQueima.length>200?'<p class="footer-hint">Mostrando os 200 primeiros.</p>':''}</details>
+     <button type="button" class="primary" id="queima-dup-limpar" data-icon-keep-label ${conferenciaExecutando?'disabled':''}>Manter aprovado/mais atual e apagar ${total} duplicado(s)</button></div>`;
+    $('#queima-dup-limpar').onclick=async()=>{
+     if(conferenciaExecutando)return;
+     if(!await confirmDialog('Apagar duplicados do Queima',`Apagar ${total} lançamento(s) duplicado(s) do Queima? Em cada produto fica o aprovado ou, se nenhum estiver aprovado, o mais atual. Os mapas não são alterados. Tudo fica registrado na auditoria.`))return;
+     conferenciaExecutando=true;renderDuplicados();
+     try{const r=await request('/queima/duplicados',{method:'POST',body:{confirmacao:true},timeout:120000,retries:0});
+      toast(`${r.apagados} duplicado(s) apagado(s) do Queima.`);conferenciaExecutando=false;await mostrarConferencia(conferenciaRegistro);}
+     catch(err){conferenciaExecutando=false;renderDuplicados();toast('Nada foi apagado ou a operação parou: '+err.message,true);}
+    };
+   };
+   const carregarDuplicados=async()=>{
+    try{duplicadosQueima=(await request('/queima/duplicados',{timeout:120000,retries:0})).grupos||[];renderDuplicados('Nenhum lançamento duplicado no Queima (mesmo produto, lote e validade).');}
+    catch(err){duplicadosQueima=[];renderDuplicados('Não foi possível verificar duplicados no Queima: '+err.message);}
+   };
    const mostrarConferencia=async(registro=conferenciaRegistro,{reiniciar=false}={})=>{
     conferenciaRegistro=registro;
+    void carregarDuplicados();
     if(reiniciar){conferenciaPagina=1;escolhas.clear();$('#queima-mapa-busca').value='';$('#queima-mapa-filtro').value='todos';}
     $('#queima-mapa-resumo').textContent='Conferindo itens '+(registro?'do Registro Procfit '+registro:'do Queima')+'…';$('#queima-mapa-lista').innerHTML='';
     if(!modal.open)modal.showModal();

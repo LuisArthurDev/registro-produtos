@@ -1029,6 +1029,10 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 .conf-opcao--nenhuma{border-style:dashed;color:var(--muted)}
 .conf-destino{margin-left:auto;font-size:12px;font-weight:750;white-space:nowrap}
 .conf-vazio{padding:20px;text-align:center;color:var(--muted)}
+/* V98: duplicados dentro do Queima na conferência */
+#queima-dup-bloco .notice{margin:8px 0}
+#queima-dup-bloco details{margin:6px 0 10px}
+.conf-dup-lista{max-height:220px;overflow:auto;margin:6px 0 0;padding-left:18px;font-size:.88rem;line-height:1.5;overflow-wrap:anywhere}
 .conferencia-rodape{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
 .conferencia-rodape .pager{margin:0}
 .conferencia-rodape .dialog-actions{margin:0}
