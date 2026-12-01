@@ -56,3 +56,9 @@ Depois faça o push (GitHub Desktop) e reabra o app no celular.
 ## Verificação
 - `npm run check`: lint sem erros, 455/455 testes.
 - **Não testado** com o Supabase real nem com um ODS real: importe um relatório grande e confira o total no aviso.
+
+
+## V97
+- **Seções por Grupo — Salvar organização:** o contador de grupos ocultos ficava dentro do botão "Gerenciar ocultas e excluídas"; o decorador de ícones reescrevia o botão e apagava o contador, gerando erro de JavaScript a cada mudança de responsável. Resultado: o botão Salvar nunca habilitava. O contador agora fica ao lado do botão.
+- **Visualização → Queima (consulta):** lista TODOS os itens da Queima da loja, independente de seção, grupo ou mapa (nova rota somente leitura `/visualizacao/queima-consulta`). Sem ações (sem Excluir). Busca por descrição, EAN, código interno, lote e validade (campo de busca aceita dd/mm/aaaa; também há os filtros de lote e de data). CSV mostra a situação real e o mapa/origem.
+- Relatório .xls: numeração de linhas alinhada ao .xlsx (ver acima). Nenhuma migração SQL nova.

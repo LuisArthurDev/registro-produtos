@@ -58,7 +58,7 @@ test('Visualização tem somente Mapa e os três modos; sem tabs de retirados/si
  const modes=[...code.matchAll(/data-view-mode="([^"]+)"/g)].map(x=>x[1]);
  assert.deepEqual(tabs,['mapas']);assert.deepEqual(modes,['mes','validade','queima']);
  assert.match(code,/id="view-queima-alert"/);assert.match(code,/quantidade informada na Queima pode estar incorreta/);
- assert.match(code,/request\('\/visualizacao\/queima-aprovados'/);assert.doesNotMatch(code,/data-view-tab="vencidos"|data-view-tab="sinalizacoes"/);
+ assert.match(code,/request\('\/visualizacao\/queima-consulta'/);// V97: consulta de toda a Queima da lojaassert.doesNotMatch(code,/data-view-tab="vencidos"|data-view-tab="sinalizacoes"/);
  assert.doesNotMatch(code,/data-approve=|data-edit-burn=/);
 });
 test('Funcionária recebe só seus aprovados do mapa + seus importados atribuídos; nunca os de outra loja ou pessoa',async()=>{

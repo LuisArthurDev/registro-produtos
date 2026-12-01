@@ -50,7 +50,7 @@ export async function renderOrganizacaoSecoes({request,content,header,toast}){
  <div class="filter-row"><label class="org-search"><span>Buscar grupo</span><input id="org-filter" type="search" placeholder="Ex.: ALIMENTICIO, HIGIENE, BELEZA"></label>
  <label>Exibir<select id="org-view"><option value="all">Todos os grupos</option><option value="alerts">Apenas sugestões e avisos</option><option value="unassigned">Sem responsável</option></select></label>
  <span id="org-status" role="status" aria-live="polite" class="footer-hint"></span></div>
- <div class="org-manage-toolbar"><button class="btn-outline" id="org-manage-toggle" type="button" aria-expanded="false" aria-controls="org-manage-list">Gerenciar ocultas e excluídas <span id="org-inactive-count"></span></button><span class="footer-hint">Produtos nas seções Brinde, Default e Serviços não são exibidos.</span></div>
+ <div class="org-manage-toolbar"><button class="btn-outline" id="org-manage-toggle" type="button" data-icon-keep-label aria-expanded="false" aria-controls="org-manage-list">Gerenciar ocultas e excluídas</button><span id="org-inactive-count" class="pill"></span><span class="footer-hint">Produtos nas seções Brinde, Default e Serviços não são exibidos.</span></div>
  <div id="org-manage-list" class="org-managed-list" hidden></div>
  <div id="org-alerts" class="org-alerts" aria-live="polite"></div>
  <div class="org-board" id="org-board" aria-label="Quadro de responsáveis por grupo"></div></section>`;
@@ -117,7 +117,9 @@ export async function renderOrganizacaoSecoes({request,content,header,toast}){
      const list=col.querySelector('.org-column-cards');if(list)list.scrollTop=scrolls.get(col.dataset.orgColumn)||0;
    }
    const arquivadas=lista.filter(sec=>{const f=visibilidade.get(secaoChave(sec.chave));return f?.oculta||f?.excluida;});
-   content.querySelector('#org-inactive-count').textContent=`(${arquivadas.length})`;
+   // V97: o contador fica FORA do botão (o decorador de ícones reescreve o conteúdo dos botões e o apagava,
+   // quebrando esta função e deixando "Salvar organização" sempre desabilitado).
+   const contador=content.querySelector('#org-inactive-count');if(contador)contador.textContent=`${arquivadas.length} oculta(s)/excluída(s)`;
    content.querySelector('#org-manage-list').innerHTML=arquivadas.length?arquivadas.map(sec=>{
      const f=visibilidade.get(secaoChave(sec.chave));return `<div class="org-managed-item"><span><strong>${html(sec.nome)}</strong><small>${f.excluida?'Excluída das listagens da loja':'Oculta somente deste quadro'}</small></span><button type="button" class="btn-outline" data-org-action="restaurar" data-org-key="${html(secaoChave(sec.chave))}" title="Restaurar grupo ${html(sec.nome)}">Restaurar</button></div>`;
    }).join(''):'<p class="footer-hint">Nenhum grupo oculta ou excluída.</p>';

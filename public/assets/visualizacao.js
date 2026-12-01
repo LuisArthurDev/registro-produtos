@@ -32,12 +32,12 @@ export async function renderVisualizacao({request,content,user,isAdmin,statusVal
  content.innerHTML=`<div class="page-head view-title"><div><span class="eyebrow">Registro de validades</span><h1>Visualização dos Lançamentos</h1><p>${loggedAdmin?'Histórico das abas especiais da loja, com filtros de mapa, mês e validade.':`Histórico do mapa de ${escapeHtml(user.nome)}, com filtros de lançamento e validade.`}</p></div><div class="toolbar">${actions}</div></div>
  <section class="card card-pad view-quick-stats"><div class="stat-grid view-stats" id="view-stats"></div></section>
  <section class="card card-pad view-filter-card"><div class="view-tabs" role="group" aria-label="Visualizar dados"><button type="button" data-view-tab="mapas">Mapa / Lançamentos</button></div>
- <div id="view-month-mode" class="view-month-modes"><button type="button" data-view-mode="mes">Por mês de lançamento</button><button type="button" data-view-mode="validade">Validade (a vencer)</button><button type="button" data-view-mode="queima">Queima (meus itens)</button></div>
+ <div id="view-month-mode" class="view-month-modes"><button type="button" data-view-mode="mes">Por mês de lançamento</button><button type="button" data-view-mode="validade">Validade (a vencer)</button><button type="button" data-view-mode="queima">Queima (consulta)</button></div>
  <div class="filter-row view-filters">${ownerOptions}
  <label id="view-month-field">Mês do lançamento<input id="view-month" type="month"></label>
  <label class="toolbar-checkbox" id="view-all-month-field"><input id="view-all-months" type="checkbox"> Todos os meses</label>
  <label id="view-status-field" hidden>Situação da validade<select id="view-status"><option value="criticos">Vencidos e a vencer</option><option value="vencido">Somente vencidos</option><option value="avencer">Somente a vencer</option><option value="vendavel">Somente vendáveis</option><option value="todos">Todos</option></select></label>
- <label>Pesquisar EAN / descrição<input id="view-search" type="search" placeholder="Nome, EAN ou código interno"></label>
+ <label>Pesquisar EAN / descrição<input id="view-search" type="search" placeholder="Nome, EAN, código interno ou validade"></label>
  <label>Pesquisar lote<input id="view-lote" type="search" placeholder="Lote"></label>
  <label>Filtrar validade<input id="view-validade" type="date"></label>
  <button class="btn-outline" id="view-clear" type="button">Limpar filtros</button></div>
@@ -62,15 +62,15 @@ export async function renderVisualizacao({request,content,user,isAdmin,statusVal
   if(queimaBusy)return;
   queimaBusy=true;queimaLoaded=false;draw();
   try{
-   const params=loggedAdmin&&prefs.owner?'?mapa='+encodeURIComponent(prefs.owner):'';
-   const r=await request('/visualizacao/queima-aprovados'+params);
+   // V97: consulta de TODOS os itens da Queima da loja (independente de seção/mapa), somente leitura.
+   const r=await request('/visualizacao/queima-consulta');
    queimaRows=r.registros||[];
    queimaWarning=r.aviso||'';queimaLoaded=true;
   }catch(err){queimaRows=[];queimaWarning=err.message;queimaLoaded=false;toast(err.message,true);}
   finally{queimaBusy=false;draw();}
  };
  const rowsForTab=()=>{
-  if(prefs.mode==='queima')return queimaRows.filter(r=>(!prefs.search||[r.descricao,r.ean,r.codigoInterno,r.produto_relatorio].some(x=>String(x||'').toLowerCase().includes(prefs.search.toLowerCase())))&&
+  if(prefs.mode==='queima')return queimaRows.filter(r=>(!prefs.search||[r.descricao,r.ean,r.codigoInterno,r.produto_relatorio,r.lote,formatDate(r.validade),r.validade].some(x=>String(x||'').toLowerCase().includes(prefs.search.toLowerCase())))&&
    (!prefs.lote||String(r.lote||'').toLowerCase().includes(prefs.lote.toLowerCase()))&&(!prefs.validade||r.validade===prefs.validade));
   return mapas.filter(r=>(!prefs.owner||r.mapa_nome===prefs.owner)&&
    (prefs.mode==='validade'||prefs.allMonths||String(r.mes_lancamento||'').slice(0,7)===prefs.month)&&
@@ -94,12 +94,13 @@ export async function renderVisualizacao({request,content,user,isAdmin,statusVal
   const pageRows=showing.slice(prefs.page*prefs.size,(prefs.page+1)*prefs.size);
   let headings=[];let trs=[];
   if(prefs.mode==='queima'){
-   headings=['Produto / EAN','Lote','Validade','Validade da Gôndola','Preço da Gôndola','Qtd. informada','Situação','Ações'];
+   // V97: somente consulta (sem ações).
+   headings=['Produto / EAN','Cód. interno','Lote','Validade','Mapa / origem','Registro','Preço da Gôndola','Qtd. informada','Situação'];
    trs=pageRows.map(r=>asRow([
-    `<div class="view-product-first"><div><strong>${link(r.descricao||'Produto não identificado')}</strong><span class="second">${link(r.ean||r.codigoInterno||'Código não informado')}</span></div></div>`,
-    link(r.lote||'Não informado'),formatDate(r.validade),formatDate(r.validade_gondola),
+    `<div class="view-product-first"><div><strong>${link(r.descricao||'Produto não identificado')}</strong><span class="second">${link(r.ean||'EAN não informado')}</span></div></div>`,
+    link(r.codigoInterno||'—'),link(r.lote||'Não informado'),formatDate(r.validade),link(r.origem_mapa||'—'),link(r.registro_queima||'—'),
     r.preco_gondola==null?'Preço não informado':Number(r.preco_gondola).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}),
-    r.quantidade_pendente?'A conferir':money(r.quantidade),`<span class="pill ${r.estado==='aprovado'?'green':'amber'}">${link(r.estado||'pendente')}</span>`,`<button type="button" class="action-link danger-text" data-view-delete-queima="${link(r.id)}" aria-label="Excluir produto do Queima e do Mapa de Validade" title="Excluir do Queima e do Mapa">Excluir</button>`
+    r.quantidade_pendente?'A conferir':money(r.quantidade),`<span class="pill ${r.estado==='aprovado'?'green':'amber'}">${link({aprovado:'Aprovado',pendente:'Pendente',relancado:'Relançado'}[r.estado]||r.estado||'Pendente')}</span>`
    ]));
   }else{
    headings=['Produto / EAN','Mapa','Lote','Validade','Quantidade','Mês lançado','Situação','Ações'];
@@ -109,9 +110,9 @@ export async function renderVisualizacao({request,content,user,isAdmin,statusVal
     `<div class="view-row-actions"><button class="action-link" data-view-edit="${link(r.id)}">Editar</button><button class="action-link danger-text" data-view-delete="${link(r.id)}">Excluir</button><button class="action-link" data-view-signal="${link(r.id)}">Sinalizar</button>${Number(r.quantidade)>0&&withdrawn(r)?`<button class="action-link" data-view-retirar="${link(r.id)}">Encaminhar para Vencidos</button>`:''}</div>`]));
   }
   $('#view-table').innerHTML=prefs.mode==='queima'&&!queimaLoaded?`<div class="empty"><strong>${queimaBusy?'Consultando produtos aprovados…':'Não foi possível carregar a Queima.'}</strong><p>${link(queimaWarning||'Tente Atualizar.')}</p></div>`:showing.length?`<div class="table-wrap" id="view-own-table"><table><thead><tr>${headings.map(x=>`<th>${link(x)}</th>`).join('')}</tr></thead><tbody>${trs.join('')}</tbody></table></div>`:`<div class="empty"><strong>Nenhum registro encontrado.</strong><p>Altere os filtros ou consulte novamente.</p></div>`;
-  $('#view-summary').textContent=prefs.mode==='queima'?`${showing.length} produto(s) no Queima · quantidade sujeita a conferência`:`${showing.length} registro(s) · ${showing.reduce((n,r)=>n+Number(r.quantidade||0),0)} unidade(s) · mapa de validade`;
+  $('#view-summary').textContent=prefs.mode==='queima'?`${showing.length} produto(s) no Queima da loja · somente consulta · quantidade sujeita a conferência`:`${showing.length} registro(s) · ${showing.reduce((n,r)=>n+Number(r.quantidade||0),0)} unidade(s) · mapa de validade`;
   $('#view-prev').disabled=prefs.page===0;$('#view-next').disabled=prefs.page>=maxPage-1;$('#view-page-label').textContent=`Página ${prefs.page+1} de ${maxPage}`;
-  $('#view-results h2').textContent=prefs.mode==='queima'?'Meus produtos no Queima':'Histórico dos lançamentos';
+  $('#view-results h2').textContent=prefs.mode==='queima'?'Produtos no Queima (consulta)':'Histórico dos lançamentos';
  };
  const markChanged=(key,value)=>{prefs[key]=value;prefs.page=0;draw();};
  for(const x of content.querySelectorAll('[data-view-tab]'))x.onclick=()=>markChanged('tab',x.dataset.viewTab);
@@ -132,8 +133,10 @@ export async function renderVisualizacao({request,content,user,isAdmin,statusVal
  };
  $('#view-export').onclick=()=>{
   const queimando=prefs.mode==='queima';
-  const all=queimando?showing.map(r=>[r.descricao,r.ean||'',r.codigoInterno||'',r.lote||'',r.validade,r.validade_gondola||'',r.preco_gondola??'',r.quantidade_pendente?'Pendente':r.quantidade,'Aprovado']):showing.map(r=>[r.mapa_nome,r.ean,r.descricao,r.lote,r.validade,r.quantidade,String(r.mes_lancamento||'').slice(0,7),statusVal(r.validade,r.secao)[0]]);
-  const cols=queimando?['Descrição','EAN','Código Interno','Lote','Validade','Validade da Gôndola','Preço da Gôndola','Quantidade informada','Situação']:['Mapa','EAN','Descrição','Lote','Validade','Quantidade','Mês','Situação'];
+  // V97: situação real (antes saía sempre "Aprovado") + mapa/origem e registro da consulta.
+  const situacao=r=>({aprovado:'Aprovado',pendente:'Pendente',relancado:'Relançado'}[r.estado]||r.estado||'Pendente');
+  const all=queimando?showing.map(r=>[r.descricao,r.ean||'',r.codigoInterno||'',r.lote||'',r.validade,r.origem_mapa||'',r.registro_queima||'',r.preco_gondola??'',r.quantidade_pendente?'Pendente':r.quantidade,situacao(r)]):showing.map(r=>[r.mapa_nome,r.ean,r.descricao,r.lote,r.validade,r.quantidade,String(r.mes_lancamento||'').slice(0,7),statusVal(r.validade,r.secao)[0]]);
+  const cols=queimando?['Descrição','EAN','Código Interno','Lote','Validade','Mapa / origem','Registro','Preço da Gôndola','Quantidade informada','Situação']:['Mapa','EAN','Descrição','Lote','Validade','Quantidade','Mês','Situação'];
   downloadVisualizacaoCSV(`visualizacao-${queimando?'queima':'mapas'}-${hoje}.csv`,cols,all);
  };
  const editDialog=$('#view-edit-dialog'),editForm=$('#view-edit-form'),signalDialog=$('#view-signal-dialog'),signalForm=$('#view-signal-form'),infoDialog=$('#view-info-dialog');

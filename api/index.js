@@ -394,6 +394,22 @@ async function visualizacao(req,actor,pathname,body,query){
      codigoInterno:x.codigo_interno||catalogo.get(x.ean)?.codigo_interno||''})),
      aviso:'A quantidade informada na Queima pode estar incorreta e não representa necessariamente o saldo do estoque.'};
  }
+ // V97: CONSULTA (somente leitura) de TODOS os itens da Queima da loja, independente de seção, grupo ou mapa.
+ // Não altera nada; a exclusão continua só pelas telas de gestão.
+ if(pathname==='/visualizacao/queima-consulta'&&req.method==='GET'){
+   const registros=await rows('queima',{loja_id:`eq.${loja}`,excluido_em:'is.null',
+     select:'id,ean,codigo_interno,descricao_original,produto_relatorio,lote,validade,validade_gondola,preco_gondola,quantidade,quantidade_pendente,estado,origem_mapa,registro_queima,criado_em',
+     order:'validade.asc,id.asc'},1000,15);
+   // Descrição/código do catálogo só para quem não trouxe do relatório (menos consultas).
+   const faltam=[...new Set(registros.filter(x=>x.ean&&(!x.descricao_original||!x.codigo_interno)).map(x=>x.ean))],catalogo=new Map();
+   for(let i=0;i<faltam.length;i+=150){
+     for(const p of await rows('produtos',{ean:`in.(${faltam.slice(i,i+150).join(',')})`,select:'ean,descricao,codigo_interno'},200,2))catalogo.set(p.ean,p);
+   }
+   return {sucesso:true,somenteConsulta:true,registros:registros.map(x=>({...x,
+     descricao:x.descricao_original||catalogo.get(x.ean)?.descricao||x.produto_relatorio||'Produto não identificado',
+     codigoInterno:x.codigo_interno||catalogo.get(x.ean)?.codigo_interno||''})),
+     aviso:'Consulta de todos os itens da Queima da loja. A quantidade informada pode estar incorreta e não representa necessariamente o saldo do estoque.'};
+ }
  if(pathname==='/visualizacao/queima-excluir'&&req.method==='POST'){
    const id=norm(body.id);
    if(!/^[0-9a-f-]{36}$/i.test(id))throw bad('ID inválido.',422);
