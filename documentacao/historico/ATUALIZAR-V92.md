@@ -14,6 +14,16 @@
 - Removidos: `conferencia-xls.js`, `mapa-procfit-xls.js`, `mapa-procfit-lotes.js` e o teste v38. ZIP movido para `zip.js`.
 - Service Worker: cache `registro-validades-v92-txt-procfit`; `app.js?v=92`.
 
+## Conferência com estoque: filtros esquecidos
+
+- A Conferência herda os filtros da aba Mapa (busca, lote, responsável, situação, validade...). Um filtro esquecido,
+  como um EAN inexistente na busca, deixava a conferência **vazia sem explicação**, e os filtros ficam salvos no navegador.
+- Agora aparece um aviso amarelo: *"Filtros da aba Mapa aplicados: busca “…”. 0 de 340 lançamento(s) do mês passaram
+  nesses filtros."*, com o botão **Limpar filtros do Mapa**, que limpa e refaz a conferência.
+- A Conferência passou a usar **somente o próprio mês**. Antes ela também aplicava o "mês de lançamento" do Mapa,
+  e meses diferentes nos dois campos zeravam o resultado.
+- `app.css?v=92` (estilo do aviso). Teste: `tests/conferencia-filtros-v92.test.js`.
+
 ## Limpeza incluída na V92
 
 - **Removido código morto** que todo celular baixava no cache: gerador e preparação de TDB experimental,

@@ -897,3 +897,9 @@ button.primary.icon-action--labeled .icon-action-svg{width:18px!important;height
 #launch-recent li{line-height:1.8}
 #launch-recent [data-corrigir-ultimo]{display:inline-flex;vertical-align:middle;padding:5px 9px;margin-left:8px;font-size:.82rem;min-height:30px}
 @media(max-width:700px){#dash-ciclo-mensal .page-head{align-items:stretch}#dash-ciclo-mensal .page-head label{width:100%}}
+
+/* V92 — aviso de filtros do Mapa aplicados na Conferência. */
+.compare-filtros{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px}
+.compare-filtros[hidden]{display:none}
+.compare-filtros span{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
+.compare-filtros button{flex:0 0 auto}

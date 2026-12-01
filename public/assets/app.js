@@ -1061,7 +1061,7 @@ async function mapas(forced=''){
  <label>Linhas por página <select id="map-size"><option>15</option><option>25</option><option>50</option></select></label>
  <button class="btn-outline" id="map-clear" type="button">Limpar filtros</button><button class="btn-outline" id="reload-maps" type="button">Atualizar</button></div>
  ${isStock?'<div class="page-subnav"><button id="stock-all" class="btn-outline" type="button" aria-pressed="true">Estoque atual</button><button id="stock-expired" class="btn-outline" type="button" aria-pressed="false">Vencidos do Estoque</button></div>':''}<div class="panel-actions">${able?'<label class="toolbar-checkbox"><input id="map-select-all" type="checkbox"> Selecionar todos da lista</label><button class="btn-outline" id="map-to-queima" type="button">Lançar na Queima</button><button class="btn-outline" id="map-to-vencidos" type="button">Mover para Vencidos</button><button class="btn-outline" id="map-unselect" type="button">Limpar seleção</button><button class="btn-outline" id="map-formula-on" type="button" data-icon-keep-label disabled>Marcar Fórmulas Especiais</button><button class="btn-outline" id="map-formula-off" type="button" data-icon-keep-label disabled>Desmarcar Fórmulas Especiais</button>'+(isStock?'<button class="btn-outline" id="stock-select-filtered" data-icon-keep-label type="button">Selecionar todos filtrados</button><button class="primary" id="stock-descend-selected" data-icon-keep-label type="button" disabled>Descer selecionados para o mapa</button>':'<button class="btn-outline" id="map-select-filtered" data-icon-keep-label type="button">Selecionar todos filtrados</button><button class="btn-outline" id="map-transfer-bulk" data-icon-keep-label type="button" disabled title="Transferir itens selecionados para outro funcionário">Transferir selecionados</button><button class="btn-outline danger-text" id="map-delete-filtered" data-icon-keep-label type="button" disabled>Excluir em lote</button>'):''}</div>
- <p class="footer-hint" id="map-counter"></p><div id="maps-table"></div><div class="pager"><button id="map-prev" class="btn-outline" type="button">Anterior</button><span id="map-page-label"></span><button id="map-next" class="btn-outline" type="button">Próxima</button></div></section>`+(isStock?'':`<section id="map-compare-section" class="card card-pad" hidden><h2>Conferência do mapa com o estoque importado</h2><p class="footer-hint">Usa os saldos do ODS já importado em <strong>Controle de Estoque / Saldo Procfit</strong>. Considera apenas os mapas dos funcionários e a aba especial <strong>Estoque</strong>; não inclui Termolabil, Psicotropicos e Antibioticos. Não altera nenhuma quantidade dos mapas. O saldo do produto é distribuído entre os lotes, começando pela validade mais próxima.</p><div class="filter-row"><label>Mês do mapa <input id="compare-month" type="month" aria-label="Mês para comparar ao estoque"></label><label>Itens por página <select id="compare-size"><option>25</option><option>50</option><option>100</option></select></label><button class="btn-outline" id="compare-refresh" type="button">Reconsultar estoque</button><button class="btn-outline" id="compare-txt" type="button" data-icon-keep-label title="Gerar TXT com a quantidade corrigida para a Importação de dados do Procfit">Gerar TXT Procfit</button><label class="checkbox-label" title="Gera um único TXT com todos os produtos, sem dividir em partes"><input type="checkbox" id="compare-txt-unico"> Arquivo único</label><button class="btn-outline" id="compare-copy-procfit" data-icon-keep-label type="button" title="Copiar os itens conferidos com quantidade corrigida">Copiar para Conector Procfit — v1.0</button></div><div id="compare-notice" class="notice">Selecione o mês do mapa para comparar com o saldo importado.</div><div id="compare-summary" class="compare-summary" aria-live="polite"></div><div id="compare-table"></div><div class="pager"><button id="compare-prev" class="btn-outline" type="button">Anterior</button><span id="compare-page"></span><button id="compare-next" class="btn-outline" type="button">Próxima</button></div></section>`);
+ <p class="footer-hint" id="map-counter"></p><div id="maps-table"></div><div class="pager"><button id="map-prev" class="btn-outline" type="button">Anterior</button><span id="map-page-label"></span><button id="map-next" class="btn-outline" type="button">Próxima</button></div></section>`+(isStock?'':`<section id="map-compare-section" class="card card-pad" hidden><h2>Conferência do mapa com o estoque importado</h2><p class="footer-hint">Usa os saldos do ODS já importado em <strong>Controle de Estoque / Saldo Procfit</strong>. Considera apenas os mapas dos funcionários e a aba especial <strong>Estoque</strong>; não inclui Termolabil, Psicotropicos e Antibioticos. Não altera nenhuma quantidade dos mapas. O saldo do produto é distribuído entre os lotes, começando pela validade mais próxima.</p><div class="filter-row"><label>Mês do mapa <input id="compare-month" type="month" aria-label="Mês para comparar ao estoque"></label><label>Itens por página <select id="compare-size"><option>25</option><option>50</option><option>100</option></select></label><button class="btn-outline" id="compare-refresh" type="button">Reconsultar estoque</button><button class="btn-outline" id="compare-txt" type="button" data-icon-keep-label title="Gerar TXT com a quantidade corrigida para a Importação de dados do Procfit">Gerar TXT Procfit</button><label class="checkbox-label" title="Gera um único TXT com todos os produtos, sem dividir em partes"><input type="checkbox" id="compare-txt-unico"> Arquivo único</label><button class="btn-outline" id="compare-copy-procfit" data-icon-keep-label type="button" title="Copiar os itens conferidos com quantidade corrigida">Copiar para Conector Procfit — v1.0</button></div><div id="compare-notice" class="notice">Selecione o mês do mapa para comparar com o saldo importado.</div><div id="compare-filtros" class="notice warn compare-filtros" role="status" hidden><span id="compare-filtros-texto"></span><button class="btn-outline" id="compare-limpar-filtros" type="button">Limpar filtros do Mapa</button></div><div id="compare-summary" class="compare-summary" aria-live="polite"></div><div id="compare-table"></div><div class="pager"><button id="compare-prev" class="btn-outline" type="button">Anterior</button><span id="compare-page"></span><button id="compare-next" class="btn-outline" type="button">Próxima</button></div></section>`);
 
  // Transferência individual: reutiliza a RPC validada e auditada já usada em Funcionários.
  // Origem e destino são identificadores de conta, nunca nomes informados pelo navegador.
@@ -1184,8 +1184,10 @@ async function mapas(forced=''){
  const chaveDuplicidadeMapa=r=>[r.ean,String(r.lote||'').trim().toUpperCase(),String(r.validade||'').slice(0,10)].join('|');
  const frequenciaMapa=new Map();
  for(const reg of rows){const chave=chaveDuplicidadeMapa(reg);frequenciaMapa.set(chave,(frequenciaMapa.get(chave)||0)+1);}
- const filtrarMapaLinhas=(incluirAba=true)=>{const q=$('#map-search').value.toLowerCase().trim(),l=$('#map-lot').value.toLowerCase().trim(),st=$('#map-status').value,owner=$('#map-owner')?.value||forced,
- m=$('#map-month').value,lancamento=$('#map-launch-month').value,v1=$('#map-valid-from').value,v2=$('#map-valid-to').value,queima=state.mapaEmQueimaDisponivel?($('#map-queima-status')?.value||''):'',duplicados=$('#map-duplicados')?.value||'';
+ // ignorarMesLancamento: a Conferência tem o próprio mês (compare-month) e não pode
+ // somar o filtro "mês de lançamento" do Mapa; meses diferentes zeravam a conferência.
+ const filtrarMapaLinhas=(incluirAba=true,{ignorarMesLancamento=false}={})=>{const q=$('#map-search').value.toLowerCase().trim(),l=$('#map-lot').value.toLowerCase().trim(),st=$('#map-status').value,owner=$('#map-owner')?.value||forced,
+ m=$('#map-month').value,lancamento=ignorarMesLancamento?'':$('#map-launch-month').value,v1=$('#map-valid-from').value,v2=$('#map-valid-to').value,queima=state.mapaEmQueimaDisponivel?($('#map-queima-status')?.value||''):'',duplicados=$('#map-duplicados')?.value||'';
   return rows.filter(r=>(!incluirAba||isStock||(grupoMapaAtivo==='especiais'?ehMapaEspecial(r):!ehMapaEspecial(r)))&&(!owner||r.mapa_nome===owner)&&(!st||statusVal(r.validade,r.secao)[0]===st)
    &&(!queima||(queima==='sim' ? state.mapaEmQueima.has(String(r.id)) : !state.mapaEmQueima.has(String(r.id))))&&(!duplicados||(duplicados==='sim'?(frequenciaMapa.get(chaveDuplicidadeMapa(r))||0)>1:(frequenciaMapa.get(chaveDuplicidadeMapa(r))||0)===1))&&(!m||mesReferenciaMapa(r.mes_lancamento)===m)&&(!lancamento||String(r.mes_lancamento||'').slice(0,7)===lancamento)&&(!v1||r.validade>=v1)&&(!v2||r.validade<=v2)
    &&(!l||String(r.lote).toLowerCase().includes(l))&&(!q||[r.ean,r.codigoInterno,r.descricao,r.secao].join(' ').toLowerCase().includes(q)));
@@ -1421,10 +1423,28 @@ async function mapas(forced=''){
     $('#compare-prev').disabled=comparePage===0;
     $('#compare-next').disabled=(comparePage+1)*tam>=total;
   };
+  // A Conferência herda os filtros da aba Mapa (busca, lote, responsável...). Um filtro
+  // esquecido (ex.: EAN inexistente na busca) zerava a conferência sem explicação.
+  const FILTROS_MAPA_CONFERENCIA=[['map-search','busca'],['map-lot','lote'],['map-owner','responsável'],['map-status','situação'],
+    ['map-queima-status','em Queima'],['map-duplicados','duplicados'],['map-month','mês de referência'],['map-valid-from','validade a partir de'],['map-valid-to','validade até']];
+  const filtrosMapaAtivos=()=>FILTROS_MAPA_CONFERENCIA.map(([id,rotulo])=>{
+    const el=$('#'+id);if(!el||!String(el.value||'').trim()||el.disabled)return null;
+    const valor=el.tagName==='SELECT'?(el.selectedOptions?.[0]?.textContent||el.value):el.value;
+    return `${rotulo} “${String(valor).trim()}”`;
+  }).filter(Boolean);
+  const avisarFiltrosConferencia=(mes,passaram)=>{
+    const caixa=$('#compare-filtros');if(!caixa)return;
+    const ativos=mes?filtrosMapaAtivos():[];
+    caixa.hidden=!ativos.length;
+    if(!ativos.length)return;
+    const doMes=rows.filter(r=>String(r.mes_lancamento).slice(0,7)===mes).length;
+    $('#compare-filtros-texto').textContent=`Filtros da aba Mapa aplicados: ${ativos.join(', ')}. ${passaram} de ${doMes} lançamento(s) do mês passaram nesses filtros.`;
+  };
   const atualizarComparacao=async(atualizarSaldo=false)=>{
     if(!compareActive)return;
     const mes=$('#compare-month').value;
     compareResult=null;compareRows=[];
+    avisarFiltrosConferencia('',0);
     if(!mes){$('#compare-notice').textContent='Escolha o mês do lançamento para conferir.';return;}
     const notice=$('#compare-notice');notice.textContent='Comparando mapa com os saldos importados…';
     try{
@@ -1434,7 +1454,8 @@ async function mapas(forced=''){
       }
       if(!saldos.length){notice.textContent='Não há saldos importados nesta loja. Importe o ODS em Controle de Estoque antes de realizar a conferência.';
         $('#compare-table').innerHTML='';$('#compare-summary').innerHTML='';return;}
-      const candidatos=filtrarMapaLinhas(false).filter(r=>String(r.mes_lancamento).slice(0,7)===mes);
+      const candidatos=filtrarMapaLinhas(false,{ignorarMesLancamento:true}).filter(r=>String(r.mes_lancamento).slice(0,7)===mes);
+      avisarFiltrosConferencia(mes,candidatos.length);
       // Abas especiais são excluídas ANTES de conciliar o saldo. Caso contrário,
       // elas poderiam consumir saldo de um produto e reduzir incorretamente o mapa.
       const lista=filtrarMapasParaConferencia(candidatos);
@@ -1461,6 +1482,8 @@ async function mapas(forced=''){
   $('#map-tab-compare').onclick=()=>mudarAba(true);
   $('#compare-month').onchange=()=>atualizarComparacao();
   $('#compare-refresh').onclick=()=>atualizarComparacao(true);
+  // Reaproveita o "Limpar filtros" do Mapa (mesmos campos e persistência) e refaz a conferência.
+  $('#compare-limpar-filtros').onclick=()=>{$('#map-clear')?.click();comparePage=0;void atualizarComparacao();};
   $('#compare-size').onchange=()=>{comparePage=0;desenharComparacao();};
   $('#map-compare-section').addEventListener('rv:filtros-restaurados',e=>{const n=Number(e.detail?.paginas?.['compare-page']);if(n>0){restaurarPaginaConferencia=n-1;if(compareRows.length){comparePage=n-1;desenharComparacao();}}},{once:true});
   $('#compare-prev').onclick=()=>{if(comparePage){comparePage--;desenharComparacao();}};
