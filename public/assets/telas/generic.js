@@ -116,7 +116,8 @@ async function generic(pathname,title){
     const importado=r.aprovado_via_importacao===true;
     const aguardaVerificacao=importado&&r.importacao_verificada_em==null&&r.estado==='aprovado';
     const marcador=aguardaVerificacao?' <span class="pill amber" title="Aprovado pelo relatório Procfit; aguardando conferência manual">Aprovado via importação</span>':'';
-    const precoPendente=importado&&r.estado==='aprovado'&&r.preco_gondola==null?' <span class="pill amber" title="Preço ausente no relatório. Preencha pelo botão Editar">Preço pendente</span>':'';
+    // V97: a conferência pelo relatório também aprova sem preço; o aviso vale para qualquer aprovado sem preço.
+    const precoPendente=r.estado==='aprovado'&&r.preco_gondola==null?' <span class="pill amber" title="Preço ausente no relatório. Preencha pelo botão Editar">Preço pendente</span>':'';
     const verificar=aguardaVerificacao?` <button type="button" class="action-link" data-verify-burn="${H(r.id)}" title="Marcar aprovação importada como conferida sem desfazer a aprovação">Verificado</button>`:'';
     const semResponsavel=r.aprovado_via_importacao===true&&r.estado==='aprovado'&&r.sem_responsavel_importacao===true;
     const nomeResponsavel=responsavelQueima(r)||(semResponsavel?'Sem responsável':(r.responsavel_importacao_id?'Funcionário atribuído':(r.origem_mapa||'—')));
@@ -323,7 +324,7 @@ async function generic(pathname,title){
     const c=dados.contagem||{};
     const apenasConferir=!primeira.checked;
     resumo.textContent=apenasConferir
-      ?`Conferir relatório (sem cadastrar): ${relatorio.resumo.total} linhas · ${c.aprovar_existente||0} aprovação(ões) pendente(s) localizada(s) · ${c.ja_aprovado||0} já aprovados · ${c.sem_correspondencia||0} não encontrados · ${c.ambiguo||0} ambíguos · ${c.sem_preco||0} sem preço para aprovação. Produtos desconhecidos nunca serão cadastrados.`
+      ?`Conferir relatório (sem cadastrar): ${relatorio.resumo.total} linhas · ${c.aprovar_existente||0} aprovação(ões) pendente(s) localizada(s)${dados.aprovados_sem_preco?` (${dados.aprovados_sem_preco} sem preço: ficam com "Preço pendente")`:''}${dados.desempatados?` · ${dados.desempatados} escolhido(s) entre lançamentos iguais pelo dia e quantidade`:''} · ${c.ja_aprovado||0} já aprovados · ${c.sem_correspondencia||0} não encontrados${c.ambiguo?` · ${c.ambiguo} ambíguos`:''}${c.sem_preco?` · ${c.sem_preco} sem preço para aprovação`:''}. Produtos desconhecidos nunca serão cadastrados.`
       :`Primeira importação: ${relatorio.resumo.total} linhas · ${c.cadastrar_e_aprovar||0} novos aptos · ${c.ja_existente||0} existentes ignorados · ${c.ja_excluido||0} excluídos · ${c.vencido||0} vencidos.`;
     previa.innerHTML=`<p>${apenasConferir?'Apenas aprovações de produtos já cadastrados':'Somente novos produtos'}. Até 100 exemplos:</p><div class="table-wrap"><table><thead><tr><th>Linha XLSX</th><th>Código</th><th>Validade</th><th>Ação</th></tr></thead><tbody>${(dados.amostras||[]).map(x=>`<tr><td>${H(x.linha)}</td><td>${H(x.codigo_interno)}</td><td>${dataBR(x.validade)}</td><td>${H(String(x.acao||'').replaceAll('_',' '))}</td></tr>`).join('')}</tbody></table></div>`;
    };

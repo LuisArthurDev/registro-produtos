@@ -73,7 +73,7 @@ test('API mantém importações posteriores distintas da primeira sem habilitar 
  const env=mockAPI();try{
   const r=await env.call({itens:[item],primeira_carga:false,corrigir_aprovados:false,simular:false});
   assert.equal(r.statusCode,200,JSON.stringify(r.data));
-  const rpc=env.calls.find(x=>x.table==='rpc/conferir_aprovacoes_queima_v80');
+  const rpc=env.calls.find(x=>x.table==='rpc/conferir_aprovacoes_queima_v97'/* V97: SQL 046 */);
   assert.ok(rpc);assert.equal(rpc.body.p_simular,false);assert.ok(!('p_primeira_carga' in rpc.body));
  }finally{env.restore();}
 });
@@ -93,7 +93,7 @@ test('API de importação posterior preserva false e impede alterações automá
   const r=await env.call({itens:[item],primeira_carga:false,corrigir_aprovados:false,simular:true});
   assert.equal(r.statusCode,200,JSON.stringify(r.data));
   assert.equal(r.data.resultado.primeira_carga,false);
-  const rpc=env.calls.find(x=>x.table==='rpc/conferir_aprovacoes_queima_v80');
+  const rpc=env.calls.find(x=>x.table==='rpc/conferir_aprovacoes_queima_v97'/* V97: SQL 046 */);
   assert.ok(rpc);assert.equal(rpc.body.p_simular,true);assert.ok(!('p_primeira_carga' in rpc.body));
  }finally{env.restore();}
 });

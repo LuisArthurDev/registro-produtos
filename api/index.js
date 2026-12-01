@@ -410,6 +410,39 @@ async function visualizacao(req,actor,pathname,body,query){
      codigoInterno:x.codigo_interno||catalogo.get(x.ean)?.codigo_interno||''})),
      aviso:'Consulta de todos os itens da Queima da loja. A quantidade informada pode estar incorreta e não representa necessariamente o saldo do estoque.'};
  }
+ // V97: na consulta, quem acessa a Visualização (funcionário ou admin) pode APAGAR o registro da Queima
+ // JUNTO com o lançamento do mapa de origem (mesma transação, SQL 045; travas de produto/lote/validade) ...
+ if(pathname==='/visualizacao/queima-apagar'&&req.method==='POST'){
+   const id=norm(body.id);
+   if(!/^[0-9a-f-]{36}$/i.test(id))throw bad('ID inválido.',422);
+   let resultado;
+   try{resultado=await db('rpc/excluir_queima_e_mapa_v97',{method:'POST',body:{p_loja_id:loja,p_usuario_id:actor.id,p_queima_id:id}});}
+   catch(err){
+     if(/PGRST202|excluir_queima_e_mapa_v97|Could not find the function/i.test(String(err?.message)))
+       throw bad('Função de exclusão ainda não instalada: rode o SQL 045_apagar_queima_e_mapa_v97.sql no Supabase.',503);
+     throw err;
+   }
+   await audit(actor,'excluir_queima_e_mapa_v97',{queima_id:id,mapa_id:resultado?.mapa_id||null,mapa_excluido:resultado?.mapa_excluido===true});
+   return {sucesso:true,mapaExcluido:resultado?.mapa_excluido===true};
+ }
+ // ... e MARCAR COMO APROVADO um item pendente, com as MESMAS regras da aprovação na tela Queima:
+ // Validade e Preço da Gôndola obrigatórios; somente pendente; somente lançamento do mês atual.
+ if(pathname==='/visualizacao/queima-aprovar'&&req.method==='POST'){
+   const id=norm(body.id);
+   if(!/^[0-9a-f-]{36}$/i.test(id))throw bad('ID inválido.',422);
+   const dados=validarDadosGondola(body);
+   const atual=await one('queima',{id:`eq.${id}`,loja_id:`eq.${loja}`,excluido_em:'is.null'});
+   if(!atual)throw bad('Registro de Queima não encontrado ou excluído. Atualize a lista.',404);
+   if(atual.estado!=='pendente')throw bad('Somente uma Queima pendente pode ser marcada como aprovada.',409);
+   const mesAtual=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'}).format(new Date()).slice(0,7);
+   if(String(atual.criado_em).slice(0,7)!==mesAtual)throw bad('Queima de mês anterior: peça ao administrador para relançar antes de aprovar.',409);
+   const agora=new Date().toISOString();
+   const r=await db('queima',{method:'PATCH',params:{id:`eq.${id}`,loja_id:`eq.${loja}`,estado:'eq.pendente',excluido_em:'is.null'},
+     body:{estado:'aprovado',...dados,atualizado_em:agora},prefer:'return=representation'});
+   if(!r?.length)throw bad('Este item foi alterado por outra operação. Atualize a lista.',409);
+   await audit(actor,'aprovar_queima_visualizacao',{id,registro_queima:atual.registro_queima,ean:atual.ean,lote:atual.lote,...dados});
+   return {sucesso:true,registro:r[0]};
+ }
  if(pathname==='/visualizacao/queima-excluir'&&req.method==='POST'){
    const id=norm(body.id);
    if(!/^[0-9a-f-]{36}$/i.test(id))throw bad('ID inválido.',422);
@@ -1228,6 +1261,7 @@ async function conciliarRelatorioQueima(req,actor,body){
      ||item.data_lancamento!=null&&!dataValida(item.data_lancamento)
      ||!Number.isSafeInteger(item.quantidade)||item.quantidade<0||item.quantidade>999999
      ||!Number.isSafeInteger(item.ocorrencia)||item.ocorrencia<1||item.ocorrencia>10000
+     ||item.ocorrencia_validade!=null&&(!Number.isSafeInteger(item.ocorrencia_validade)||item.ocorrencia_validade<1||item.ocorrencia_validade>10000)
      ||(item.produto_relatorio!=null&&(typeof item.produto_relatorio!=='string'||item.produto_relatorio.length>450))
      ||(item.descricao_original!=null&&(typeof item.descricao_original!=='string'||item.descricao_original.length>450)))
      throw bad('Linha S inválida no relatório; nenhum dado foi gravado.',422);
@@ -1240,11 +1274,20 @@ async function conciliarRelatorioQueima(req,actor,body){
  const payload={p_loja_id:loja,p_usuario_id:actor.id,p_itens:itens.map(x=>({linha:x.linha,codigo_interno:x.codigo_interno,
     produto_relatorio:x.produto_relatorio,descricao_original:x.descricao_original,
     validade:x.validade,data_lancamento:x.data_lancamento,quantidade:x.quantidade,preco_gondola:x.preco_gondola,
-    ocorrencia:x.ocorrencia,aprovado:true}))};
- const result=primeiro
-  ?await db('rpc/conciliar_queima_relatorio_v43',{method:'POST',body:{...payload,p_primeira_carga:true,p_corrigir_aprovados:false,p_simular:simular}})
-  :await db('rpc/conferir_aprovacoes_queima_v80',{method:'POST',body:{...payload,p_simular:simular}});
- if(!simular)await audit(actor,primeiro?'primeira_importacao_queima_v80':'conferir_aprovacoes_queima_v80',
+    ocorrencia:x.ocorrencia,ocorrencia_validade:x.ocorrencia_validade??null,aprovado:true}))};
+ // V97: conferência nova (SQL 046) — desempate, aprova sem preço, ignora relançados. Se o SQL 046 ainda
+ // não foi instalado, usa a v80 para não parar a operação (com o comportamento antigo).
+ let funcao='conferir_aprovacoes_queima_v97',result;
+ if(primeiro)result=await db('rpc/conciliar_queima_relatorio_v43',{method:'POST',body:{...payload,p_primeira_carga:true,p_corrigir_aprovados:false,p_simular:simular}});
+ else{
+  try{result=await db('rpc/'+funcao,{method:'POST',body:{...payload,p_simular:simular}});}
+  catch(err){
+   if(!/PGRST202|conferir_aprovacoes_queima_v97|Could not find the function/i.test(String(err?.message)))throw err;
+   funcao='conferir_aprovacoes_queima_v80';
+   result=await db('rpc/'+funcao,{method:'POST',body:{...payload,p_itens:payload.p_itens.map(({ocorrencia_validade,...x})=>x),p_simular:simular}});
+  }
+ }
+ if(!simular)await audit(actor,primeiro?'primeira_importacao_queima_v80':funcao,
   {total:itens.length,contagem:result?.contagem});
  return {sucesso:true,resultado:{...result,primeira_carga:primeiro}};
 }

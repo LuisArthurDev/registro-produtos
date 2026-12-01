@@ -101,9 +101,13 @@ export function interpretarRelatorioQueimaLinhas(linhas,{loja=''}={}){
   const identificador=codigo_interno?codigo_interno.replace(/^0+(?=\d)/,''):(produto?'texto:'+produto.toLowerCase():'linha:'+r.linha);
   const key=[identificador,validade||'',data_lancamento||''].join('|');
   const ocorrencia=(repeticoes.get(key)||0)+1;repeticoes.set(key,ocorrencia);
+  // V97: n-ésima linha S do MESMO produto + validade no relatório inteiro (qualquer data). A conferência só aprova
+  // a linha n se ainda houver menos de n aprovados no site: rodar o mesmo relatório de novo não aprova a mais.
+  const chaveValidade='v|'+identificador+'|'+(validade||'');
+  const ocorrencia_validade=(repeticoes.get(chaveValidade)||0)+1;repeticoes.set(chaveValidade,ocorrencia_validade);
   items.push({linha:r.linha,codigo_interno,produto_relatorio:produto.slice(0,450),descricao_original,
     validade,quantidade,quantidade_pendente:qtdTexto===''||quantidade===0,
-    preco_gondola,data_lancamento,ocorrencia,aprovado:true});
+    preco_gondola,data_lancamento,ocorrencia,ocorrencia_validade,aprovado:true});
  }
  if(!resumo.total)throw Error('Nenhum produto com aprovação S/N encontrado neste relatório.');
  return {itens:items,resumo,colunas:{produto:'B',validade:'H',aprovado:'I',quantidade:'J',preco:'L'},sem_lote:true,sem_registro:true};

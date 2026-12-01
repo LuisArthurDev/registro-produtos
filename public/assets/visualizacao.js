@@ -37,6 +37,7 @@ export async function renderVisualizacao({request,content,user,isAdmin,statusVal
  <label id="view-month-field">Mês do lançamento<input id="view-month" type="month"></label>
  <label class="toolbar-checkbox" id="view-all-month-field"><input id="view-all-months" type="checkbox"> Todos os meses</label>
  <label id="view-status-field" hidden>Situação da validade<select id="view-status"><option value="criticos">Vencidos e a vencer</option><option value="vencido">Somente vencidos</option><option value="avencer">Somente a vencer</option><option value="vendavel">Somente vendáveis</option><option value="todos">Todos</option></select></label>
+ <label id="view-estado-field" hidden>Situação no Queima<select id="view-estado"><option value="todos">Todas</option><option value="aprovado">Aprovados</option><option value="pendente">Pendentes</option></select></label>
  <label>Pesquisar EAN / descrição<input id="view-search" type="search" placeholder="Nome, EAN, código interno ou validade"></label>
  <label>Pesquisar lote<input id="view-lote" type="search" placeholder="Lote"></label>
  <label>Filtrar validade<input id="view-validade" type="date"></label>
@@ -45,11 +46,12 @@ export async function renderVisualizacao({request,content,user,isAdmin,statusVal
  </section><div id="view-warnings" role="status"></div><p class="notice warn" id="view-queima-alert" role="note" hidden><strong>Atenção:</strong> a quantidade informada na Queima pode estar incorreta. Confira o produto e o estoque antes de utilizar essa quantidade como saldo.</p><section class="card card-pad" id="view-results"><h2>Histórico</h2><p id="view-summary" class="footer-hint"></p><div id="view-table"></div><div class="pager"><button id="view-prev" class="btn-outline" type="button">Anterior</button><span id="view-page-label"></span><button id="view-next" class="btn-outline" type="button">Próxima</button></div></section>
  <dialog class="dialog view-dialog" id="view-edit-dialog"><form id="view-edit-form" class="dialog-inner"><h2>Editar lançamento</h2><p>As alterações são registradas na auditoria. O mapa de destino não poderá ser alterado.</p><div class="form-grid"><label>EAN<input name="ean" required inputmode="numeric" pattern="[0-9]{8,14}" maxlength="14"></label><label>Lote<input name="lote" required maxlength="100"></label><label>Validade<input name="validade" type="date" required></label><label>Quantidade<input name="quantidade" type="number" min="0" max="999999" step="1" required></label></div><p class="error-note" id="view-edit-error" role="alert" hidden></p><div class="dialog-actions"><button id="view-edit-cancel" class="btn-outline" type="button">Cancelar</button><button class="primary" type="submit">Salvar alterações</button></div></form></dialog>
  <dialog class="dialog view-dialog" id="view-signal-dialog"><form id="view-signal-form" class="dialog-inner"><h2>Sinalizar ao Administrador</h2><p id="view-signal-product"></p><p>A sinalização ficará visível na aba Sinalizados do Painel Conferente.</p><fieldset class="view-reasons"><legend>Motivo</legend>${reasons.map((x,i)=>`<label><input type="radio" name="motivo" value="${escapeHtml(x)}" ${i===0?'required':''}> ${escapeHtml(x)}</label>`).join('')}</fieldset><label id="view-other-reason" hidden>Descreva o motivo<textarea name="observacao" rows="3" maxlength="500" placeholder="Explique o problema"></textarea></label><p id="view-signal-error" role="alert" class="error-note" hidden></p><div class="dialog-actions"><button class="btn-outline" type="button" id="view-signal-cancel">Cancelar</button><button type="submit" class="primary">Enviar sinalização</button></div></form></dialog>
+ <dialog class="dialog view-dialog" id="view-aprovar-dialog"><form id="view-aprovar-form" class="dialog-inner"><h2>Marcar como aprovado</h2><p id="view-aprovar-item"></p><p>Informe os dados da gôndola, como na aprovação do Queima. A alteração fica registrada na auditoria.</p><div class="form-grid"><label>Validade da Gôndola<input name="validade_gondola" type="date" required></label><label>Preço da Gôndola (R$)<input name="preco_gondola" type="number" min="0" max="9999999999.99" step="0.01" inputmode="decimal" required></label></div><div class="dialog-actions"><button id="view-aprovar-cancel" class="btn-outline" type="button">Cancelar</button><button class="primary" type="submit">Marcar aprovado</button></div></form></dialog>
  <dialog class="dialog view-dialog" id="view-info-dialog"><div class="dialog-inner"><h2>Histórico completo da Queima</h2><div id="view-info-content"></div><div class="dialog-actions"><button id="view-info-close" type="button" class="btn-outline">Fechar</button></div></div></dialog>`;
  const $=selector=>content.querySelector(selector);
  $('#view-logout').onclick=()=>document.querySelector('#btn-logout')?.click();
  $('#view-warnings').textContent=mapData.warning||'';
- $('#view-month').value=prefs.month;$('#view-all-months').checked=prefs.allMonths;$('#view-status').value=prefs.status;
+ $('#view-month').value=prefs.month;$('#view-all-months').checked=prefs.allMonths;$('#view-status').value=prefs.status;if(!['todos','aprovado','pendente'].includes(prefs.estado))prefs.estado='todos';$('#view-estado').value=prefs.estado;
  $('#view-search').value=prefs.search;$('#view-lote').value=prefs.lote;$('#view-validade').value=prefs.validade;
  $('#view-size').value=String(prefs.size);if(loggedAdmin)$('#view-owner').value=prefs.owner;
  const withdrawn=x=>statusVal(x.validade,x.secao)[0]==='Vencido';
@@ -71,7 +73,9 @@ export async function renderVisualizacao({request,content,user,isAdmin,statusVal
  };
  const rowsForTab=()=>{
   if(prefs.mode==='queima')return queimaRows.filter(r=>(!prefs.search||[r.descricao,r.ean,r.codigoInterno,r.produto_relatorio,r.lote,formatDate(r.validade),r.validade].some(x=>String(x||'').toLowerCase().includes(prefs.search.toLowerCase())))&&
-   (!prefs.lote||String(r.lote||'').toLowerCase().includes(prefs.lote.toLowerCase()))&&(!prefs.validade||r.validade===prefs.validade));
+   (!prefs.lote||String(r.lote||'').toLowerCase().includes(prefs.lote.toLowerCase()))&&(!prefs.validade||r.validade===prefs.validade)&&
+   // V97: Aprovados = estado aprovado; Pendentes = qualquer outro (pendente, relançado ou sem estado).
+   (prefs.estado==='aprovado'?r.estado==='aprovado':prefs.estado==='pendente'?r.estado!=='aprovado':true));
   return mapas.filter(r=>(!prefs.owner||r.mapa_nome===prefs.owner)&&
    (prefs.mode==='validade'||prefs.allMonths||String(r.mes_lancamento||'').slice(0,7)===prefs.month)&&
    (prefs.mode!=='validade'||prefs.status==='todos'||(prefs.status==='criticos'?['Vencido','A vencer'].includes(statusVal(r.validade,r.secao)[0]):
@@ -88,19 +92,20 @@ export async function renderVisualizacao({request,content,user,isAdmin,statusVal
  const draw=()=>{
   for(const b of content.querySelectorAll('[data-view-tab]')){const active=b.dataset.viewTab===prefs.tab;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));}
   for(const b of content.querySelectorAll('[data-view-mode]')){const active=b.dataset.viewMode===prefs.mode;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));}
-  $('#view-month-mode').hidden=false;$('#view-queima-alert').hidden=prefs.mode!=='queima';$('#view-month-field').hidden=prefs.mode!=='mes';$('#view-all-month-field').hidden=prefs.mode!=='mes';$('#view-status-field').hidden=prefs.mode!=='validade';
+  $('#view-month-mode').hidden=false;$('#view-queima-alert').hidden=prefs.mode!=='queima';$('#view-month-field').hidden=prefs.mode!=='mes';$('#view-all-month-field').hidden=prefs.mode!=='mes';$('#view-status-field').hidden=prefs.mode!=='validade';$('#view-estado-field').hidden=prefs.mode!=='queima';
   $('#view-results').classList.toggle('view-queima-results',prefs.mode==='queima');
   showing=rowsForTab();const maxPage=Math.max(1,Math.ceil(showing.length/prefs.size));prefs.page=Math.min(prefs.page,maxPage-1);
   const pageRows=showing.slice(prefs.page*prefs.size,(prefs.page+1)*prefs.size);
   let headings=[];let trs=[];
   if(prefs.mode==='queima'){
-   // V97: somente consulta (sem ações).
-   headings=['Produto / EAN','Cód. interno','Lote','Validade','Mapa / origem','Registro','Preço da Gôndola','Qtd. informada','Situação'];
+   // V97: consulta de toda a Queima da loja; ações: marcar aprovado (pendentes) e apagar (Queima + mapa de origem).
+   headings=['Produto / EAN','Cód. interno','Lote','Validade','Registro','Preço da Gôndola','Qtd. informada','Situação','Ações'];
    trs=pageRows.map(r=>asRow([
     `<div class="view-product-first"><div><strong>${link(r.descricao||'Produto não identificado')}</strong><span class="second">${link(r.ean||'EAN não informado')}</span></div></div>`,
-    link(r.codigoInterno||'—'),link(r.lote||'Não informado'),formatDate(r.validade),link(r.origem_mapa||'—'),link(r.registro_queima||'—'),
+    link(r.codigoInterno||'—'),link(r.lote||'Não informado'),formatDate(r.validade),link(r.registro_queima||'—'),
     r.preco_gondola==null?'Preço não informado':Number(r.preco_gondola).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}),
-    r.quantidade_pendente?'A conferir':money(r.quantidade),`<span class="pill ${r.estado==='aprovado'?'green':'amber'}">${link({aprovado:'Aprovado',pendente:'Pendente',relancado:'Relançado'}[r.estado]||r.estado||'Pendente')}</span>`
+    r.quantidade_pendente?'A conferir':money(r.quantidade),`<span class="pill ${r.estado==='aprovado'?'green':'amber'}">${link({aprovado:'Aprovado',pendente:'Pendente',relancado:'Relançado'}[r.estado]||r.estado||'Pendente')}</span>`,
+    `<div class="view-row-actions">${r.estado==='pendente'?`<button type="button" class="action-link" data-view-aprovar-queima="${link(r.id)}" data-icon-keep-label aria-label="Marcar aprovado" title="Marcar este produto como aprovado no Queima">Marcar aprovado</button>`:''}<button type="button" class="action-link danger-text" data-view-apagar-queima="${link(r.id)}" data-icon-keep-label aria-label="Apagar do Queima" title="Apagar este registro do Queima e do mapa de origem">Apagar</button></div>`
    ]));
   }else{
    headings=['Produto / EAN','Mapa','Lote','Validade','Quantidade','Mês lançado','Situação','Ações'];
@@ -118,9 +123,9 @@ export async function renderVisualizacao({request,content,user,isAdmin,statusVal
  for(const x of content.querySelectorAll('[data-view-tab]'))x.onclick=()=>markChanged('tab',x.dataset.viewTab);
  for(const x of content.querySelectorAll('[data-view-mode]'))x.onclick=async()=>{markChanged('mode',x.dataset.viewMode);if(prefs.mode==='queima'&&!queimaLoaded)await loadQueima();};
  const bind=(id,key,fn=x=>x.value)=>{$('#'+id).addEventListener('input',event=>markChanged(key,fn(event.target)));};
- bind('view-month','month');bind('view-all-months','allMonths',x=>x.checked);bind('view-status','status');bind('view-search','search');bind('view-lote','lote');bind('view-validade','validade');if(loggedAdmin){$('#view-owner').addEventListener('input',async event=>{markChanged('owner',event.target.value);if(prefs.mode==='queima')await loadQueima();});}bind('view-size','size',x=>Number(x.value));
- $('#view-clear').onclick=()=>{Object.assign(prefs,{owner:'',search:'',lote:'',validade:'',status:'criticos',month:mesAtual,allMonths:true,page:0});
-  for(const [id,val] of [['view-search',''],['view-lote',''],['view-validade',''],['view-status','criticos'],['view-month',mesAtual]])$('#'+id).value=val;
+ bind('view-month','month');bind('view-all-months','allMonths',x=>x.checked);bind('view-status','status');bind('view-estado','estado');bind('view-search','search');bind('view-lote','lote');bind('view-validade','validade');if(loggedAdmin){$('#view-owner').addEventListener('input',async event=>{markChanged('owner',event.target.value);if(prefs.mode==='queima')await loadQueima();});}bind('view-size','size',x=>Number(x.value));
+ $('#view-clear').onclick=()=>{Object.assign(prefs,{owner:'',search:'',lote:'',validade:'',status:'criticos',estado:'todos',month:mesAtual,allMonths:true,page:0});
+  for(const [id,val] of [['view-search',''],['view-lote',''],['view-validade',''],['view-status','criticos'],['view-estado','todos'],['view-month',mesAtual]])$('#'+id).value=val;
   $('#view-all-months').checked=true;if(loggedAdmin)$('#view-owner').value='';draw();if(prefs.mode==='queima')loadQueima();};
  $('#view-refresh').onclick=()=>prefs.mode==='queima'?loadQueima():renderVisualizacao({request,content,user,isAdmin,statusVal,badgeValidade,nowBrISO,toast,confirmDialog});
  $('#view-prev').onclick=()=>{prefs.page--;draw();};$('#view-next').onclick=()=>{prefs.page++;draw();};
@@ -133,10 +138,10 @@ export async function renderVisualizacao({request,content,user,isAdmin,statusVal
  };
  $('#view-export').onclick=()=>{
   const queimando=prefs.mode==='queima';
-  // V97: situação real (antes saía sempre "Aprovado") + mapa/origem e registro da consulta.
+  // V97: situação real (antes saía sempre "Aprovado") + registro da consulta.
   const situacao=r=>({aprovado:'Aprovado',pendente:'Pendente',relancado:'Relançado'}[r.estado]||r.estado||'Pendente');
-  const all=queimando?showing.map(r=>[r.descricao,r.ean||'',r.codigoInterno||'',r.lote||'',r.validade,r.origem_mapa||'',r.registro_queima||'',r.preco_gondola??'',r.quantidade_pendente?'Pendente':r.quantidade,situacao(r)]):showing.map(r=>[r.mapa_nome,r.ean,r.descricao,r.lote,r.validade,r.quantidade,String(r.mes_lancamento||'').slice(0,7),statusVal(r.validade,r.secao)[0]]);
-  const cols=queimando?['Descrição','EAN','Código Interno','Lote','Validade','Mapa / origem','Registro','Preço da Gôndola','Quantidade informada','Situação']:['Mapa','EAN','Descrição','Lote','Validade','Quantidade','Mês','Situação'];
+  const all=queimando?showing.map(r=>[r.descricao,r.ean||'',r.codigoInterno||'',r.lote||'',r.validade,r.registro_queima||'',r.preco_gondola??'',r.quantidade_pendente?'Pendente':r.quantidade,situacao(r)]):showing.map(r=>[r.mapa_nome,r.ean,r.descricao,r.lote,r.validade,r.quantidade,String(r.mes_lancamento||'').slice(0,7),statusVal(r.validade,r.secao)[0]]);
+  const cols=queimando?['Descrição','EAN','Código Interno','Lote','Validade','Registro','Preço da Gôndola','Quantidade informada','Situação']:['Mapa','EAN','Descrição','Lote','Validade','Quantidade','Mês','Situação'];
   downloadVisualizacaoCSV(`visualizacao-${queimando?'queima':'mapas'}-${hoje}.csv`,cols,all);
  };
  const editDialog=$('#view-edit-dialog'),editForm=$('#view-edit-form'),signalDialog=$('#view-signal-dialog'),signalForm=$('#view-signal-form'),infoDialog=$('#view-info-dialog');
@@ -144,7 +149,27 @@ export async function renderVisualizacao({request,content,user,isAdmin,statusVal
  $('#view-edit-cancel').onclick=()=>editDialog.close();$('#view-signal-cancel').onclick=()=>signalDialog.close();$('#view-info-close').onclick=()=>infoDialog.close();
  content.querySelectorAll('[name="motivo"]').forEach(x=>x.onchange=()=>{const other=signalForm.elements.motivo.value==='Outras';$('#view-other-reason').hidden=!other;signalForm.elements.observacao.required=other;});
  $('#view-table').onclick=async event=>{
-  const btn=event.target.closest('button[data-view-edit],button[data-view-delete],button[data-view-signal],button[data-view-info],button[data-view-retirar],button[data-view-delete-queima]');if(!btn)return;
+  const btn=event.target.closest('button[data-view-edit],button[data-view-delete],button[data-view-signal],button[data-view-info],button[data-view-retirar],button[data-view-delete-queima],button[data-view-apagar-queima],button[data-view-aprovar-queima]');if(!btn)return;
+  // V97: ações da consulta da Queima.
+  if(btn.dataset.viewApagarQueima){
+   const id=btn.dataset.viewApagarQueima,reg=queimaRows.find(r=>r.id===id);if(!reg)return;
+   if(!await confirmDialog('Apagar do Queima',`Apagar ${reg.descricao||reg.ean||'produto'} (lote ${reg.lote||'não informado'}, validade ${formatDate(reg.validade)}) do Queima E do mapa de origem? A exclusão fica registrada na auditoria.`))return;
+   btn.disabled=true;try{const r=await request('/visualizacao/queima-apagar',{method:'POST',body:{id}});toast(r.mapaExcluido?'Apagado do Queima e do mapa de origem.':'Apagado do Queima. Este item não estava vinculado a um lançamento do mapa; o mapa não foi alterado.');await loadQueima();}
+   catch(err){toast(err.message,true);btn.disabled=false;}return;
+  }
+  if(btn.dataset.viewAprovarQueima){
+   const id=btn.dataset.viewAprovarQueima,reg=queimaRows.find(r=>r.id===id);if(!reg)return;
+   const dlg=$('#view-aprovar-dialog'),form=$('#view-aprovar-form');form.reset();
+   if(reg.validade_gondola)form.elements.validade_gondola.value=reg.validade_gondola;
+   if(reg.preco_gondola!=null)form.elements.preco_gondola.value=reg.preco_gondola;
+   $('#view-aprovar-item').textContent=`${reg.descricao||reg.ean||'Produto'} · Lote ${reg.lote||'não informado'} · Validade ${formatDate(reg.validade)}`;
+   $('#view-aprovar-cancel').onclick=()=>dlg.close();
+   form.onsubmit=async e=>{e.preventDefault();if(!form.reportValidity())return;const enviar=form.querySelector('[type="submit"]');enviar.disabled=true;
+    try{await request('/visualizacao/queima-aprovar',{method:'POST',body:{id,validade_gondola:form.elements.validade_gondola.value,preco_gondola:form.elements.preco_gondola.value}});
+     dlg.close();toast('Produto marcado como aprovado no Queima.');await loadQueima();}
+    catch(err){toast(err.message,true);}finally{enviar.disabled=false;}};
+   dlg.showModal();form.elements.validade_gondola.focus();return;
+  }
   if(btn.dataset.viewDeleteQueima){
    const id=btn.dataset.viewDeleteQueima,reg=queimaRows.find(r=>r.id===id);if(!reg)return;
    if(!await confirmDialog('Excluir Queima e Mapa',`Excluir ${reg.descricao||reg.ean||'produto'} (lote ${reg.lote||'não informado'}) do Queima E do mapa original? A exclusão será registrada na auditoria.`))return;
