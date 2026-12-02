@@ -700,7 +700,8 @@ async function atribuicaoPorSecao(req,actor,body,query){
   }).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))};
 }
 async function enriquecerRegistros(registros, table) {
-  if (!['queima','vencidos','transferencias'].includes(table) || !registros.length) return registros;
+  // V109: Sinalizados também recebe a descrição do catálogo pelo EAN (antes aparecia "Sem descrição cadastrada").
+  if (!['queima','vencidos','transferencias','sinalizacoes'].includes(table) || !registros.length) return registros;
   const eans=[...new Set(registros.map(x=>norm(x.ean)).filter(eanValido))];
   const internos=[...new Set(registros.filter(x=>!eanValido(x.ean)).map(x=>norm(x.codigo_interno)).filter(Boolean))];
   let produtos=[];

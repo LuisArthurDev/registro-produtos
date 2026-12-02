@@ -22,7 +22,8 @@ export function telaRomaneios(ctx, ...args) {
   `<div id="rom-root" class="rom-root"><section class="card card-pad rom-card" id="rom-ativa"></section>
   <section class="card card-pad rom-card" id="rom-pend-card">
    <div class="rom-head"><div><h2>Romaneios pendentes</h2>
-     <p class="footer-hint">Importe a planilha (.xls ou .ods) com Código, Descrição, Quantidade e Romaneio (Validade é opcional). Ao bipar, o site só lança se o código interno do EAN estiver na lista do romaneio.</p></div>
+     <p id="rom-pend-total" class="footer-hint"></p>
+     <p class="footer-hint">Planilha .xls ou .ods com Código, Descrição, Quantidade e Romaneio (Validade é opcional). Ao bipar, só lança se o código interno do EAN estiver na lista do romaneio.</p></div>
     <div class="rom-head-actions"><button id="rom-importar-arquivo" class="primary" type="button">Importar planilha</button>
      <input id="rom-arquivo" type="file" accept=".xls,.ods" hidden>
      <button id="rom-limpar-pendentes" class="btn-outline danger" type="button">Limpar pendentes</button></div></div>
@@ -97,15 +98,32 @@ export function telaRomaneios(ctx, ...args) {
   const selecionados = new Set();
   const notaAtiva = () => (dados?.notas || []).find(n => NOTA_ATIVA.includes(n.situacao)) || null;
   const podeNota = c => c.situacao === 'finalizada' && !c.nota_id;
-  function desenharLista(){
+  // V109: paginação própria (a automática do site voltava para a página 1 a cada atualização de 3 s).
+  const paginas = { pend:{ p:0, n:15 }, hist:{ p:0, n:15 } };
+  function paginar(lista, chave){
+   const pg = paginas[chave], total = Math.max(1, Math.ceil(lista.length / pg.n));
+   pg.p = Math.max(0, Math.min(pg.p, total - 1));
+   const pager = lista.length <= 15 && pg.n === 15 ? '' : `<div class="pager pager-auto rom-pager" data-rom-pag="${chave}">
+    <label>Itens por página <select data-rom-pag-n aria-label="Itens por página">${[15,25,50].map(v => `<option${v === pg.n ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+    <button type="button" class="btn-outline" data-rom-pag-ir="-1"${pg.p === 0 ? ' disabled' : ''}>Anterior</button>
+    <span class="page-info">Página ${pg.p + 1} de ${total} · ${lista.length} registro(s)</span>
+    <button type="button" class="btn-outline" data-rom-pag-ir="1"${pg.p >= total - 1 ? ' disabled' : ''}>Próxima</button></div>`;
+   return { itens:lista.slice(pg.p * pg.n, (pg.p + 1) * pg.n), pager };
+  }
+  let assinaturaHist = '';
+  function desenharLista(forcar){
    const todas = dados?.conferencias || [];
    const lista = aba==='todos' ? todas : todas.filter(c=>c.situacao===aba);
    for (const x of [...selecionados]) if (!todas.some(c => c.id === x && podeNota(c))) selecionados.delete(x);
-   $('#rom-total').textContent = `${lista.length} romaneio(s) · ${todas.filter(c=>c.situacao==='divergencia').length} com divergência`;
-   $('#rom-lista').innerHTML = table(['','Romaneio','Volumes','Conferência Procfit','Unidades','Início','Fim','Situação','Itens'],lista.map(c=>{const [t,k]=SITUACAO[c.situacao]||[c.situacao,''];
-    const marca = podeNota(c) ? `<input type="checkbox" class="row-select" data-rom-sel="${H(c.id)}"${selecionados.has(c.id)?' checked':''} aria-label="Incluir o romaneio ${H(c.romaneio)} na nota">` : '';
-    return `<tr${selecionados.has(c.id)?' class="rom-sel"':''}><td>${marca}</td><td>${H(c.romaneio)}</td><td>${H(c.volumes)}</td><td>${H(c.procfit_conferencia||'—')}</td><td>${H(c.unidades)}</td><td>${dtBR(c.criado_em)}</td><td>${c.finalizado_em?dtBR(c.finalizado_em):'—'}</td><td>${pill(t,k)}${c.nota_id?' '+pill('Na nota','blue'):''}</td><td class="row-actions"><button type="button" class="action-link" data-rom-ver="${H(c.id)}">${detalheId===c.id?'Fechar':'Ver itens'}</button></td></tr>`;}));
+   const assinatura = JSON.stringify([lista.map(c => [c.id, c.situacao, c.unidades, c.nota_id, c.finalizado_em]), aba, detalheId, [...selecionados], paginas.hist]);
    desenharBarraNota();
+   if (!forcar && assinatura === assinaturaHist) return;   // sem mudança: não redesenha (mantém página e marcações)
+   assinaturaHist = assinatura;
+   $('#rom-total').textContent = `${lista.length} romaneio(s) · ${todas.filter(c=>c.situacao==='divergencia').length} com divergência`;
+   const { itens:pagina, pager } = paginar(lista, 'hist');
+   $('#rom-lista').innerHTML = table(['','Romaneio','Volumes','Conferência Procfit','Unidades','Início','Fim','Situação','Itens'],pagina.map(c=>{const [t,k]=SITUACAO[c.situacao]||[c.situacao,''];
+    const marca = podeNota(c) ? `<input type="checkbox" class="row-select" data-rom-sel="${H(c.id)}"${selecionados.has(c.id)?' checked':''} aria-label="Incluir o romaneio ${H(c.romaneio)} na nota">` : '';
+    return `<tr${selecionados.has(c.id)?' class="rom-sel"':''}><td>${marca}</td><td>${H(c.romaneio)}</td><td>${H(c.volumes)}</td><td>${H(c.procfit_conferencia||'—')}</td><td>${H(c.unidades)}</td><td>${dtBR(c.criado_em)}</td><td>${c.finalizado_em?dtBR(c.finalizado_em):'—'}</td><td>${pill(t,k)}${c.nota_id?' '+pill('Na nota','blue'):''}</td><td class="row-actions"><button type="button" class="action-link" data-rom-ver="${H(c.id)}">${detalheId===c.id?'Fechar':'Ver itens'}</button></td></tr>`;})) + pager;
   }
   function desenharBarraNota(){
    const disponiveis = (dados?.conferencias || []).filter(podeNota), bloqueada = !!notaAtiva();
@@ -174,25 +192,24 @@ export function telaRomaneios(ctx, ...args) {
 
   function desenharPendentes(){
    const pend = dados?.pendentes || [], ativa = dados?.ativa;
-   const assinatura = JSON.stringify([pend.map(p => [p.id, p.importado_itens, p.importado_unidades, p.importado_em]), !!ativa, detalhePend]);
+   const assinatura = JSON.stringify([pend.map(p => [p.id, p.importado_itens, p.importado_unidades, p.importado_em]), !!ativa, detalhePend, paginas.pend]);
    if (assinatura === assinaturaPend) return;           // não redesenha a cada 3 s (apagaria os volumes sendo digitados)
    assinaturaPend = assinatura;
    $('#rom-limpar-pendentes').hidden = !pend.length;
-   $('#rom-pendentes').innerHTML = !pend.length ? '<div class="rom-vazio">Nenhum romaneio pendente. Toque em <strong>Importar planilha</strong> para trazer a lista.</div>' :
-    `<p class="rom-contagem">${pend.length} romaneio(s) pendente(s)</p>` +
-    (ativa ? '<div class="notice warn rom-aviso">Há uma conferência em andamento. Finalize ou cancele antes de abrir outro romaneio.</div>' : '') +
-    `<div class="rom-pend-grid">${pend.map(p => `<article class="rom-pend${detalhePend === p.id ? ' is-open' : ''}">
-     <header class="rom-pend-top"><div><span class="rom-rotulo">Romaneio</span><strong class="rom-numero">${H(p.romaneio)}</strong></div>
-      <button type="button" class="rom-x" data-rom-pend-cancelar="${H(p.id)}" data-romaneio="${H(p.romaneio)}" title="Cancelar pendente" aria-label="Cancelar o romaneio ${H(p.romaneio)}">✕</button></header>
-     <div class="rom-pend-stats"><span><b>${H(p.importado_itens)}</b> produto(s)</span><span><b>${H(p.importado_unidades)}</b> unidade(s)</span></div>
-     <p class="rom-pend-origem">${p.importado_em ? `Importado ${dtBR(p.importado_em)}` : 'Importado'}${p.importado_arquivo ? `<br><span title="${H(p.importado_arquivo)}">${H(p.importado_arquivo)}</span>` : ''}</p>
-     <form class="rom-abrir" data-rom-abrir="${H(p.id)}">
-      <label class="rom-field">Volumes<input name="volumes" type="number" inputmode="numeric" min="1" max="9999" step="1" required placeholder="Ex.: 2"${ativa ? ' disabled' : ''}></label>
-      <button class="primary" type="submit"${ativa ? ' disabled' : ''}>Conferir</button></form>
-     <button type="button" class="btn-outline rom-ver" data-rom-pend-ver="${H(p.id)}" aria-expanded="${detalhePend === p.id}">${detalhePend === p.id ? 'Fechar itens' : 'Ver itens'}</button>
-    </article>`).join('')}</div>`;
+   $('#rom-pend-total').textContent = `${pend.length} romaneio(s) pendente(s) · ${pend.reduce((s, p) => s + Number(p.importado_unidades || 0), 0)} unidade(s)`;
+   const { itens:pagina, pager } = paginar(pend, 'pend');
+   const trava = ativa ? ' disabled' : '';
+   $('#rom-pendentes').innerHTML = (ativa && pend.length ? '<div class="notice warn rom-aviso">Há uma conferência em andamento. Finalize ou cancele antes de abrir outro romaneio.</div>' : '') +
+    (!pend.length ? '<div class="rom-vazio">Nenhum romaneio pendente. Toque em <strong>Importar planilha</strong> para trazer a lista.</div>' :
+    table(['Romaneio','Produtos','Unidades','Importado em','Volumes e conferir','Itens'], pagina.map(p => `<tr${detalhePend === p.id ? ' class="rom-sel"' : ''}>
+     <td><strong>${H(p.romaneio)}</strong></td><td>${H(p.importado_itens)}</td><td>${H(p.importado_unidades)}</td>
+     <td>${p.importado_em ? dtBR(p.importado_em) : '—'}</td>
+     <td><form class="rom-abrir-linha" data-rom-abrir="${H(p.id)}">
+      <input name="volumes" type="number" inputmode="numeric" min="1" max="9999" step="1" required placeholder="Volumes" aria-label="Volumes do romaneio ${H(p.romaneio)}"${trava}>
+      <button class="primary" type="submit"${trava}>Conferir</button></form></td>
+     <td class="row-actions"><button type="button" class="action-link" data-rom-pend-ver="${H(p.id)}">${detalhePend === p.id ? 'Fechar' : 'Ver itens'}</button>
+      <button type="button" class="action-link danger-text" data-rom-pend-cancelar="${H(p.id)}" data-romaneio="${H(p.romaneio)}">Cancelar</button></td></tr>`)) + pager);
   }
-
   async function verPendente(id){
    const box = $('#rom-pend-detalhe');
    if (detalhePend === id){ detalhePend = null; box.innerHTML = ''; desenharPendentes(); return; }
@@ -335,6 +352,17 @@ export function telaRomaneios(ctx, ...args) {
    if (!el){ el = document.createElement('div'); el.id = 'rom-msg'; el.className = 'notice warn'; document.querySelector('#rom-finalizar')?.parentElement?.after(el); }
    el.textContent = msg; el.hidden = !msg;
   }
+  // Paginação (pendentes e histórico): Anterior/Próxima e itens por página.
+  $('#rom-root').addEventListener('click', e => {
+   const b = e.target.closest('[data-rom-pag-ir]'); if (!b || b.disabled) return;
+   const k = b.closest('[data-rom-pag]').dataset.romPag; paginas[k].p += Number(b.dataset.romPagIr);
+   if (k === 'pend'){ assinaturaPend = ''; desenharPendentes(); } else desenharLista(true);
+  });
+  $('#rom-root').addEventListener('change', e => {
+   const s = e.target.closest('[data-rom-pag-n]'); if (!s) return;
+   const k = s.closest('[data-rom-pag]').dataset.romPag; paginas[k] = { p:0, n:Number(s.value) };
+   if (k === 'pend'){ assinaturaPend = ''; desenharPendentes(); } else desenharLista(true);
+  });
   $('#rom-lista').addEventListener('change', e => {
    const c = e.target.closest('[data-rom-sel]'); if (!c) return;
    if (c.checked) selecionados.add(c.dataset.romSel); else selecionados.delete(c.dataset.romSel);
@@ -367,7 +395,7 @@ export function telaRomaneios(ctx, ...args) {
    ocupado = false; await carregar();
   });
   for (const b of document.querySelectorAll('[data-rom-aba]')) b.onclick = () => { aba=b.dataset.romAba;
-   document.querySelectorAll('[data-rom-aba]').forEach(x=>x.setAttribute('aria-pressed',String(x===b))); desenharLista(); };
+   document.querySelectorAll('[data-rom-aba]').forEach(x=>x.setAttribute('aria-pressed',String(x===b))); paginas.hist.p = 0; desenharLista(); };
   $('#rom-limpar').onclick = async () => {
    if (!await confirmDialog('Limpar romaneios feitos','Tirar da lista todos os romaneios finalizados, com divergência e cancelados? Os registros ficam guardados no histórico.')) return;
    try { const r = await request('/romaneios/limpar',{method:'POST',body:{}}); toast(`${r.limpos} romaneio(s) retirados da lista.`); } catch (e) { toast(e.message,true); }

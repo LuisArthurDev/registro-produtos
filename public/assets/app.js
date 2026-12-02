@@ -185,7 +185,7 @@ function table(headers,rows){if(!rows.length)return empty();return `<div class="
 function paginarTabelasSimples(){
  const content=$('#content');if(!content)return;
  for(const wrap of content.querySelectorAll('.table-wrap')){
-   if(wrap.dataset.paginado||wrap.closest('#maps-table,#compare-table,#ctrl-list,#gen-list,#tv-list,#transfer-list,#view-table'))continue;
+   if(wrap.dataset.paginado||wrap.closest('#maps-table,#compare-table,#ctrl-list,#gen-list,#tv-list,#transfer-list,#view-table,#rom-pendentes,#rom-lista'))continue;
    const trs=[...wrap.querySelectorAll('tbody > tr')];if(!trs.length)continue;
    wrap.dataset.paginado='1';let page=0;
    const foot=document.createElement('div');foot.className='pager pager-auto';

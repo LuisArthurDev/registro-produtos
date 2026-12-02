@@ -58,6 +58,18 @@ Aba **Romaneios** no Painel Conferente (só perfil administrador da loja). Subst
 - Cache: `registro-validades-v104-romaneio-botoes-e-sql-049`.
 
 
+## V109 — pendentes em tabela e Sinalizados
+
+- **Romaneios pendentes:**
+  - Viram uma tabela igual à do Histórico: Romaneio, Produtos, Unidades, Importado em, Volumes + Conferir, Ver itens/Cancelar.
+  - O nome do arquivo importado não aparece mais.
+- **Paginação própria** nas tabelas de pendentes e do Histórico:
+  - 15/25/50 por página;
+  - mantém a página quando a tela se atualiza a cada 3 s;
+  - a paginação automática do site ignora `#rom-pendentes` e `#rom-lista`.
+- **Sinalizados:** `enriquecerRegistros` passa a incluir `sinalizacoes`, então a descrição vem do catálogo pelo EAN. Antes aparecia "Sem descrição cadastrada".
+- Sem SQL nova. Cache: `registro-validades-v109-pendentes-tabela-sinalizados`.
+
 ## V108 — Gerar nota
 
 - Rodar no Supabase: `supabase/051_romaneio_notas_v108.sql`. Ela cria:

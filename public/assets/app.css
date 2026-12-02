@@ -1135,3 +1135,16 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 .rom-nota-barra .primary:disabled{opacity:.45;cursor:not-allowed}
 #rom-lista tr.rom-sel td{background:#123040}
 @media(max-width:580px){.rom-nota-barra .primary{width:100%}}
+/* V109 — Romaneios pendentes em tabela (igual ao Histórico), com Volumes largo. */
+.rom-abrir-linha{display:flex;gap:8px;align-items:center;min-width:250px}
+.rom-abrir-linha input{width:130px;min-width:130px;flex:0 0 130px;min-height:40px;padding:8px 12px}
+.rom-abrir-linha .primary{min-height:40px;padding:8px 16px;justify-content:center;white-space:nowrap}
+.rom-abrir-linha :disabled{opacity:.5;cursor:not-allowed}
+#rom-pendentes tr.rom-sel td{background:#123040}
+.rom-pager{margin-top:12px}
+@media(max-width:580px){.rom-abrir-linha{min-width:210px}.rom-abrir-linha input{width:100px;min-width:100px;flex-basis:100px}}#rom-pendentes table{table-layout:auto;width:100%}
+#rom-pendentes td:nth-child(5),#rom-pendentes th:nth-child(5){width:1%;white-space:nowrap}
+#rom-pendentes td:nth-child(6),#rom-pendentes th:nth-child(6){min-width:190px;white-space:nowrap}
+#rom-pendentes td:nth-child(6).row-actions{display:table-cell;max-width:none}
+#rom-pendentes td:nth-child(6) .action-link{display:inline-flex}
+#rom-pendentes .rom-abrir-linha{min-width:270px}
