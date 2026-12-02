@@ -5,7 +5,7 @@ import { inicioCicloMapa, fimCicloMapa } from './ciclo-mapa.js';
 import { elegivelTentativaVenda } from '../public/assets/tentativa.js';
 import { chaveSecao, secaoPadraoIgnorada, secaoNaoVisivel } from './secoes.js';
 import { ordenarSugestoesQueima } from './sugestoes-queima.js';
-import { romaneiosUsuario, romaneiosAgente } from './romaneios.js';
+import { romaneiosUsuario, romaneiosAgente } from './_lib/romaneios.js'; // em _lib: arquivo em api/ com nome de rota vira função própria no Vercel (V102)
 
 import { urlBase, secret, bad, norm, json, db, rows, one, parametrosPaginacaoCompleta, requestBody } from './_lib/supabase.js';
 import { normalizarNome, eanValido, dataValida, hojeSaoPaulo, limiteMinimoQueima, prazoInsuficienteParaQueima, validadeVencidaParaQueima, validarRegistroQueima, validarPrazoQueima, matriculaNormalizada } from './_lib/regras.js';

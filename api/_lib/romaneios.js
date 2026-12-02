@@ -3,9 +3,9 @@
  * Programa ponte (PC da loja, chave própria em X-Agente-Token): busca a próxima ação, lança no Procfit e devolve o resultado.
  * Nenhuma rota daqui altera mapas, Queima, estoque ou saldo. */
 import { randomBytes } from 'node:crypto';
-import { bad, norm, sha, db, rows, one } from './_lib/supabase.js';
-import { eanValido, dataValida } from './_lib/regras.js';
-import { audit } from './_lib/acesso.js';
+import { bad, norm, sha, db, rows, one } from './supabase.js';
+import { eanValido, dataValida } from './regras.js';
+import { audit } from './acesso.js';
 
 export const ATIVAS = ['abrindo','aberta','finalizando','erro'];
 const FEITAS = ['finalizada','divergencia','cancelada'];

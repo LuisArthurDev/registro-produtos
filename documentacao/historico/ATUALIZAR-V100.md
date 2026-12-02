@@ -33,3 +33,10 @@ Aba **Romaneios** no Painel Conferente (só perfil administrador da loja). Subst
 - Aba Romaneios: o campo **Validade** saiu do celular, porque o Procfit completa a validade pelo lote. A API continua aceitando a validade como opcional.
 - Cache: `registro-validades-v101-romaneio-sem-validade`.
 
+
+## V102
+
+- A aba Romaneios aparecia vazia porque `/api/romaneios` respondia 500 em produção. O motivo: o Vercel transforma cada arquivo de `api/` em uma função própria, e o arquivo `api/romaneios.js` tomava o lugar da rewrite para `api/index.js`.
+- O módulo foi movido para `api/_lib/romaneios.js`. Um teste novo impede que um arquivo solto em `api/` tenha o mesmo nome de uma rota chamada pelas telas.
+- Cache: `registro-validades-v102-corrige-rota-romaneios`.
+

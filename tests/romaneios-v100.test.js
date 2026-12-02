@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync, readdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import handler from '../api/index.js';
-import {modoDoCodigo, proximaAcao} from '../api/romaneios.js';
+import {modoDoCodigo, proximaAcao} from '../api/_lib/romaneios.js';
 import {modoDoCodigo as modoTela} from '../public/assets/telas/romaneios.js';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const ADM='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',CONF='cccccccc-cccc-4ccc-8ccc-cccccccccccc',ITEM='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
@@ -144,4 +144,13 @@ test('V100: aba Romaneios no Painel Conferente (menu, rota só do admin) e SQL 0
  assert.match(sql,/CREATE UNIQUE INDEX IF NOT EXISTS uq_romaneio_conferencia_ativa/);
  assert.match(sql,/romaneio_item_f2_lote CHECK \(modo='F1' OR lote IS NOT NULL\)/);
  assert.match(sql,/token_hash text NOT NULL UNIQUE/);
+});
+
+// V102: no Vercel, todo arquivo em api/ vira uma função própria e "ganha" da rewrite para api/index.js.
+// api/romaneios.js fazia /api/romaneios responder 500 em produção (a aba Romaneios ficava vazia).
+test('V102: nenhum arquivo solto em api/ tem o nome de uma rota chamada pela tela',()=>{
+ const soltos=readdirSync(new URL('../api/',import.meta.url)).filter(f=>f.endsWith('.js')&&f!=='index.js').map(f=>f.slice(0,-3));
+ const telas=readdirSync(new URL('../public/assets/telas/',import.meta.url)).map(f=>read('public/assets/telas/'+f)).join('\n')+read('public/assets/app.js');
+ for (const nome of soltos) assert.doesNotMatch(telas,new RegExp(`request\\(['\`]/${nome}['\`?]`),`api/${nome}.js engoliria /api/${nome}`);
+ assert.ok(!soltos.includes('romaneios')&&!soltos.includes('agente'));
 });
