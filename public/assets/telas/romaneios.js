@@ -197,19 +197,28 @@ export function telaRomaneios(ctx, ...args) {
   $('#rom-lista').addEventListener('click', e => { const b = e.target.closest('[data-rom-ver]'); if (b) verItens(b.dataset.romVer); });
 
   // ------------------------------------------------ V106: romaneios importados (pendentes)
-  /** Lista importada × itens bipados (soma por código interno; itens retirados não contam). */
+  /** Lista importada × itens bipados (soma por código interno).
+   * V114: só conta como conferido o que o Procfit confirmou (No Procfit). Item com erro nunca dá OK; enviando aparece à parte. */
   function tabelaImportado(importado, itens){
-   const bip = new Map();
-   for (const i of itens || []) if (i.situacao !== 'cancelado' && i.codigo_interno){ const k = codigoInterno(i.codigo_interno); bip.set(k, (bip.get(k) || 0) + Number(i.quantidade || 0)); }
+   const soma = { lancado:new Map(), pendente:new Map(), erro:new Map() };
+   for (const i of itens || []){
+    const m = soma[i.situacao]; if (!m || !i.codigo_interno) continue;
+    const k = codigoInterno(i.codigo_interno); m.set(k, (m.get(k) || 0) + Number(i.quantidade || 0));
+   }
    const temValidade = importado.some(x => x.validade);
    let total = 0, bipado = 0;
    const linhas = importado.map(x => {
-    const q = Number(x.quantidade || 0), b = bip.get(codigoInterno(x.codigo_interno)) || 0; total += q; bipado += Math.min(b, q);
-    const st = b === q ? pill('OK','green') : b > q ? pill(`Sobra ${b - q}`,'amber') : b ? pill(`Falta ${q - b}`,'red') : pill('Falta','');
-    return `<tr><td>${H(x.codigo_interno)}</td><td>${H(x.descricao || '—')}</td>${temValidade ? `<td>${x.validade ? dataBR(x.validade) : '—'}</td>` : ''}<td>${H(q)}</td><td>${H(b)}</td><td>${st}</td></tr>`;
+    const k = codigoInterno(x.codigo_interno), q = Number(x.quantidade || 0);
+    const b = soma.lancado.get(k) || 0, env = soma.pendente.get(k) || 0, err = soma.erro.get(k) || 0;
+    total += q; bipado += Math.min(b, q);
+    const st = err ? pill(`Erro (${err})`,'red') : env ? pill(`Enviando ${env}…`,'amber')
+     : b === q ? pill('OK','green') : b > q ? pill(`Sobra ${b - q}`,'amber') : b ? pill(`Falta ${q - b}`,'red') : pill('Falta','');
+    const eans = Array.isArray(x.eans) && x.eans.length ? x.eans.map(e => `<small class="rom-ean">EAN ${H(e)}</small>`).join('<br>') : '<small class="footer-hint">EAN não cadastrado no site</small>';
+    const extra = [env ? `${env} enviando` : '', err ? `${err} com erro` : ''].filter(Boolean).join(' · ');
+    return `<tr><td>${H(x.codigo_interno)}<br>${eans}</td><td>${H(x.descricao || '—')}</td>${temValidade ? `<td>${x.validade ? dataBR(x.validade) : '—'}</td>` : ''}<td>${H(q)}</td><td>${H(b)}${extra ? `<br><small class="footer-hint">${extra}</small>` : ''}</td><td>${st}</td></tr>`;
    });
-   return `<h3>Lista importada · ${bipado} de ${total} unidade(s) conferida(s)</h3>` +
-    table(['Cód. interno','Descrição', ...(temValidade ? ['Validade'] : []), 'Quantidade','Bipado','Situação'], linhas);
+   return `<h3>Lista importada · ${bipado} de ${total} unidade(s) conferida(s) no Procfit</h3>` +
+    table(['Cód. interno / EAN','Descrição', ...(temValidade ? ['Validade'] : []), 'Quantidade','No Procfit','Situação'], linhas);
   }
 
   function desenharPendentes(){
@@ -351,7 +360,7 @@ export function telaRomaneios(ctx, ...args) {
    if (!c || !botao || botao.disabled) return;
    const perguntas = {
     'rom-finalizar':['Finalizar no Procfit',`O programa do PC vai ler o Diverg. e gravar (Ctrl+G) o romaneio ${c.romaneio}. Se houver divergência, ele grava do mesmo jeito e o romaneio fica com o selo "Diverg.".`],
-    'rom-cancelar':['Cancelar conferência',`Cancelar o romaneio ${c.romaneio} no site? Itens ainda não lançados deixam de ser enviados. O que já está no Procfit continua lá: confira a tela no PC.`]
+    'rom-cancelar':['Cancelar conferência',`Cancelar o romaneio ${c.romaneio} no site? Itens ainda não lançados deixam de ser enviados e o programa do PC aperta o X (Cancelar) no Procfit.`]
    };
    if (perguntas[botao.id]){
     const dlg = document.querySelector('#confirm-dialog');
@@ -407,7 +416,7 @@ export function telaRomaneios(ctx, ...args) {
   $('#rom-nota').addEventListener('click', async e => {
    const b = e.target.closest('[data-rom-nota]'); if (!b || b.disabled) return;
    const tipo = b.dataset.romNota;
-   if (tipo === 'cancelar' && !await confirmDialog('Cancelar nota','Cancelar esta nota no site? Os romaneios voltam a poder entrar em outra nota. O que já foi digitado no Procfit continua lá: confira a tela no PC.')) return;
+   if (tipo === 'cancelar' && !await confirmDialog('Cancelar nota','Cancelar esta nota no site? Os romaneios voltam a poder entrar em outra nota e o programa do PC aperta o X (Cancelar) na Geração de Notas do Procfit.')) return;
    if (tipo === 'retomar' && !await confirmDialog('Tentar de novo','O programa vai fazer tudo de novo (Ctrl+I e todos os romaneios). Antes, descarte no Procfit o registro que ficou pela metade. Continuar?')) return;
    b.disabled = true;
    try { await request(`/romaneios/notas/${tipo}`,{method:'POST',body:{id:b.dataset.id}});

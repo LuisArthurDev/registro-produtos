@@ -22,6 +22,11 @@ export function modoDoCodigo(codigo){
 }
 const id = (v, nome='Identificador') => { const x = norm(v); if (!UUID.test(x)) throw bad(`${nome} inválido.`, 422); return x; };
 const agora = () => new Date().toISOString();
+/* V110: cancelado no site depois de ir ao Procfit → o programa do PC aperta o X (Cancelar) da barra do Procfit.
+ * Sem coluna nova: a mensagem marca o pedido, e só vale por FECHAR_MS (um cancelamento antigo não aperta X depois). */
+export const FECHAR_MSG = 'Cancelado no site. O programa do PC vai apertar o X no Procfit.';
+export const FECHAR_MS = 30 * 60000;
+const desde = () => new Date(Date.now() - FECHAR_MS).toISOString();
 
 async function conferencia(loja, conferenciaId){
  const c = await one('romaneio_conferencias', { id:`eq.${id(conferenciaId,'Conferência')}`, loja_id:`eq.${loja}` });
@@ -48,6 +53,23 @@ function estadoAgente(a){
 export function codigoInterno(v){
  const s = norm(v).replace(/\.0+$/, '');
  return /^\d{1,20}$/.test(s) ? s.replace(/^0+(?=\d)/, '') : '';
+}
+
+/** V114: completa a lista importada com o(s) EAN(s) do cadastro de produtos do site, pelo código interno. */
+export async function comEans(importado){
+ if (!Array.isArray(importado) || !importado.length) return importado || null;
+ const codigos = [...new Set(importado.map(x => codigoInterno(x?.codigo_interno)).filter(Boolean))];
+ const eans = new Map();
+ for (let i = 0; i < codigos.length; i += 65){
+  const achados = await rows('produtos', { codigo_interno:`in.(${codigos.slice(i, i + 65).join(',')})`, select:'ean,codigo_interno' }, 300, 5);
+  for (const p of achados || []){
+   const k = codigoInterno(p.codigo_interno), e = norm(p.ean);
+   if (!k || !e) continue;
+   if (!eans.has(k)) eans.set(k, []);
+   if (!eans.get(k).includes(e)) eans.get(k).push(e);
+  }
+ }
+ return importado.map(x => ({ ...x, eans:eans.get(codigoInterno(x?.codigo_interno)) || [] }));
 }
 
 /** V106: valida a lista de um romaneio importado. Produto repetido soma a quantidade. */
@@ -162,7 +184,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
    rows('romaneio_notas', { loja_id:`eq.${loja}`, order:'criado_em.desc', select:'id,situacao,romaneios,mensagem,criado_em,lancada_em,concluida_em' }, 10, 1)
   ]);
   const ativa = lista.find(c => ATIVAS.includes(c.situacao)) || null;
-  const itens = ativa ? await itensDe(ativa.id) : [];
+  const [itens, importadoAtiva] = ativa ? await Promise.all([itensDe(ativa.id), comEans(ativa.importado)]) : [[], null];
   const feitas = lista.filter(c => !ATIVAS.includes(c.situacao) && c.situacao !== 'pendente');
   const contagem = await (async () => {
    const ids = feitas.map(c => c.id);
@@ -177,7 +199,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   const resumo = c => ({ importado_itens:Array.isArray(c.importado) ? c.importado.length : 0,
    com_validade:validades(c).length, validade_mais_proxima:validades(c)[0] || null,
    importado_unidades:Array.isArray(c.importado) ? c.importado.reduce((s, x) => s + Number(x.quantidade || 0), 0) : 0 });
-  return { sucesso:true, agente:estadoAgente(agente), ativa:ativa ? { ...ativa, itens } : null,
+  return { sucesso:true, agente:estadoAgente(agente), ativa:ativa ? { ...ativa, importado:importadoAtiva, itens } : null,
    notas:notas.filter(n => NOTA_ATIVAS.includes(n.situacao) || n.situacao === 'lancada' || Date.now() - Date.parse(n.criado_em) < 86400000),
    pendentes:lista.filter(c => c.situacao === 'pendente').map(c => ({ id:c.id, romaneio:c.romaneio, situacao:c.situacao,
     importado_em:c.importado_em, criado_em:c.criado_em, ...resumo(c) }))
@@ -197,7 +219,10 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   return { sucesso:true };
  }
  if (pathname === '/romaneios/notas/cancelar' && req.method === 'POST'){
-  const n = await notaMudar(loja, body.id, ['pendente','erro','gerando','lancada'], { situacao:'cancelada' });
+  const antes = await one('romaneio_notas', { id:`eq.${id(body.id,'Nota')}`, loja_id:`eq.${loja}`, select:'situacao' });
+  // Pendente nunca foi ao Procfit; as outras já digitaram algo na Geração de Notas → o PC aperta o X.
+  const n = await notaMudar(loja, body.id, ['pendente','erro','gerando','lancada'],
+   { situacao:'cancelada', mensagem:antes && antes.situacao !== 'pendente' ? FECHAR_MSG : null });
   await db('romaneio_conferencias', { method:'PATCH', params:{ loja_id:`eq.${loja}`, nota_id:`eq.${n.id}` }, body:{ nota_id:null } });
   await audit(actor, 'romaneio_nota_cancelar', { romaneios:n.romaneios?.length || 0 });
   return { sucesso:true };
@@ -310,7 +335,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
    return { sucesso:true };
   }
   if (!ATIVAS.includes(c.situacao)) throw bad('Esta conferência já terminou.', 409);
-  await mudar(loja, c.id, ATIVAS, { situacao:'cancelada', mensagem:'Cancelada no site. Confira a tela do Procfit.' });
+  await mudar(loja, c.id, ATIVAS, { situacao:'cancelada', mensagem:FECHAR_MSG });
   await db('romaneio_itens', { method:'PATCH', params:{ conferencia_id:`eq.${c.id}`, situacao:'eq.pendente' }, body:{ situacao:'cancelado' } });
   await audit(actor, 'romaneio_cancelar', { romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia });
   return { sucesso:true };
@@ -320,7 +345,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   const c = await conferencia(loja, typeof query?.get === 'function' ? query.get('conferencia_id') : query?.conferencia_id);
   return { sucesso:true, conferencia:{ id:c.id, romaneio:c.romaneio, volumes:c.volumes, situacao:c.situacao,
    procfit_conferencia:c.procfit_conferencia, mensagem:c.mensagem, criado_em:c.criado_em, finalizado_em:c.finalizado_em,
-   importado:c.importado || null, importado_em:c.importado_em || null, importado_arquivo:c.importado_arquivo || null }, itens:await itensDe(c.id) };
+   importado:await comEans(c.importado), importado_em:c.importado_em || null, importado_arquivo:c.importado_arquivo || null }, itens:await itensDe(c.id) };
  }
 
  if (pathname === '/romaneios/limpar' && req.method === 'POST'){
@@ -379,6 +404,13 @@ function esperadoValido(lista){
 export async function romaneiosAgente(req, pathname, body){
  const loja = await autenticarAgente(req);
  if (pathname === '/agente/romaneios/proximo' && req.method === 'GET'){
+  // V110: primeiro o X de um cancelamento recente (antes de abrir outra conferência por cima).
+  const fConf = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:'eq.cancelada', mensagem:`eq.${FECHAR_MSG}`,
+   atualizado_em:`gte.${desde()}`, order:'atualizado_em.asc', select:'id,romaneio' });
+  if (fConf) return { sucesso:true, acao:'fechar', ativa:false, fechar:{ alvo:'conferencia', id:fConf.id, romaneio:fConf.romaneio } };
+  const fNota = await one('romaneio_notas', { loja_id:`eq.${loja}`, situacao:'eq.cancelada', mensagem:`eq.${FECHAR_MSG}`,
+   atualizado_em:`gte.${desde()}`, order:'atualizado_em.asc', select:'id' });
+  if (fNota) return { sucesso:true, acao:'fechar', ativa:false, fechar:{ alvo:'nota', id:fNota.id } };
   const conf = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${ATIVAS.join(',')})`, order:'criado_em.asc' });
   // V103: "ativa" diz ao programa se ainda há conferência em andamento (ele bloqueia o PC enquanto houver).
   if (!conf){
@@ -390,6 +422,16 @@ export async function romaneiosAgente(req, pathname, body){
   if (conf.situacao === 'erro') return { sucesso:true, acao:'nada', ativa:true, pausado:true, mensagem:conf.mensagem };
   const itens = conf.situacao === 'abrindo' ? [] : await itensDe(conf.id);
   return { sucesso:true, ativa:true, ...proximaAcao(conf, itens) };
+ }
+ if (pathname === '/agente/romaneios/fechado' && req.method === 'POST'){  // V110: X apertado (ou não) no Procfit
+  const alvo = norm(body.alvo), mensagem = norm(body.mensagem).slice(0, 900);
+  if (!['conferencia','nota'].includes(alvo)) throw bad('Alvo inválido.', 422);
+  const tabela = alvo === 'nota' ? 'romaneio_notas' : 'romaneio_conferencias';
+  const texto = body.sucesso === true ? `Cancelado no site; X apertado no Procfit.${mensagem ? ' ' + mensagem : ''}`
+   : `Cancelado no site, mas o programa do PC não apertou o X: ${mensagem || 'motivo não informado'}. Confira o Procfit.`;
+  await db(tabela, { method:'PATCH', params:{ id:`eq.${id(body.id, 'Identificador')}`, loja_id:`eq.${loja}`, situacao:'eq.cancelada', mensagem:`eq.${FECHAR_MSG}` },
+   body:{ mensagem:texto, atualizado_em:agora() } });
+  return { sucesso:true };
  }
  if (pathname === '/agente/romaneios/nota' && req.method === 'POST'){     // V108: etapa = inicio | fim
   const etapa = norm(body.etapa), mensagem = norm(body.mensagem).slice(0, 1000) || null;

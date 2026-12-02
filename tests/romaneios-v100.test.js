@@ -298,6 +298,37 @@ test('V108: programa do PC recebe a nota sem conferência ativa e avisa início/
  }finally{e.close();}
 });
 
+test('V113: cancelar no site depois do Procfit faz o PC apertar o X (conferência e nota); pendente não',async()=>{
+ const H={'x-agente-token':chaveAgente},MSG='Cancelado no site. O programa do PC vai apertar o X no Procfit.';
+ let e=ambiente({ativa:conf('aberta')});try{
+  assert.equal((await e.call('romaneios/cancelar','POST',{conferencia_id:CONF})).statusCode,200);
+  const b=e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').at(-1).body;
+  assert.deepEqual([b.situacao,b.mensagem],['cancelada',MSG]);
+ }finally{e.close();}
+ e=ambiente({ativa:conf('cancelada',{mensagem:MSG})});try{
+  const p=await e.call('agente/romaneios/proximo','GET',{},H);
+  assert.equal(p.data.acao,'fechar');assert.deepEqual(p.data.fechar,{alvo:'conferencia',id:CONF,romaneio:'22966802'});
+  const q=e.chamadas.find(c=>c.table==='romaneio_conferencias'&&c.method==='GET').q;
+  assert.equal(q.get('mensagem'),`eq.${MSG}`);assert.match(q.get('atualizado_em'),/^gte\./,'cancelamento antigo não aperta X');
+  assert.equal((await e.call('agente/romaneios/fechado','POST',{alvo:'conferencia',id:CONF,sucesso:true},H)).statusCode,200);
+  const f=e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').at(-1);
+  assert.match(f.body.mensagem,/X apertado/);assert.equal(f.q.get('mensagem'),`eq.${MSG}`);
+  assert.equal((await e.call('agente/romaneios/fechado','POST',{alvo:'x',id:CONF},H)).statusCode,422);
+ }finally{e.close();}
+ e=ambiente({nota:{id:NOTA,situacao:'lancada',romaneios:['1']}});try{
+  assert.equal((await e.call('romaneios/notas/cancelar','POST',{id:NOTA})).statusCode,200);
+  assert.equal(e.chamadas.filter(c=>c.table==='romaneio_notas'&&c.method==='PATCH').at(-1).body.mensagem,MSG);
+ }finally{e.close();}
+ e=ambiente({nota:{id:NOTA,situacao:'pendente',romaneios:['1']}});try{
+  assert.equal((await e.call('romaneios/notas/cancelar','POST',{id:NOTA})).statusCode,200);
+  assert.equal(e.chamadas.filter(c=>c.table==='romaneio_notas'&&c.method==='PATCH').at(-1).body.mensagem,null,'pendente nunca foi ao Procfit');
+ }finally{e.close();}
+ e=ambiente({nota:{id:NOTA,situacao:'cancelada',mensagem:MSG,romaneios:['1']}});try{
+  const p=await e.call('agente/romaneios/proximo','GET',{},H);
+  assert.equal(p.data.acao,'fechar');assert.deepEqual(p.data.fechar,{alvo:'nota',id:NOTA});
+ }finally{e.close();}
+});
+
 test('V108: SQL 051 cria a fila de notas (uma ativa por loja)',()=>{
  const s=read('supabase/051_romaneio_notas_v108.sql');
  assert.match(s,/romaneio_notas/);assert.match(s,/uq_romaneio_nota_ativa/);assert.match(s,/nota_id uuid/);assert.match(s,/ENABLE ROW LEVEL SECURITY/);
