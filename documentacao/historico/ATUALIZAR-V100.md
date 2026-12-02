@@ -9,7 +9,8 @@ Aba **Romaneios** no Painel Conferente (só perfil administrador da loja). Subst
 
 1. **Nova conferência:** Romaneio + Volumes. O programa do PC dá Ctrl+I e preenche *Estoque Transferência (Romaneio)* e *Volumes*.
 2. **Itens:** Quantidade (vai em *Qtde Digit*) e depois o código:
-   - **EAN** (8 a 14 números) → F2-Conf.(Manual), com **lote** e **validade** informados no celular. O produto aparece pelo catálogo do site.
+   - **EAN** (8 a 14 números) → F2-Conf.(Manual), com **lote** informado no celular. A **validade é opcional**: o Procfit
+     costuma completá-la pelo lote. Se informada, o programa digita `ddmmaaaa` sem barras. O produto aparece pelo catálogo do site.
    - **Etiqueta `L` + 10 números** (ex.: `L0001661386`) → F1-Coleta. O Procfit preenche produto, lote e validade.
    - Cada item vai na hora para o Procfit (ao vivo). Situação: *Enviando… → No Procfit* ou *Erro*. Pendente pode ser retirado; com erro pode ser reenviado.
 3. **Finalizar (Ctrl+G):** o programa lança o que faltar, lê o **Diverg.** (seta azul copia, X fecha) e dá **Ctrl+G sempre**.

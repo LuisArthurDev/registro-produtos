@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS public.romaneio_itens (
  criado_em timestamptz NOT NULL DEFAULT now(),
  processado_em timestamptz,
  UNIQUE (conferencia_id, seq),
- CONSTRAINT romaneio_item_f2_completo CHECK (modo='F1' OR (lote IS NOT NULL AND validade IS NOT NULL))
+ -- F2 exige lote; a validade é opcional porque o Procfit costuma completá-la pelo lote.
+ CONSTRAINT romaneio_item_f2_lote CHECK (modo='F1' OR lote IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS idx_romaneio_itens_fila ON public.romaneio_itens(conferencia_id, situacao, seq);
 

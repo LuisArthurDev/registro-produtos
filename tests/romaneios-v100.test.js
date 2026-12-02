@@ -79,9 +79,13 @@ test('V100: iniciar conferência valida romaneio/volumes e recusa uma segunda em
  }finally{e.close();}
 });
 
-test('V100: item F2 exige lote e validade e puxa o produto do catálogo; etiqueta F1 vai sem lote',async()=>{
+test('V100: item F2 exige lote (validade opcional) e puxa o produto do catálogo; etiqueta F1 vai sem lote',async()=>{
  const e=ambiente({ativa:conf('aberta')});try{
-  assert.equal((await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'3401399373237',quantidade:1})).statusCode,422);
+  assert.equal((await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'3401399373237',quantidade:1})).statusCode,422,'sem lote');
+  assert.equal((await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'3401399373237',quantidade:1,lote:'X',validade:'2027-02-30'})).statusCode,422,'validade inválida');
+  const semValidade=await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'3401399373237',quantidade:1,lote:'42192br'});
+  assert.equal(semValidade.statusCode,200,semValidade.data?.mensagem);
+  assert.equal(e.chamadas.filter(c=>c.table==='romaneio_itens'&&c.method==='POST').at(-1).body.validade,null);
   const r=await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'3401399373237',quantidade:2,lote:'42192br',validade:'2027-03-31'});
   assert.equal(r.statusCode,200,r.data?.mensagem);
   const f2=e.chamadas.filter(c=>c.table==='romaneio_itens'&&c.method==='POST').at(-1).body;
@@ -138,6 +142,6 @@ test('V100: aba Romaneios no Painel Conferente (menu, rota só do admin) e SQL 0
  assert.match(app,/\['romaneios','truck','Romaneios'\]/);
  assert.match(app,/case 'romaneios':if\(!isAdmin\(\)\)throw/);
  assert.match(sql,/CREATE UNIQUE INDEX IF NOT EXISTS uq_romaneio_conferencia_ativa/);
- assert.match(sql,/romaneio_item_f2_completo CHECK \(modo='F1' OR \(lote IS NOT NULL AND validade IS NOT NULL\)\)/);
+ assert.match(sql,/romaneio_item_f2_lote CHECK \(modo='F1' OR lote IS NOT NULL\)/);
  assert.match(sql,/token_hash text NOT NULL UNIQUE/);
 });
