@@ -58,6 +58,17 @@ Aba **Romaneios** no Painel Conferente (só perfil administrador da loja). Subst
 - Cache: `registro-validades-v104-romaneio-botoes-e-sql-049`.
 
 
+## V107 — layout da aba Romaneios
+
+- Os pendentes aparecem em cartões com:
+  - número;
+  - produtos e unidades;
+  - arquivo de origem;
+  - campo Volumes largo com o botão Conferir;
+  - Ver itens e ✕ para cancelar.
+- Os formulários de nova conferência e de item usam um grid próprio (classes `rom-*` em `app.css`) e se ajustam no celular.
+- Sem SQL nova. Cache: `registro-validades-v107-romaneios-novo-layout`.
+
 ## V106 — romaneios importados (Pendentes)
 
 - Rodar no Supabase: `supabase/050_romaneios_importados_v106.sql`, que adiciona:

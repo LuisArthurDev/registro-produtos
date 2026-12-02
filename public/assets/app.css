@@ -1046,3 +1046,74 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 .input-with-button{display:flex;gap:6px;align-items:stretch}.input-with-button input{flex:1;min-width:0}.input-with-button button{flex:0 0 auto;padding:0 12px}
 #rom-item .full,#rom-produto{grid-column:1/-1}#rom-cab h2{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 
+
+/* V107 — Conferência de Romaneio: layout próprio (pendentes em cartões, formulários largos). */
+.rom-root{display:grid;gap:18px}
+.rom-root>.rom-card{margin:0}
+.rom-card h2{margin:0 0 4px;font-size:18px}
+.rom-card h3{margin:22px 0 10px;font-size:15px;display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+.rom-head{display:flex;flex-wrap:wrap;gap:14px 20px;align-items:flex-start;justify-content:space-between;margin-bottom:16px}
+.rom-head>div:first-child{flex:1 1 320px;min-width:0}
+.rom-head .footer-hint{margin:4px 0 0;line-height:1.5}
+.rom-head-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.rom-field{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:650;color:var(--muted);min-width:0}
+.rom-field input{font-size:15px;font-weight:500;color:var(--text)}
+.rom-form{display:grid;gap:14px;align-items:end}
+.rom-form-nova{grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto}
+.rom-form-item{grid-template-columns:minmax(110px,.7fr) minmax(0,2fr) minmax(0,1.2fr) auto;margin-top:16px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--panel2)}
+.rom-form .rom-submit{min-height:44px;justify-content:center;white-space:nowrap}
+.rom-full{grid-column:1/-1;margin:0}
+.rom-full:empty{display:none}
+.rom-form .input-with-button button{min-width:48px;font-size:18px}
+#rom-cab h2{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:19px}
+#rom-cab h2 strong{color:var(--accent)}
+#rom-cab .footer-hint{margin:6px 0 0}
+#rom-cab .notice{margin-top:12px}
+.rom-acoes{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
+.rom-acoes .primary{justify-content:center}
+.rom-contagem{margin:0 0 12px;font-size:13px;color:var(--muted);font-weight:600}
+.rom-aviso{margin:0 0 14px}
+.rom-vazio{padding:26px 16px;border:1px dashed var(--line);border-radius:14px;text-align:center;color:var(--muted);line-height:1.5}
+.rom-pend-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:14px}
+.rom-pend{display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--panel2);min-width:0;transition:border-color .15s}
+.rom-pend:hover,.rom-pend.is-open{border-color:#3f7f86}
+.rom-pend-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.rom-rotulo{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700}
+.rom-numero{display:block;font-size:21px;letter-spacing:.02em;font-variant-numeric:tabular-nums;margin-top:2px}
+.rom-x{flex:0 0 auto;width:34px;height:34px;border-radius:9px;border:1px solid #714350;background:transparent;color:#ffb3be;font-size:14px;line-height:1}
+.rom-x:hover{background:#3a1f28}
+.rom-pend-stats{display:flex;gap:8px;flex-wrap:wrap}
+.rom-pend-stats span{flex:1 1 0;padding:8px 10px;border-radius:10px;background:#0c1524;border:1px solid var(--line);font-size:12px;color:var(--muted);white-space:nowrap}
+.rom-pend-stats b{display:block;font-size:17px;color:var(--text);font-variant-numeric:tabular-nums}
+.rom-pend-origem{margin:0;font-size:12px;color:var(--muted);line-height:1.45}
+.rom-pend-origem span{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.rom-abrir{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;padding-top:12px;border-top:1px solid var(--line);margin-top:auto}
+.rom-abrir .primary{min-height:44px;justify-content:center;padding:11px 20px}
+.rom-abrir input{width:100%}
+.rom-abrir :disabled{opacity:.5;cursor:not-allowed}
+.rom-ver{width:100%;justify-content:center}
+.rom-detalhe,#rom-detalhe:not(:empty){margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:14px;background:#0e1828}
+.rom-detalhe-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px}
+.rom-detalhe h3,#rom-detalhe h3{margin-top:6px}
+#rom-import-previa .notice{margin:0 0 16px}
+#rom-import-previa .notice p{margin:0 0 8px}
+#rom-import-previa details{margin:6px 0}
+#rom-import-previa ul{margin:6px 0 0;padding-left:20px;max-height:200px;overflow:auto;font-size:12px}
+.rom-tabs{margin-bottom:14px}
+.rom-chave-card summary{cursor:pointer;padding:2px 0}
+.rom-chave-card[open] summary{margin-bottom:10px}
+@media(max-width:820px){
+ .rom-form-item{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .rom-form-item .rom-codigo{grid-column:1/-1;order:-1}
+ .rom-form-item .rom-submit{grid-column:1/-1}
+}
+@media(max-width:580px){
+ .rom-form-nova{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .rom-form-nova .rom-submit{grid-column:1/-1}
+ .rom-form-item{padding:12px}
+ .rom-head-actions{width:100%}
+ .rom-head-actions>button{flex:1 1 140px;justify-content:center}
+ .rom-pend-grid{grid-template-columns:minmax(0,1fr)}
+ .rom-acoes>button{flex:1 1 100%}
+ .rom-tabs button{flex:1 1 45%}
+}
