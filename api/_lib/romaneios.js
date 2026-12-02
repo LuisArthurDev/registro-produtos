@@ -204,10 +204,11 @@ export async function romaneiosAgente(req, pathname, body){
  const loja = await autenticarAgente(req);
  if (pathname === '/agente/romaneios/proximo' && req.method === 'GET'){
   const conf = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${ATIVAS.join(',')})`, order:'criado_em.asc' });
-  if (!conf) return { sucesso:true, acao:'nada' };
-  if (conf.situacao === 'erro') return { sucesso:true, acao:'nada', pausado:true, mensagem:conf.mensagem };
+  // V103: "ativa" diz ao programa se ainda há conferência em andamento (ele bloqueia o PC enquanto houver).
+  if (!conf) return { sucesso:true, acao:'nada', ativa:false };
+  if (conf.situacao === 'erro') return { sucesso:true, acao:'nada', ativa:true, pausado:true, mensagem:conf.mensagem };
   const itens = conf.situacao === 'abrindo' ? [] : await itensDe(conf.id);
-  return { sucesso:true, ...proximaAcao(conf, itens) };
+  return { sucesso:true, ativa:true, ...proximaAcao(conf, itens) };
  }
  if (pathname === '/agente/romaneios/resultado' && req.method === 'POST'){
   const conf = await conferencia(loja, body.conferencia_id);

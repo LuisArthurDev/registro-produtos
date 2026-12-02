@@ -1,7 +1,8 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V102** (dezembro/2026).
+Versão atual: **V103** (dezembro/2026).
+- **V103:** o programa do PC recebe `ativa` em `/agente/romaneios/proximo`, para liberar o bloqueio do PC quando não houver conferência em andamento.
 - **V102** corrige a aba Romaneios, que aparecia vazia porque `/api/romaneios` respondia 500.
 - **V101** tira o campo Validade da aba Romaneios, porque o Procfit completa a validade pelo lote.
 

@@ -104,11 +104,19 @@ test('V100: programa do PC sem chave ou com chave errada não acessa nada',async
  }finally{e.close();}
 });
 
+test('V103: sem conferência em andamento o programa recebe ativa=false (libera o PC)',async()=>{
+ const e=ambiente();try{
+  const p=await e.call('agente/romaneios/proximo','GET',{},{authorization:'','x-agente-token':chaveAgente});
+  assert.equal(p.statusCode,200,p.data?.mensagem);assert.equal(p.data.acao,'nada');assert.equal(p.data.ativa,false);
+ }finally{e.close();}
+});
+
 test('V100: programa recebe "abrir", devolve o número da conferência e depois finaliza com selo Diverg.',async()=>{
  let e=ambiente({ativa:conf('abrindo')});try{
   const h={authorization:'','x-agente-token':chaveAgente};
   const p=await e.call('agente/romaneios/proximo','GET',{},h);
   assert.equal(p.statusCode,200,p.data?.mensagem);assert.equal(p.data.acao,'abrir');assert.equal(p.data.conferencia.romaneio,'22966802');
+  assert.equal(p.data.ativa,true,'V103: o programa sabe que há conferência em andamento');
   const r=await e.call('agente/romaneios/resultado','POST',{conferencia_id:CONF,acao:'abrir',sucesso:true,procfit_conferencia:'18909023',
    esperado:[{produto:'90581',descricao:'ATODERM',qtde:2,conf:0}]},h);
   assert.equal(r.statusCode,200,r.data?.mensagem);

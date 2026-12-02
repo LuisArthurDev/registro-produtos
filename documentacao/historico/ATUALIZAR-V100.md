@@ -40,3 +40,9 @@ Aba **Romaneios** no Painel Conferente (só perfil administrador da loja). Subst
 - O módulo foi movido para `api/_lib/romaneios.js`. Um teste novo impede que um arquivo solto em `api/` tenha o mesmo nome de uma rota chamada pelas telas.
 - Cache: `registro-validades-v102-corrige-rota-romaneios`.
 
+
+## V103
+
+- `GET /api/agente/romaneios/proximo` devolve `ativa` (true/false). O Conector v8.1 bloqueia teclado e mouse do PC durante o romaneio e libera quando não há conferência em andamento, quando dá erro ou quando o romaneio é finalizado.
+- Cache: `registro-validades-v103-romaneio-pc-bloqueado`.
+
