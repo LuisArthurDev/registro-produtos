@@ -1,7 +1,8 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V111** (dezembro/2026).
+Versão atual: **V112** (dezembro/2026).
+- **V112:** em Romaneios, "Ver itens" (Pendentes e Histórico) abre um modal na tela em vez de um quadro embaixo da tabela.
 - **V111:** Romaneios corrigido no celular (Volumes e Conferir cabem na tela, marca de validade ao lado do número) e ícones próprios para os botões que mostravam ⋯ (Ver itens, Conferir, Gerar nota, Matrícula, Descartar, Aplicar etc.).
 - **V110:** os romaneios pendentes com produto com validade levam a marca ⏰ Validade (com a data mais próxima) e aparecem no topo da lista. Conector v8.5: abre junto com o Windows e fica no ícone perto do relógio.
 - **V109:** a aba Romaneios mostra os pendentes numa tabela igual à do Histórico. As duas tabelas têm paginação própria, que não volta para a página 1 quando a tela se atualiza. A aba Sinalizados volta a mostrar a descrição dos itens.

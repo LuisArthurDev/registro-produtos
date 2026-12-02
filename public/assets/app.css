@@ -1179,3 +1179,15 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
  .rom-nota-barra{padding:10px}
  .rom-nota-barra .toolbar-checkbox{width:100%}
 }
+/* V112 — itens do romaneio num modal. */
+.rom-modal{width:min(1040px,calc(100vw - 24px));max-height:calc(100vh - 32px);padding:0;display:none;flex-direction:column}
+.rom-modal[open]{display:flex}
+.rom-modal .modal-head{position:sticky;top:0;z-index:1}
+.rom-modal .modal-head strong{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.rom-modal-corpo{overflow:auto;padding:4px 20px 22px;min-height:120px}
+.rom-modal-corpo h3{margin:16px 0 8px;font-size:15px}
+.rom-modal-resumo{margin:12px 0 0}
+@media screen and (max-width:580px){
+ .rom-modal{width:calc(100vw - 12px);max-height:calc(100vh - 12px)}
+ .rom-modal-corpo{padding:2px 10px 16px}
+}

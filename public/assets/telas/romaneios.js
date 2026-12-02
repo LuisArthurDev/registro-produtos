@@ -123,7 +123,7 @@ export function telaRomaneios(ctx, ...args) {
    const { itens:pagina, pager } = paginar(lista, 'hist');
    $('#rom-lista').innerHTML = table(['','Romaneio','Volumes','Conferência Procfit','Unidades','Início','Fim','Situação','Itens'],pagina.map(c=>{const [t,k]=SITUACAO[c.situacao]||[c.situacao,''];
     const marca = podeNota(c) ? `<input type="checkbox" class="row-select" data-rom-sel="${H(c.id)}"${selecionados.has(c.id)?' checked':''} aria-label="Incluir o romaneio ${H(c.romaneio)} na nota">` : '';
-    return `<tr${selecionados.has(c.id)?' class="rom-sel"':''}><td>${marca}</td><td>${H(c.romaneio)}</td><td>${H(c.volumes)}</td><td>${H(c.procfit_conferencia||'—')}</td><td>${H(c.unidades)}</td><td>${dtBR(c.criado_em)}</td><td>${c.finalizado_em?dtBR(c.finalizado_em):'—'}</td><td>${pill(t,k)}${c.nota_id?' '+pill('Na nota','blue'):''}</td><td class="row-actions"><button type="button" class="action-link" data-rom-ver="${H(c.id)}">${detalheId===c.id?'Fechar':'Ver itens'}</button></td></tr>`;})) + pager;
+    return `<tr${selecionados.has(c.id)?' class="rom-sel"':''}><td>${marca}</td><td>${H(c.romaneio)}</td><td>${H(c.volumes)}</td><td>${H(c.procfit_conferencia||'—')}</td><td>${H(c.unidades)}</td><td>${dtBR(c.criado_em)}</td><td>${c.finalizado_em?dtBR(c.finalizado_em):'—'}</td><td>${pill(t,k)}${c.nota_id?' '+pill('Na nota','blue'):''}</td><td class="row-actions"><button type="button" class="action-link" data-rom-ver="${H(c.id)}">Ver itens</button></td></tr>`;})) + pager;
   }
   function desenharBarraNota(){
    const disponiveis = (dados?.conferencias || []).filter(podeNota), bloqueada = !!notaAtiva();
@@ -157,18 +157,37 @@ export function telaRomaneios(ctx, ...args) {
    if (box.dataset.html !== html){ box.innerHTML = html; box.dataset.html = html; }
   }
 
-  // V105: itens de um romaneio da lista (fica aberto embaixo da tabela; a lista se atualiza sem fechar).
+  // V112: os itens de um romaneio abrem num modal na tela (antes abriam embaixo da tabela).
+  function abrirModal(titulo, aoFechar){
+   let d = document.querySelector('#rom-itens-dialog');
+   if (!d){
+    d = document.createElement('dialog'); d.id = 'rom-itens-dialog'; d.className = 'dialog dialog-wide rom-modal';
+    d.setAttribute('aria-labelledby', 'rom-modal-titulo');
+    d.innerHTML = `<div class="modal-head"><strong id="rom-modal-titulo"></strong><div class="modal-actions">
+     <button type="button" class="icon-button" data-no-action-icon data-rom-modal-fechar aria-label="Fechar" title="Fechar"><span aria-hidden="true">×</span></button></div></div>
+     <div class="rom-modal-corpo"></div>`;
+    document.body.append(d);
+    d.querySelector('[data-rom-modal-fechar]').onclick = () => d.close();
+    d.addEventListener('click', e => { if (e.target === d) d.close(); });   // clique fora do quadro fecha
+   }
+   d.querySelector('#rom-modal-titulo').innerHTML = titulo;
+   const corpo = d.querySelector('.rom-modal-corpo'); corpo.innerHTML = '<p class="footer-hint">Carregando itens…</p>';
+   d.onclose = aoFechar;
+   if (!d.open) d.showModal();
+   corpo.scrollTop = 0;
+   return { d, corpo };
+  }
   let detalheId = null;
   async function verItens(id){
-   const box = $('#rom-detalhe');
-   if (detalheId === id){ detalheId = null; box.innerHTML = ''; desenharLista(); return; }
-   detalheId = id; desenharLista(); box.innerHTML = '<p class="footer-hint">Carregando itens…</p>';
+   detalheId = id; desenharLista();
+   const { d, corpo:box } = abrirModal('Itens do romaneio', () => { detalheId = null; try { desenharLista(); } catch {} });
    try {
     const r = await request(`/romaneios/itens?conferencia_id=${encodeURIComponent(id)}`);
-    if (detalheId !== id) return;
+    if (detalheId !== id || !d.open) return;
     const c = r.conferencia, itens = r.itens || [], [t,k] = SITUACAO[c.situacao]||[c.situacao,''];
     const unidades = itens.filter(i=>i.situacao==='lancado').reduce((s,i)=>s+Number(i.quantidade||0),0);
-    box.innerHTML = `<h3>Itens do romaneio ${H(c.romaneio)} ${pill(t,k)} <small class="footer-hint">${itens.length} item(ns) · ${unidades} unidade(s) lançada(s)${c.procfit_conferencia?` · conferência Procfit ${H(c.procfit_conferencia)}`:''}</small></h3>`+
+    d.querySelector('#rom-modal-titulo').innerHTML = `Itens do romaneio ${H(c.romaneio)} ${pill(t,k)}`;
+    box.innerHTML = `<p class="footer-hint rom-modal-resumo">${itens.length} item(ns) · ${unidades} unidade(s) lançada(s)${c.procfit_conferencia?` · conferência Procfit ${H(c.procfit_conferencia)}`:''}</p>`+
      (Array.isArray(c.importado) && c.importado.length ? tabelaImportado(c.importado, itens) : '')+
      (itens.length ? table(['#','Código','Produto','Qtd','Lote','Situação','Lançado em'],itens.map(i=>{const [ti,ki]=ITEM[i.situacao]||[i.situacao,''];
       return `<tr><td>${H(i.seq)}</td><td>${H(i.codigo)} <small>${H(i.modo)}</small></td><td>${H(i.descricao||(i.modo==='F1'?'Etiqueta (Procfit preenche)':'Sem cadastro no site'))}</td><td>${H(i.quantidade)}</td><td>${H(i.lote||'—')}</td><td>${pill(ti,ki)}${i.mensagem&&i.situacao==='erro'?`<br><small>${H(i.mensagem)}</small>`:''}</td><td>${i.processado_em?dtBR(i.processado_em):'—'}</td></tr>`;}))
@@ -211,19 +230,17 @@ export function telaRomaneios(ctx, ...args) {
      <td><form class="rom-abrir-linha" data-rom-abrir="${H(p.id)}">
       <input name="volumes" type="number" inputmode="numeric" min="1" max="9999" step="1" required placeholder="Volumes" aria-label="Volumes do romaneio ${H(p.romaneio)}"${trava}>
       <button class="primary" type="submit"${trava}>Conferir</button></form></td>
-     <td class="row-actions"><button type="button" class="action-link" data-rom-pend-ver="${H(p.id)}">${detalhePend === p.id ? 'Fechar' : 'Ver itens'}</button>
+     <td class="row-actions"><button type="button" class="action-link" data-rom-pend-ver="${H(p.id)}">Ver itens</button>
       <button type="button" class="action-link danger-text" data-rom-pend-cancelar="${H(p.id)}" data-romaneio="${H(p.romaneio)}">Cancelar</button></td></tr>`)) + pager);
   }
   async function verPendente(id){
-   const box = $('#rom-pend-detalhe');
-   if (detalhePend === id){ detalhePend = null; box.innerHTML = ''; desenharPendentes(); return; }
-   detalhePend = id; desenharPendentes(); box.innerHTML = '<p class="footer-hint">Carregando…</p>';
+   detalhePend = id; desenharPendentes();
+   const { d, corpo:box } = abrirModal('Itens do romaneio', () => { detalhePend = null; try { desenharPendentes(); } catch {} });
    try {
     const r = await request(`/romaneios/itens?conferencia_id=${encodeURIComponent(id)}`);
-    if (detalhePend !== id) return;
-    box.innerHTML = `<div class="rom-detalhe"><div class="rom-detalhe-head"><strong>Itens do romaneio ${H(r.conferencia.romaneio)}</strong>
-     <button type="button" class="btn-outline" data-rom-pend-fechar>Fechar</button></div>` + tabelaImportado(r.conferencia.importado || [], r.itens || []) + '</div>';
-    box.querySelector('[data-rom-pend-fechar]').onclick = () => verPendente(id);
+    if (detalhePend !== id || !d.open) return;
+    d.querySelector('#rom-modal-titulo').innerHTML = `Itens do romaneio ${H(r.conferencia.romaneio)} ${pill('Pendente','amber')}`;
+    box.innerHTML = tabelaImportado(r.conferencia.importado || [], r.itens || []);
    } catch (e) { if (detalhePend === id) box.innerHTML = `<div class="notice warn">${H(e.message)}</div>`; }
   }
 

@@ -58,6 +58,17 @@ Aba **Romaneios** no Painel Conferente (só perfil administrador da loja). Subst
 - Cache: `registro-validades-v104-romaneio-botoes-e-sql-049`.
 
 
+## V112 — itens em modal
+
+- `abrirModal()` em `telas/romaneios.js` cria uma vez o `<dialog id="rom-itens-dialog" class="dialog dialog-wide rom-modal">`.
+- O modal fecha pelo ×, pelo Esc ou com clique fora do quadro.
+- Ao fechar, a linha deixa de ficar destacada.
+- Conector:
+  - v8.6 volta para a aba da Conferência;
+  - v8.7 tem Atualizar e reinício automático;
+  - v8.8 pede a senha de emergência depois do Ctrl+Shift+F12.
+- Sem SQL nova. Cache: `registro-validades-v112-itens-em-modal`.
+
 ## V111 — celular e ícones
 
 - Romaneios no celular e tablet (abaixo de 1140 px):
