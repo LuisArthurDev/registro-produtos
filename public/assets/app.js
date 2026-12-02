@@ -40,6 +40,7 @@ import { telaGeneric } from './telas/generic.js';
 import { telaTransferenciasPainel } from './telas/transferenciasPainel.js';
 import { telaPerdas } from './telas/perdas.js';
 import { telaRomaneios } from './telas/romaneios.js';
+import { lerArquivoRomaneios } from './romaneio-importacao.js';
 /* Registro de Validades — frontend unificado. Não armazene chaves administrativas aqui. */
 iniciarTabelasResponsivas();
 const $=s=>document.querySelector(s);
@@ -979,7 +980,7 @@ function historicoPaginado(...args){return telaHistoricoPaginado({$,H,csvAuditor
 function generic(...args){return telaGeneric({$,H,abrirAtribuicaoPorSecao,confirmDialog,dataBR,dtBR,executarQueimaEmLotes,exportCsv,header,lerArquivoQueimaOds,lerRelatorioQueimaXlsx,limiteMinimoQueima,mesBrasil,newId,nowBrISO,pill,prazoInsuficienteParaQueima,printableTable,renderRoute,request,solicitarAprovacaoQueima,staffList,state,table,toast,urlWithLoja},...args);} // tela em ./telas/generic.js (V93)
 function transferenciasPainel(...args){return telaTransferenciasPainel({$,H,confirmDialog,dataBR,dtBR,exportCsv,header,isAdmin,newId,nowBrISO,printableTable,renderRoute,request,state,table,toast},...args);} // tela em ./telas/transferenciasPainel.js (V93)
 
-function romaneios(...args){return telaRomaneios({$,H,abrirScannerEAN,confirmDialog,dataBR,dtBR,header,mascararValidade,pill,request,state,table,toast,validadeParaISO},...args);} // tela em ./telas/romaneios.js (V100)
+function romaneios(...args){return telaRomaneios({$,H,abrirScannerEAN,confirmDialog,dataBR,dtBR,header,lerArquivoRomaneios,mascararValidade,pill,request,state,table,toast,validadeParaISO},...args);} // tela em ./telas/romaneios.js (V100)
 function perdas(...args){return telaPerdas({$,H,confirmDialog,dataBR,dtBR,getMaps,header,pill,printableTable,renderRoute,request,state,statusVal,table,toast},...args);} // tela em ./telas/perdas.js (V93)
 
 async function restoreSession(){

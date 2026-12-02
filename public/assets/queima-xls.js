@@ -55,6 +55,29 @@ function obterSST(partes){if(!partes.length)return [];
  return out;
 }
 function decodificarRK(x){let num;if(x&2)num=x&0x80000000?(x>>2): (x>>>2);else{const b=new ArrayBuffer(8),dv=new DataView(b);dv.setUint32(4,x&0xfffffffc,true);num=dv.getFloat64(0,true);}return x&1?num/100:num;}
+/** V106: células da 1ª aba de um .xls (BIFF8) como Map(linha → {coluna: valor}). Datas vêm como número serial do Excel. */
+export function lerCelulasXls(arrayBuffer){
+ const a=cfbWorkbook(new Uint8Array(arrayBuffer)),v=registrar(a),records=[];
+ let at=0;while(at+4<=a.length){const id=v.u16(at),length=v.u16(at+2);if(at+4+length>a.length)throw Error('Registro BIFF8 inválido.');records.push({id,at:at+4,length});at+=4+length;}
+ const bounds=records.find(x=>x.id===0x85),markSst=records.findIndex(x=>x.id===0xfc);
+ if(!bounds)throw Error('Estrutura da planilha XLS não reconhecida.');
+ const parts=[];
+ if(markSst>=0){parts.push(a.subarray(records[markSst].at,records[markSst].at+records[markSst].length));
+  for(let i=markSst+1;records[i]?.id===0x3c;i++)parts.push(a.subarray(records[i].at,records[i].at+records[i].length));}
+ const strings=obterSST(parts),linhas=new Map(),col=(row,c,value)=>{if(row>100000||c>300)throw Error('Dimensões XLS excessivas.');if(!linhas.has(row))linhas.set(row,{});linhas.get(row)[c]=value;};
+ const aba=v.u32(bounds.at);if(aba>a.length-4)throw Error('Aba XLS inválida.');
+ for(const r of records){if(r.at<=aba)continue;const d=registrar(a.subarray(r.at,r.at+r.length));
+   if(r.id===0x000a)break;
+   if(r.id===0xfd){const row=d.u16(0),c=d.u16(2),ind=d.u32(6);col(row,c,strings[ind]??'');}
+   else if(r.id===0x203){col(d.u16(0),d.u16(2),d.f64(6));}
+   else if(r.id===0x27e){col(d.u16(0),d.u16(2),decodificarRK(d.u32(6)));}
+   else if(r.id===0xbd){const row=d.u16(0),first=d.u16(2),last=d.u16(r.length-2);if(last-first>500)throw Error('XLS inválido.');for(let i=first;i<=last;i++)col(row,i,decodificarRK(d.u32(4+6*(i-first)+2)));}
+   else if(r.id===0x204){const row=d.u16(0),c=d.u16(2),len=d.u16(6),x=a.subarray(r.at+8,r.at+8+len);col(row,c,new TextDecoder('windows-1252').decode(x));}
+   else if(r.id===0x06&&r.length>=14&&d.u16(12)!==0xffff){col(d.u16(0),d.u16(2),d.f64(6));}   // FORMULA com resultado numérico
+ }
+ return linhas;
+}
+export const dataSerialExcel=excelData;
 export function lerArquivoQueimaXls(arrayBuffer,nome){
  const registro=registroDaQueimaNome(nome),a=cfbWorkbook(new Uint8Array(arrayBuffer)),v=registrar(a),records=[];
  let at=0;while(at+4<=a.length){const id=v.u16(at),length=v.u16(at+2);if(at+4+length>a.length)throw Error('Registro BIFF8 inválido.');records.push({id,at:at+4,length});at+=4+length;}

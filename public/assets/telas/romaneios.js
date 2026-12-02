@@ -4,6 +4,8 @@
  * "Finalizado" ou "Diverg.". A tela se atualiza sozinha a cada 3 s enquanto estiver aberta. */
 export const ETIQUETA_F1 = /^L\d{10}$/i;
 export const modoDoCodigo = codigo => ETIQUETA_F1.test(String(codigo||'').trim()) ? 'F1' : 'F2';
+/** Código interno comparável (igual ao servidor): "00078724" e "78724.0" viram "78724". */
+export const codigoInterno = v => { const s = String(v ?? '').trim().replace(/\.0+$/, ''); return /^\d{1,20}$/.test(s) ? s.replace(/^0+(?=\d)/, '') : ''; };
 const SITUACAO = {
  abrindo:['Abrindo no Procfit…','amber'], aberta:['Recebendo itens','green'], finalizando:['Finalizando (Ctrl+G)…','amber'],
  erro:['Parado: conferir no PC','red'], finalizada:['Finalizado','green'], divergencia:['Diverg.','red'], cancelada:['Cancelado','']
@@ -11,12 +13,18 @@ const SITUACAO = {
 const ITEM = { pendente:['Enviando…','amber'], lancado:['No Procfit','green'], erro:['Erro','red'], cancelado:['Retirado',''] };
 
 export function telaRomaneios(ctx, ...args) {
- const { $, H, abrirScannerEAN, confirmDialog, dtBR, header, pill, request, state, table, toast } = ctx;
+ const { $, H, abrirScannerEAN, confirmDialog, dataBR, dtBR, header, lerArquivoRomaneios, pill, request, state, table, toast } = ctx;
  async function romaneios(){
   if (window.__romaneiosTimer) clearInterval(window.__romaneiosTimer);
-  let dados = null, aba = 'finalizada', chaveForm = '', ocupado = false;
+  let dados = null, aba = 'finalizada', chaveForm = '', ocupado = false, assinaturaPend = '', detalhePend = null, previa = null;
   $('#content').innerHTML = header('Conferência de Romaneio','Bipe os itens; o programa do PC lança no Procfit (Rom. Transf. Checkout) e finaliza com Ctrl+G.','<span id="rom-agente"></span>')+
   `<div id="rom-root"><section class="card card-pad" id="rom-ativa"></section>
+  <section class="card card-pad" id="rom-pend-card"><h2>Romaneios pendentes (importados)</h2>
+   <p class="footer-hint">Importe a planilha (.xls ou .ods) com Código, Descrição, Quantidade e Romaneio — Validade é opcional. Cada romaneio fica pendente até você tocar em Conferir; ao bipar, o site só lança se o código interno do EAN estiver na lista do romaneio.</p>
+   <div class="filter-row"><button id="rom-importar-arquivo" class="btn-outline" type="button">Importar planilha (XLS/ODS)</button>
+    <input id="rom-arquivo" type="file" accept=".xls,.ods" hidden>
+    <button id="rom-limpar-pendentes" class="btn-outline danger" type="button">Limpar pendentes</button></div>
+   <div id="rom-import-previa"></div><div id="rom-pendentes"></div><div id="rom-pend-detalhe"></div></section>
   <section class="card card-pad"><div class="page-subnav" role="tablist">
    <button class="btn-outline" type="button" data-rom-aba="finalizada" aria-pressed="true">Finalizados</button>
    <button class="btn-outline" type="button" data-rom-aba="divergencia" aria-pressed="false">Com divergência</button>
@@ -39,6 +47,7 @@ export function telaRomaneios(ctx, ...args) {
   const formNova = () => `<h2>Nova conferência</h2><form id="rom-nova" class="form-grid">
    <label>Romaneio<input name="romaneio" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" required autocomplete="off"></label>
    <label>Volumes<input name="volumes" type="number" min="1" max="9999" step="1" required></label>
+   <p class="footer-hint full">Se o número for de um romaneio importado (pendente), a conferência usa a lista dele.</p>
    <div class="form-actions"><button class="primary" type="submit">Iniciar conferência</button></div></form>`;
   const formItem = () => `<form id="rom-item" class="form-grid" autocomplete="off">
    <label>Quantidade<input name="quantidade" type="number" min="1" max="999999" step="1" value="1" required></label>
@@ -53,7 +62,7 @@ export function telaRomaneios(ctx, ...args) {
    if (chave !== chaveForm){
     chaveForm = chave;
     box.innerHTML = !c ? formNova() : `<div id="rom-cab"></div>${['abrindo','aberta'].includes(c.situacao)?formItem():''}
-     <div id="rom-esperado"></div><div id="rom-itens"></div>
+     <div id="rom-importado"></div><div id="rom-esperado"></div><div id="rom-itens"></div>
      <div class="form-actions"><button id="rom-finalizar" class="primary" type="button">Finalizar no Procfit (Ctrl+G)</button>
      <button id="rom-retomar" class="btn-outline" type="button" hidden>Retomar</button>
      <button id="rom-cancelar" class="btn-outline danger" type="button">Cancelar conferência</button></div>`;
@@ -65,6 +74,7 @@ export function telaRomaneios(ctx, ...args) {
     <p class="footer-hint">${c.procfit_conferencia?`Conferência no Procfit: <strong>${H(c.procfit_conferencia)}</strong>`:'Aguardando o programa do PC dar Ctrl+I e preencher o romaneio.'}
     ${dados.agente?.online?'':' <strong>O programa do PC está offline: os itens ficam na fila até ele voltar.</strong>'}</p>
     ${c.situacao==='erro'?`<div class="notice warn"><strong>O programa parou.</strong> ${H(c.mensagem||'')} Resolva no Procfit e toque em Retomar.</div>`:''}`;
+   $('#rom-importado').innerHTML = Array.isArray(c.importado) && c.importado.length ? tabelaImportado(c.importado, c.itens) : '';
    const esperado = Array.isArray(c.esperado) ? c.esperado : [];
    const unidades = (dados.ativa.itens||[]).filter(i=>i.situacao!=='cancelado').reduce((s,i)=>s+Number(i.quantidade||0),0);
    $('#rom-esperado').innerHTML = esperado.length ? `<h3>Romaneio no Procfit ${c.esperado_em?`<small class="footer-hint">(lido ${dtBR(c.esperado_em)})</small>`:''}</h3>`+
@@ -96,6 +106,7 @@ export function telaRomaneios(ctx, ...args) {
     const c = r.conferencia, itens = r.itens || [], [t,k] = SITUACAO[c.situacao]||[c.situacao,''];
     const unidades = itens.filter(i=>i.situacao==='lancado').reduce((s,i)=>s+Number(i.quantidade||0),0);
     box.innerHTML = `<h3>Itens do romaneio ${H(c.romaneio)} ${pill(t,k)} <small class="footer-hint">${itens.length} item(ns) · ${unidades} unidade(s) lançada(s)${c.procfit_conferencia?` · conferência Procfit ${H(c.procfit_conferencia)}`:''}</small></h3>`+
+     (Array.isArray(c.importado) && c.importado.length ? tabelaImportado(c.importado, itens) : '')+
      (itens.length ? table(['#','Código','Produto','Qtd','Lote','Situação','Lançado em'],itens.map(i=>{const [ti,ki]=ITEM[i.situacao]||[i.situacao,''];
       return `<tr><td>${H(i.seq)}</td><td>${H(i.codigo)} <small>${H(i.modo)}</small></td><td>${H(i.descricao||(i.modo==='F1'?'Etiqueta (Procfit preenche)':'Sem cadastro no site'))}</td><td>${H(i.quantidade)}</td><td>${H(i.lote||'—')}</td><td>${pill(ti,ki)}${i.mensagem&&i.situacao==='erro'?`<br><small>${H(i.mensagem)}</small>`:''}</td><td>${i.processado_em?dtBR(i.processado_em):'—'}</td></tr>`;}))
       : '<p class="footer-hint">Nenhum item foi bipado neste romaneio.</p>');
@@ -103,10 +114,113 @@ export function telaRomaneios(ctx, ...args) {
   }
   $('#rom-lista').addEventListener('click', e => { const b = e.target.closest('[data-rom-ver]'); if (b) verItens(b.dataset.romVer); });
 
+  // ------------------------------------------------ V106: romaneios importados (pendentes)
+  /** Lista importada × itens bipados (soma por código interno; itens retirados não contam). */
+  function tabelaImportado(importado, itens){
+   const bip = new Map();
+   for (const i of itens || []) if (i.situacao !== 'cancelado' && i.codigo_interno){ const k = codigoInterno(i.codigo_interno); bip.set(k, (bip.get(k) || 0) + Number(i.quantidade || 0)); }
+   const temValidade = importado.some(x => x.validade);
+   let total = 0, bipado = 0;
+   const linhas = importado.map(x => {
+    const q = Number(x.quantidade || 0), b = bip.get(codigoInterno(x.codigo_interno)) || 0; total += q; bipado += Math.min(b, q);
+    const st = b === q ? pill('OK','green') : b > q ? pill(`Sobra ${b - q}`,'amber') : b ? pill(`Falta ${q - b}`,'red') : pill('Falta','');
+    return `<tr><td>${H(x.codigo_interno)}</td><td>${H(x.descricao || '—')}</td>${temValidade ? `<td>${x.validade ? dataBR(x.validade) : '—'}</td>` : ''}<td>${H(q)}</td><td>${H(b)}</td><td>${st}</td></tr>`;
+   });
+   return `<h3>Lista importada · ${bipado} de ${total} unidade(s) conferida(s)</h3>` +
+    table(['Cód. interno','Descrição', ...(temValidade ? ['Validade'] : []), 'Quantidade','Bipado','Situação'], linhas);
+  }
+
+  function desenharPendentes(){
+   const pend = dados?.pendentes || [], ativa = dados?.ativa;
+   const assinatura = JSON.stringify([pend.map(p => [p.id, p.importado_itens, p.importado_unidades, p.importado_em]), !!ativa, detalhePend]);
+   if (assinatura === assinaturaPend) return;           // não redesenha a cada 3 s (apagaria os volumes sendo digitados)
+   assinaturaPend = assinatura;
+   $('#rom-limpar-pendentes').hidden = !pend.length;
+   $('#rom-pendentes').innerHTML = !pend.length ? '<p class="footer-hint">Nenhum romaneio pendente.</p>' :
+    `<p class="footer-hint">${pend.length} romaneio(s) pendente(s)${ativa ? ' · <strong>finalize a conferência atual para abrir outro.</strong>' : ''}</p>` +
+    table(['Romaneio','Produtos','Unidades','Importado','Conferir','Ações'], pend.map(p => `<tr><td><strong>${H(p.romaneio)}</strong></td>
+     <td>${H(p.importado_itens)}</td><td>${H(p.importado_unidades)}</td>
+     <td>${p.importado_em ? dtBR(p.importado_em) : '—'}${p.importado_arquivo ? `<br><small>${H(p.importado_arquivo)}</small>` : ''}</td>
+     <td><form class="input-with-button" data-rom-abrir="${H(p.id)}"><input name="volumes" type="number" min="1" max="9999" step="1" required placeholder="Volumes" aria-label="Volumes do romaneio ${H(p.romaneio)}" style="max-width:7em">
+      <button class="primary" type="submit"${ativa ? ' disabled' : ''}>Conferir</button></form></td>
+     <td class="row-actions"><button type="button" class="action-link" data-rom-pend-ver="${H(p.id)}">${detalhePend === p.id ? 'Fechar' : 'Ver itens'}</button>
+      <button type="button" class="action-link danger-text" data-rom-pend-cancelar="${H(p.id)}" data-romaneio="${H(p.romaneio)}">Cancelar</button></td></tr>`));
+  }
+
+  async function verPendente(id){
+   const box = $('#rom-pend-detalhe');
+   if (detalhePend === id){ detalhePend = null; box.innerHTML = ''; desenharPendentes(); return; }
+   detalhePend = id; desenharPendentes(); box.innerHTML = '<p class="footer-hint">Carregando…</p>';
+   try {
+    const r = await request(`/romaneios/itens?conferencia_id=${encodeURIComponent(id)}`);
+    if (detalhePend !== id) return;
+    box.innerHTML = `<h3>Romaneio ${H(r.conferencia.romaneio)}</h3>` + tabelaImportado(r.conferencia.importado || [], r.itens || []);
+   } catch (e) { if (detalhePend === id) box.innerHTML = `<div class="notice warn">${H(e.message)}</div>`; }
+  }
+
+  $('#rom-pendentes').addEventListener('click', async e => {
+   const ver = e.target.closest('[data-rom-pend-ver]'), can = e.target.closest('[data-rom-pend-cancelar]');
+   if (ver) return verPendente(ver.dataset.romPendVer);
+   if (can){
+    if (!await confirmDialog('Cancelar pendente', `Tirar o romaneio ${can.dataset.romaneio} dos pendentes? Ele não foi ao Procfit; vai para a aba Cancelados.`)) return;
+    try { await request('/romaneios/cancelar',{method:'POST',body:{conferencia_id:can.dataset.romPendCancelar}}); toast('Pendente cancelado.'); } catch (err) { toast(err.message,true); }
+    if (detalhePend === can.dataset.romPendCancelar){ detalhePend = null; $('#rom-pend-detalhe').innerHTML = ''; }
+    ocupado = false; return carregar();
+   }
+  });
+  $('#rom-pendentes').addEventListener('submit', async e => {
+   const f = e.target.closest('[data-rom-abrir]'); if (!f) return;
+   e.preventDefault(); if (!f.reportValidity()) return;
+   const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Abrindo…';
+   try {
+    await request('/romaneios/abrir',{method:'POST',body:{conferencia_id:f.dataset.romAbrir, volumes:Number(f.elements.volumes.value)}});
+    toast('Conferência iniciada. O programa do PC vai abrir no Procfit.');
+    if (detalhePend === f.dataset.romAbrir){ detalhePend = null; $('#rom-pend-detalhe').innerHTML = ''; }
+    assinaturaPend = ''; ocupado = false; await carregar();
+    document.querySelector('#rom-item [name=quantidade]')?.focus(); window.scrollTo({ top:0, behavior:'smooth' });
+   } catch (err) { toast(err.message,true); btn.disabled = false; btn.textContent = 'Conferir'; }
+  });
+
+  $('#rom-importar-arquivo').onclick = () => $('#rom-arquivo').click();
+  $('#rom-arquivo').onchange = async e => {
+   const arquivo = e.target.files?.[0]; e.target.value = ''; const box = $('#rom-import-previa');
+   if (!arquivo) return;
+   box.innerHTML = '<p class="footer-hint">Lendo a planilha…</p>'; previa = null;
+   try { previa = await lerArquivoRomaneios(arquivo); }
+   catch (err) { box.innerHTML = `<div class="notice warn">Não consegui ler ${H(arquivo.name)}: ${H(err.message)}</div>`; return; }
+   const unidades = previa.romaneios.reduce((s, r) => s + r.itens.reduce((a, i) => a + i.quantidade, 0), 0);
+   const filiais = [...new Set(previa.romaneios.map(r => r.filial).filter(Boolean))];
+   box.innerHTML = `<div class="notice"><p><strong>${H(previa.arquivo)}</strong>: ${previa.romaneios.length} romaneio(s), ${previa.produtos} linha(s) de produto, ${unidades} unidade(s)${filiais.length ? ` · filial ${H(filiais.join(', '))}` : ''}${previa.temValidade ? '' : ' · <em>sem coluna Validade</em>'}.</p>
+    ${previa.avisos.length ? `<details><summary>${previa.avisos.length} linha(s) com aviso</summary><ul>${previa.avisos.slice(0, 50).map(a => `<li>${H(a)}</li>`).join('')}</ul></details>` : ''}
+    <div class="form-actions"><button id="rom-importar" class="primary" type="button">Importar como pendentes</button>
+    <button id="rom-import-descartar" class="btn-outline" type="button">Descartar</button></div></div>`;
+   $('#rom-import-descartar').onclick = () => { previa = null; box.innerHTML = ''; };
+   $('#rom-importar').onclick = async ev => {
+    const btn = ev.currentTarget; if (!previa) return; btn.disabled = true; btn.textContent = 'Importando…';
+    let criados = 0, atualizados = 0; const ignorados = [];
+    try {
+     for (let i = 0; i < previa.romaneios.length; i += 200){
+      const r = await request('/romaneios/importar',{method:'POST',body:{arquivo:previa.arquivo, romaneios:previa.romaneios.slice(i, i + 200)}});
+      criados += r.criados || 0; atualizados += r.atualizados || 0; ignorados.push(...(r.ignorados || []));
+     }
+     box.innerHTML = `<div class="notice"><strong>Importado:</strong> ${criados} novo(s), ${atualizados} atualizado(s)${ignorados.length ? `, ${ignorados.length} ignorado(s)` : ''}.
+      ${ignorados.length ? `<ul>${ignorados.slice(0, 50).map(x => `<li>Romaneio ${H(x.romaneio)}: ${H(x.motivo)}</li>`).join('')}</ul>` : ''}</div>`;
+     toast(`${criados + atualizados} romaneio(s) pendente(s) importado(s).`); previa = null;
+    } catch (err) { toast(err.message,true); btn.disabled = false; btn.textContent = 'Importar como pendentes';
+     box.insertAdjacentHTML('beforeend', `<div class="notice warn">${H(err.message)}${criados + atualizados ? ` (${criados + atualizados} já tinham sido importados)` : ''}</div>`); }
+    assinaturaPend = ''; ocupado = false; await carregar();
+   };
+  };
+  $('#rom-limpar-pendentes').onclick = async () => {
+   if (!await confirmDialog('Limpar pendentes','Tirar da lista todos os romaneios pendentes (importados e ainda não conferidos)?')) return;
+   try { const r = await request('/romaneios/limpar',{method:'POST',body:{situacao:'pendente'}}); toast(`${r.limpos} pendente(s) retirado(s).`); } catch (e) { toast(e.message,true); }
+   detalhePend = null; $('#rom-pend-detalhe').innerHTML = ''; assinaturaPend = ''; ocupado = false; await carregar();
+  };
+
   async function carregar(){
    if (ocupado) return;
    ocupado = true;
-   try { dados = await request('/romaneios'); desenharAgente(); desenharAtiva(); desenharLista(); }
+   try { dados = await request('/romaneios'); desenharAgente(); desenharAtiva(); desenharPendentes(); desenharLista(); }
    catch (e) { toast(e.message, true); }
    finally { ocupado = false; }
   }

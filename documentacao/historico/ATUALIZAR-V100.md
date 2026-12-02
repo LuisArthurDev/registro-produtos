@@ -58,6 +58,32 @@ Aba **Romaneios** no Painel Conferente (só perfil administrador da loja). Subst
 - Cache: `registro-validades-v104-romaneio-botoes-e-sql-049`.
 
 
+## V106 — romaneios importados (Pendentes)
+
+- Rodar no Supabase: `supabase/050_romaneios_importados_v106.sql`, que adiciona:
+  - a situação `pendente`;
+  - as colunas `importado`, `importado_em` e `importado_arquivo`;
+  - um pendente por romaneio e loja.
+- Aba Romaneios → **Importar planilha (XLS/ODS)**:
+  - Colunas reconhecidas pelo cabeçalho: Código/Produto, Descrição, Quantidade/Qntd, Romaneio, Validade (opcional) e Filial (opcional).
+  - Linha com o Romaneio vazio (célula mesclada) pertence ao romaneio de cima.
+  - Produto repetido no mesmo romaneio soma a quantidade.
+  - Linhas de outra filial são ignoradas.
+  - Reimportar atualiza o pendente; romaneio já conferido ou em andamento é ignorado.
+- Pendente → **Conferir** com os volumes: vai para `abrindo` e o programa do PC abre no Procfit como antes.
+- Digitar o número de um romaneio pendente em "Nova conferência" também usa a lista dele.
+- Bipe F2:
+  - o EAN precisa estar cadastrado no site;
+  - o código interno do EAN precisa estar na lista importada;
+  - senão dá erro 422 e nada é lançado.
+  - A etiqueta F1 continua sendo conferida pelo Procfit.
+- A conferência ativa e o "Ver itens" mostram a lista importada × bipado (OK / Falta / Sobra).
+- Rotas novas:
+  - `POST /api/romaneios/importar`;
+  - `POST /api/romaneios/abrir`;
+  - `POST /api/romaneios/cancelar` também cancela um pendente;
+  - `POST /api/romaneios/limpar` aceita `{situacao:'pendente'}`.
+- Cache: `registro-validades-v106-romaneios-importados`.
 ## V105
 
 - Aba Romaneios:

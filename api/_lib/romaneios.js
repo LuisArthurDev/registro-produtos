@@ -44,6 +44,80 @@ function estadoAgente(a){
  return { configurado:true, online:ms <= AGENTE_ONLINE_MS, ultimo_contato:a.ultimo_contato || null, versao:a.versao || null };
 }
 
+/** Código interno comparável: só dígitos, sem zeros à esquerda ("00078724" = "78724"). */
+export function codigoInterno(v){
+ const s = norm(v).replace(/\.0+$/, '');
+ return /^\d{1,20}$/.test(s) ? s.replace(/^0+(?=\d)/, '') : '';
+}
+
+/** V106: valida a lista de um romaneio importado. Produto repetido soma a quantidade. */
+export function itensImportados(lista){
+ if (!Array.isArray(lista) || !lista.length) throw bad('Romaneio sem produtos.', 422);
+ if (lista.length > 2000) throw bad('Romaneio com produtos demais (máx. 2000).', 422);
+ const m = new Map();
+ for (const x of lista){
+  const codigo = codigoInterno(x?.codigo_interno);
+  if (!codigo) throw bad(`Código interno inválido: ${String(x?.codigo_interno ?? '').slice(0, 30)}.`, 422);
+  const quantidade = Number(x?.quantidade);
+  if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > 999999) throw bad(`Quantidade inválida no produto ${codigo}.`, 422);
+  const validade = norm(x?.validade) || null;
+  if (validade && !dataValida(validade)) throw bad(`Validade inválida no produto ${codigo}.`, 422);
+  const ja = m.get(codigo);
+  if (ja){ ja.quantidade += quantidade; ja.validade = ja.validade || validade; }
+  else m.set(codigo, { codigo_interno:codigo, descricao:norm(x?.descricao).slice(0, 200), validade, quantidade });
+ }
+ return [...m.values()];
+}
+
+async function importarRomaneios(actor, loja, body){
+ const arquivo = norm(body?.arquivo).slice(0, 120) || null, lista = body?.romaneios;
+ if (!Array.isArray(lista) || !lista.length) throw bad('Nenhum romaneio para importar.', 422);
+ if (lista.length > 1000) throw bad('Mais de 1000 romaneios de uma vez. Divida a planilha.', 422);
+ const ignorados = [], porNumero = new Map();
+ for (const r of lista){
+  const romaneio = codigoInterno(r?.romaneio);
+  if (!romaneio) throw bad(`Número de romaneio inválido: ${String(r?.romaneio ?? '').slice(0, 30)}.`, 422);
+  const filial = codigoInterno(r?.filial);
+  if (filial && filial !== codigoInterno(loja)){ ignorados.push({ romaneio, motivo:`filial ${filial} (esta loja é ${loja})` }); continue; }
+  const itens = itensImportados(r?.itens);
+  porNumero.set(romaneio, porNumero.has(romaneio) ? itensImportados([...porNumero.get(romaneio), ...itens]) : itens);
+ }
+ const numeros = [...porNumero.keys()], existentes = [];
+ for (let i = 0; i < numeros.length; i += 150)
+  existentes.push(...await rows('romaneio_conferencias', { loja_id:`eq.${loja}`, romaneio:`in.(${numeros.slice(i, i + 150).join(',')})`,
+   limpo_em:'is.null', situacao:'neq.cancelada', select:'id,romaneio,situacao' }, 1000, 2));
+ const quando = agora(), novos = [];
+ let atualizados = 0;
+ for (const [romaneio, itens] of porNumero){
+  const ja = existentes.filter(x => x.romaneio === romaneio);
+  const pendente = ja.find(x => x.situacao === 'pendente');
+  if (pendente){
+   await db('romaneio_conferencias', { method:'PATCH', params:{ id:`eq.${pendente.id}`, situacao:'eq.pendente' },
+    body:{ importado:itens, importado_em:quando, importado_arquivo:arquivo, atualizado_em:quando } });
+   atualizados++; continue;
+  }
+  if (ja.length){ ignorados.push({ romaneio, motivo:ATIVAS.includes(ja[0].situacao) ? 'conferência em andamento' : 'já conferido (limpe a lista para importar de novo)' }); continue; }
+  novos.push({ loja_id:loja, romaneio, volumes:1, situacao:'pendente', criado_por:actor.id, importado:itens, importado_em:quando, importado_arquivo:arquivo });
+ }
+ for (let i = 0; i < novos.length; i += 200)
+  await db('romaneio_conferencias', { method:'POST', body:novos.slice(i, i + 200), prefer:'return=minimal' });
+ await audit(actor, 'romaneio_importar', { arquivo, criados:novos.length, atualizados, ignorados:ignorados.length });
+ return { sucesso:true, criados:novos.length, atualizados, ignorados };
+}
+
+/** V106: pendente importado → "abrindo" (o programa do PC abre no Procfit), com os volumes informados. */
+async function iniciarPendente(actor, loja, c, volumesInformados){
+ const volumes = Number(volumesInformados);
+ if (!Number.isInteger(volumes) || volumes < 1 || volumes > 9999) throw bad('Volumes: informe de 1 a 9999.', 422);
+ const ativa = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${ATIVAS.join(',')})`, select:'romaneio' });
+ if (ativa) throw bad(`Já existe uma conferência em andamento (romaneio ${ativa.romaneio}). Finalize ou cancele antes.`, 409);
+ let r;
+ try { r = await mudar(loja, c.id, ['pendente'], { situacao:'abrindo', volumes, mensagem:null, criado_em:agora(), criado_por:actor.id }); }
+ catch (e) { if (e.status === 409 && !/mudou de situação/.test(e.message)) throw bad('Já existe uma conferência em andamento nesta loja.', 409); throw e; }
+ await audit(actor, 'romaneio_iniciar', { romaneio:c.romaneio, volumes, importado:true });
+ return { sucesso:true, conferencia:r };
+}
+
 // ---------------------------------------------------------------- usuário (Painel Conferente)
 export async function romaneiosUsuario(req, actor, pathname, body, query){
  if (actor.perfil !== 'admin' || !actor.loja_id) throw bad('Conferência de Romaneio: acesso do conferente da loja.', 403);
@@ -52,19 +126,36 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
  if (pathname === '/romaneios' && req.method === 'GET'){
   const [lista, agente] = await Promise.all([
    rows('romaneio_conferencias', { loja_id:`eq.${loja}`, limpo_em:'is.null', order:'criado_em.desc',
-    select:'id,romaneio,volumes,situacao,procfit_conferencia,mensagem,esperado,esperado_em,criado_em,finalizar_pedido_em,finalizado_em' }, 300, 1),
+    select:'id,romaneio,volumes,situacao,procfit_conferencia,mensagem,esperado,esperado_em,criado_em,finalizar_pedido_em,finalizado_em,importado,importado_em,importado_arquivo' }, 1000, 2),
    one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,versao' })
   ]);
   const ativa = lista.find(c => ATIVAS.includes(c.situacao)) || null;
   const itens = ativa ? await itensDe(ativa.id) : [];
+  const feitas = lista.filter(c => !ATIVAS.includes(c.situacao) && c.situacao !== 'pendente');
   const contagem = await (async () => {
-   const feitos = lista.filter(c => !ATIVAS.includes(c.situacao)).map(c => c.id);
-   if (!feitos.length) return {};
-   const r = await rows('romaneio_itens', { conferencia_id:`in.(${feitos.join(',')})`, situacao:'eq.lancado', select:'conferencia_id,quantidade' }, 1000, 10);
+   const ids = feitas.map(c => c.id);
+   if (!ids.length) return {};
+   const r = [];
+   for (let i = 0; i < ids.length; i += 150)
+    r.push(...await rows('romaneio_itens', { conferencia_id:`in.(${ids.slice(i, i + 150).join(',')})`, situacao:'eq.lancado', select:'conferencia_id,quantidade' }, 1000, 10));
    return r.reduce((m, x) => { m[x.conferencia_id] = (m[x.conferencia_id] || 0) + Number(x.quantidade || 0); return m; }, {});
   })();
+  const resumo = c => ({ importado_itens:Array.isArray(c.importado) ? c.importado.length : 0,
+   importado_unidades:Array.isArray(c.importado) ? c.importado.reduce((s, x) => s + Number(x.quantidade || 0), 0) : 0 });
   return { sucesso:true, agente:estadoAgente(agente), ativa:ativa ? { ...ativa, itens } : null,
-   conferencias:lista.filter(c => !ATIVAS.includes(c.situacao)).map(c => ({ ...c, esperado:undefined, unidades:contagem[c.id] || 0 })) };
+   pendentes:lista.filter(c => c.situacao === 'pendente').map(c => ({ id:c.id, romaneio:c.romaneio, situacao:c.situacao,
+    importado_em:c.importado_em, importado_arquivo:c.importado_arquivo, criado_em:c.criado_em, ...resumo(c) })),
+   conferencias:feitas.map(c => ({ ...c, esperado:undefined, importado:undefined, ...resumo(c), unidades:contagem[c.id] || 0 })) };
+ }
+
+ if (pathname === '/romaneios/importar' && req.method === 'POST'){
+  return importarRomaneios(actor, loja, body);
+ }
+
+ if (pathname === '/romaneios/abrir' && req.method === 'POST'){     // pendente importado → conferência no Procfit
+  const c = await conferencia(loja, body.conferencia_id);
+  if (c.situacao !== 'pendente') throw bad('Este romaneio não está pendente.', 409);
+  return iniciarPendente(actor, loja, c, body.volumes);
  }
 
  if (pathname === '/romaneios' && req.method === 'POST'){
@@ -73,6 +164,9 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   if (!Number.isInteger(volumes) || volumes < 1 || volumes > 9999) throw bad('Volumes: informe de 1 a 9999.', 422);
   const ativa = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${ATIVAS.join(',')})`, select:'romaneio' });
   if (ativa) throw bad(`Já existe uma conferência em andamento (romaneio ${ativa.romaneio}). Finalize ou cancele antes.`, 409);
+  // Digitou o número de um romaneio importado: usa a lista dele (confere o código interno ao bipar).
+  const pendente = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, romaneio:`eq.${romaneio}`, situacao:'eq.pendente', limpo_em:'is.null' });
+  if (pendente) return iniciarPendente(actor, loja, pendente, volumes);
   let criada;
   try { criada = await db('romaneio_conferencias', { method:'POST', body:{ loja_id:loja, romaneio, volumes, criado_por:actor.id }, prefer:'return=representation' }); }
   catch (e) { if (e.status === 409) throw bad('Já existe uma conferência em andamento nesta loja.', 409); throw e; }
@@ -93,8 +187,21 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
    if (/[\t\r\n]/.test(lote)) throw bad('Lote não pode ter TAB ou quebra de linha.', 422);
    // Opcional: o Procfit costuma completar a validade pelo lote. Se vier, o programa digita ddmmaaaa.
    if (validade && !dataValida(validade)) throw bad('Validade inválida.', 422);
-   const p = await one('produtos', { ean:`eq.${codigo}`, select:'codigo_interno,descricao' });
+   const achados = await rows('produtos', { ean:`eq.${codigo}`, select:'codigo_interno,descricao' }, 20, 1);
+   const p = achados[0];
    codigo_interno = p?.codigo_interno || null; descricao = p?.descricao || null;
+   // V106: romaneio importado → o código interno do EAN tem de estar na lista antes de lançar no Procfit.
+   if (Array.isArray(c.importado) && c.importado.length){
+    if (!achados.length)
+     throw bad(`O EAN ${codigo} não está cadastrado no site, então não dá para conferir o código interno. Nada foi lançado.`, 422);
+    const lista = new Map(c.importado.map(x => [codigoInterno(x.codigo_interno), x]));
+    const certo = achados.find(x => lista.has(codigoInterno(x.codigo_interno)));
+    if (!certo){
+     const cods = [...new Set(achados.map(x => codigoInterno(x.codigo_interno)).filter(Boolean))].join(', ') || '?';
+     throw bad(`${descricao || 'Produto'} (cód. interno ${cods}) não é do romaneio ${c.romaneio}. Nada foi lançado.`, 422);
+    }
+    codigo_interno = certo.codigo_interno; descricao = certo.descricao || lista.get(codigoInterno(certo.codigo_interno))?.descricao || descricao;
+   }
   }
   for (let tentativa = 0; tentativa < 3; tentativa++){
    const ultimo = await one('romaneio_itens', { conferencia_id:`eq.${c.id}`, select:'seq', order:'seq.desc' });
@@ -143,6 +250,11 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
 
  if (pathname === '/romaneios/cancelar' && req.method === 'POST'){
   const c = await conferencia(loja, body.conferencia_id);
+  if (c.situacao === 'pendente'){                 // V106: tirar um importado da lista de pendentes
+   await mudar(loja, c.id, ['pendente'], { situacao:'cancelada', mensagem:'Pendente cancelado no site (não foi ao Procfit).' });
+   await audit(actor, 'romaneio_cancelar_pendente', { romaneio:c.romaneio });
+   return { sucesso:true };
+  }
   if (!ATIVAS.includes(c.situacao)) throw bad('Esta conferência já terminou.', 409);
   await mudar(loja, c.id, ATIVAS, { situacao:'cancelada', mensagem:'Cancelada no site. Confira a tela do Procfit.' });
   await db('romaneio_itens', { method:'PATCH', params:{ conferencia_id:`eq.${c.id}`, situacao:'eq.pendente' }, body:{ situacao:'cancelado' } });
@@ -153,13 +265,14 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
  if (pathname === '/romaneios/itens' && req.method === 'GET'){         // V105: ver os itens de qualquer romaneio da loja
   const c = await conferencia(loja, typeof query?.get === 'function' ? query.get('conferencia_id') : query?.conferencia_id);
   return { sucesso:true, conferencia:{ id:c.id, romaneio:c.romaneio, volumes:c.volumes, situacao:c.situacao,
-   procfit_conferencia:c.procfit_conferencia, mensagem:c.mensagem, criado_em:c.criado_em, finalizado_em:c.finalizado_em }, itens:await itensDe(c.id) };
+   procfit_conferencia:c.procfit_conferencia, mensagem:c.mensagem, criado_em:c.criado_em, finalizado_em:c.finalizado_em,
+   importado:c.importado || null, importado_em:c.importado_em || null, importado_arquivo:c.importado_arquivo || null }, itens:await itensDe(c.id) };
  }
 
  if (pathname === '/romaneios/limpar' && req.method === 'POST'){
   // V105: {situacao:'cancelada'} limpa só os cancelados; sem situação, todos os feitos.
   const so = norm(body?.situacao);
-  if (so && !FEITAS.includes(so)) throw bad('Situação inválida para limpar.', 422);
+  if (so && !FEITAS.includes(so) && so !== 'pendente') throw bad('Situação inválida para limpar.', 422);
   const r = await db('romaneio_conferencias', { method:'PATCH', params:{ loja_id:`eq.${loja}`, situacao:so ? `eq.${so}` : `in.(${FEITAS.join(',')})`, limpo_em:'is.null' },
    body:{ limpo_em:agora() }, prefer:'return=representation' });
   await audit(actor, 'romaneio_limpar', { quantidade:r?.length || 0, situacao:so || 'feitos' });

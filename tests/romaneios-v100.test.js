@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import handler from '../api/index.js';
 import {modoDoCodigo, proximaAcao} from '../api/_lib/romaneios.js';
 import {modoDoCodigo as modoTela} from '../public/assets/telas/romaneios.js';
+import {montarRomaneios, validadeImportada} from '../public/assets/romaneio-importacao.js';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const ADM='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',CONF='cccccccc-cccc-4ccc-8ccc-cccccccccccc',ITEM='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const token='7'.repeat(64),hash=createHash('sha256').update(token).digest('hex');
@@ -20,7 +21,9 @@ function ambiente({perfil='admin',ativa=null,itens=[],agente=true}={}){
   if(table==='sessoes')data=[{token_hash:hash,usuario_id:ADM,expira_em:'2099-01-01T00:00:00Z',ultima_atividade:new Date().toISOString(),manter_conectado:true,usuario:{id:ADM,nome:'Conferente',loja_id:'151',perfil,ativo:true}}];
   if(table==='romaneio_agentes')data=method==='GET'?(agente&&(!q.get('token_hash')||q.get('token_hash')===`eq.${hashAgente}`)?[{loja_id:'151',ultimo_contato:null}]:[]):null;
   if(table==='romaneio_conferencias'){
-   if(method==='GET')data=ativa?[ativa]:[];
+   if(method==='GET'){const s=q.get('situacao');   // respeita o filtro de situação (eq./in./neq.)
+    const bate=!ativa?false:!s?true:s.startsWith('eq.')?ativa.situacao===s.slice(3):s.startsWith('neq.')?ativa.situacao!==s.slice(4):s.startsWith('in.(')?s.slice(4,-1).split(',').includes(ativa.situacao):true;
+    data=bate?[ativa]:[];}
    else if(method==='POST')data=[{id:CONF,...body,situacao:'abrindo'}];
    else data=ativa?[{...ativa,...body}]:[];
   }
@@ -177,4 +180,75 @@ test('V105: ver itens de um romaneio da lista e limpar só os cancelados',async(
   await e.call('romaneios/limpar','POST',{});
   assert.equal(e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').at(-1).q.get('situacao'),'in.(finalizada,divergencia,cancelada)');
  }finally{e.close();}
+});
+test('V106: planilhas de romaneio: ODS sem validade (romaneio mesclado) e XLS com filial e data do Excel',()=>{
+ const ods=[['Produto','Produto','Quantidade','Romaneio'],['96199','RIMEL CAP ACQUAFLORA','1','22728627'],['97045','BICO MAMAD JOAO E MARIA','2',''],
+  ['97045','BICO MAMAD JOAO E MARIA','1',''],['8144','FELDENE 20MG 10CPS','2','22728612'],['','','',''],['x','sem codigo','1','']];
+ const o=montarRomaneios(ods);
+ assert.equal(o.temValidade,false);assert.equal(o.romaneios.length,2);
+ assert.deepEqual(o.romaneios[0],{romaneio:'22728627',filial:null,itens:[
+  {codigo_interno:'96199',descricao:'RIMEL CAP ACQUAFLORA',validade:null,quantidade:1},{codigo_interno:'97045',descricao:'BICO MAMAD JOAO E MARIA',validade:null,quantidade:3}]});
+ assert.equal(o.avisos.length,1,'linha sem código vira aviso');
+ const xls=[['Filial','Código','Descriçao','Validade','Qntd','Curva','Destino ','Romaneio'],[151,74747,'CETAPHIL ESP LIMP SUAVE 236ML',46477,2,'D',21,22966802],
+  [151,90581,'ATODERM GEL BANHO 205G',46477,2,'E',21,'']];
+ const x=montarRomaneios(xls);
+ assert.equal(x.temValidade,true);assert.equal(x.romaneios[0].filial,'151');
+ assert.deepEqual(x.romaneios[0].itens.map(i=>[i.codigo_interno,i.validade,i.quantidade]),[['74747','2027-03-31',2],['90581','2027-03-31',2]]);
+ assert.equal(validadeImportada('31/03/2027'),'2027-03-31');assert.equal(validadeImportada('03/2027'),'2027-03-31');assert.equal(validadeImportada('31/02/2027'),null);
+ assert.throws(()=>montarRomaneios([['Produto','Qtd'],['1','1']]),/Romaneio/);
+});
+
+test('V106: importar cria pendentes da loja, soma produto repetido e ignora outra filial',async()=>{
+ const e=ambiente();try{
+  const r=await e.call('romaneios/importar','POST',{arquivo:'V151 TTV QUEIMA.xls',romaneios:[
+   {romaneio:'22966802',filial:'151',itens:[{codigo_interno:'074747',descricao:'CETAPHIL',validade:'2027-03-31',quantidade:2},{codigo_interno:'74747',quantidade:1}]},
+   {romaneio:'22966803',filial:'152',itens:[{codigo_interno:'287',quantidade:1}]}]});
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  assert.equal(r.data.criados,1);assert.deepEqual(r.data.ignorados.map(x=>x.romaneio),['22966803']);
+  const ins=e.chamadas.find(c=>c.table==='romaneio_conferencias'&&c.method==='POST').body;
+  assert.equal(ins.length,1);assert.equal(ins[0].situacao,'pendente');assert.equal(ins[0].volumes,1);
+  assert.deepEqual(ins[0].importado,[{codigo_interno:'74747',descricao:'CETAPHIL',validade:'2027-03-31',quantidade:3}]);
+  assert.equal((await e.call('romaneios/importar','POST',{romaneios:[{romaneio:'1',itens:[{codigo_interno:'1',quantidade:0}]}]})).statusCode,422);
+  assert.equal((await e.call('romaneios/importar','POST',{romaneios:[]})).statusCode,422);
+ }finally{e.close();}
+ const e2=ambiente({ativa:conf('pendente',{procfit_conferencia:null})});try{    // reimportar atualiza o pendente
+  const r=await e2.call('romaneios/importar','POST',{romaneios:[{romaneio:'22966802',itens:[{codigo_interno:'90581',quantidade:2}]}]});
+  assert.equal(r.statusCode,200,r.data?.mensagem);assert.equal(r.data.atualizados,1);assert.equal(r.data.criados,0);
+ }finally{e2.close();}
+});
+
+test('V106: pendente abre com volumes, o programa do PC ignora pendentes e o cancelar não vai ao Procfit',async()=>{
+ const e=ambiente({ativa:conf('pendente',{procfit_conferencia:null,importado:[{codigo_interno:'90581',quantidade:2}]})});try{
+  const p=await e.call('agente/romaneios/proximo','GET',{},{'x-agente-token':chaveAgente});
+  assert.equal(p.data.acao,'nada');assert.equal(p.data.ativa,false,'pendente não bloqueia o PC');
+  assert.equal((await e.call('romaneios/abrir','POST',{conferencia_id:CONF,volumes:0})).statusCode,422);
+  const r=await e.call('romaneios/abrir','POST',{conferencia_id:CONF,volumes:3});
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  const patch=e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').at(-1);
+  assert.equal(patch.q.get('situacao'),'in.(pendente)');assert.deepEqual([patch.body.situacao,patch.body.volumes],['abrindo',3]);
+  const c=await e.call('romaneios/cancelar','POST',{conferencia_id:CONF});
+  assert.equal(c.statusCode,200,c.data?.mensagem);
+  assert.equal(e.chamadas.filter(x=>x.table==='romaneio_conferencias'&&x.method==='PATCH').at(-1).body.situacao,'cancelada');
+  assert.ok(!e.chamadas.some(x=>x.table==='romaneio_itens'&&x.method==='PATCH'),'nenhum item mexido');
+ }finally{e.close();}
+});
+
+test('V106: ao bipar, o código interno do EAN tem de estar na lista importada',async()=>{
+ let e=ambiente({ativa:conf('aberta',{importado:[{codigo_interno:'0090581',descricao:'ATODERM',quantidade:2}]})});try{
+  const r=await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'3401399373237',quantidade:1,lote:'L1'});
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  assert.equal(e.chamadas.filter(c=>c.table==='romaneio_itens'&&c.method==='POST').at(-1).body.codigo_interno,'90581');
+ }finally{e.close();}
+ e=ambiente({ativa:conf('aberta',{importado:[{codigo_interno:'74747',descricao:'CETAPHIL',quantidade:2}]})});try{
+  const r=await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'3401399373237',quantidade:1,lote:'L1'});
+  assert.equal(r.statusCode,422);assert.match(r.data.mensagem,/90581.*não é do romaneio 22966802/);
+  assert.ok(!e.chamadas.some(c=>c.table==='romaneio_itens'&&c.method==='POST'),'nada lançado');
+  const f1=await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'L0001661386',quantidade:1});
+  assert.equal(f1.statusCode,200,'etiqueta F1 o Procfit confere');
+ }finally{e.close();}
+});
+
+test('V106: SQL 050 cria a situação pendente e a lista importada',()=>{
+ const s=read('supabase/050_romaneios_importados_v106.sql');
+ assert.match(s,/'pendente','abrindo'/);assert.match(s,/importado jsonb/);assert.match(s,/uq_romaneio_pendente/);
 });

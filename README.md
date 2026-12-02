@@ -1,7 +1,8 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V105** (dezembro/2026).
+Versão atual: **V106** (dezembro/2026).
+- **V106:** a aba Romaneios importa planilhas (.xls ou .ods) de romaneios como **Pendentes**. Ao bipar, o site só lança se o código interno do EAN estiver na lista do romaneio. Inclui a SQL 050.
 - **V105:** a aba Romaneios ganhou o filtro Cancelados, o botão Limpar cancelados e o "Ver itens" em cada romaneio da lista.
 - **V104:** os botões Finalizar, Retomar e Cancelar da aba Romaneios mostram "Enviando…" e deixam o erro escrito na tela. Inclui a SQL 049, que tira a exigência de validade no item F2.
 - **V103:** o programa do PC recebe `ativa` em `/agente/romaneios/proximo`, para liberar o bloqueio do PC quando não houver conferência em andamento.
