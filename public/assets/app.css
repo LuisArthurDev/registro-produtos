@@ -1042,3 +1042,7 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
  .conf-opcao{flex-wrap:wrap}
  .conf-destino{margin-left:30px}
 }
+/* V100 — Conferência de Romaneio */
+.input-with-button{display:flex;gap:6px;align-items:stretch}.input-with-button input{flex:1;min-width:0}.input-with-button button{flex:0 0 auto;padding:0 12px}
+#rom-item .full,#rom-produto{grid-column:1/-1}#rom-cab h2{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+

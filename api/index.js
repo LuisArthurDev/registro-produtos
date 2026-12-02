@@ -5,6 +5,7 @@ import { inicioCicloMapa, fimCicloMapa } from './ciclo-mapa.js';
 import { elegivelTentativaVenda } from '../public/assets/tentativa.js';
 import { chaveSecao, secaoPadraoIgnorada, secaoNaoVisivel } from './secoes.js';
 import { ordenarSugestoesQueima } from './sugestoes-queima.js';
+import { romaneiosUsuario, romaneiosAgente } from './romaneios.js';
 
 import { urlBase, secret, bad, norm, json, db, rows, one, parametrosPaginacaoCompleta, requestBody } from './_lib/supabase.js';
 import { normalizarNome, eanValido, dataValida, hojeSaoPaulo, limiteMinimoQueima, prazoInsuficienteParaQueima, validadeVencidaParaQueima, validarRegistroQueima, validarPrazoQueima, matriculaNormalizada } from './_lib/regras.js';
@@ -1462,6 +1463,8 @@ async function handle(req){
   if(pathname==='/health') {const configurado=!!(urlBase()&&secret());if(query.get('check')==='1'){if(!configurado)throw bad('Configuração Supabase ausente no Vercel.',503);await one('lojas',{select:'id'});return {sucesso:true,servico:'operacional',banco:'acessivel'};}return {sucesso:true,servico:'operacional',supabaseConfigurado:configurado};}
   if(pathname==='/login'&&req.method==='POST')return login(body,req);
   if(pathname.startsWith('/notificacoes/'))return tratarNotificacoes(req,{pathname,body,query,db,rows,one,authenticate,admin,actorLoja,audit});
+  // V100: programa ponte do PC (Conferência de Romaneio) usa a própria chave, não sessão de usuário.
+  if(pathname.startsWith('/agente/romaneios/'))return romaneiosAgente(req,pathname,body);
   const {actor,sessao}=await authenticate(req);
   // Acompanhamento mensal: ciclo 20 -> 19, independente do mês de validade.
   // V96: o FUNCIONÁRIO sinaliza que terminou (pedido); o CONFERENTE aceita (= finaliza), recusa (pede revisão),
@@ -1569,6 +1572,7 @@ async function handle(req){
   }
   if(pathname==='/atribuicao-secoes')return atribuicaoPorSecao(req,actor,body,query);
   if(pathname==='/organizacao-secoes')return organizarSecoes(req,actor,body);
+  if(pathname==='/romaneios'||pathname.startsWith('/romaneios/'))return romaneiosUsuario(req,actor,pathname,body,query);
   if(pathname.startsWith('/produtos'))return produtos(req,actor,pathname,body,query);
   if(pathname==='/geral'&&req.method==='GET')return painelGeral(actor);
   if(pathname==='/geral/lojas'&&req.method==='POST')return cadastrarLojaGeral(actor,body);

@@ -1,0 +1,143 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import handler from '../api/index.js';
+import {modoDoCodigo, proximaAcao} from '../api/romaneios.js';
+import {modoDoCodigo as modoTela} from '../public/assets/telas/romaneios.js';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const ADM='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',CONF='cccccccc-cccc-4ccc-8ccc-cccccccccccc',ITEM='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const token='7'.repeat(64),hash=createHash('sha256').update(token).digest('hex');
+const chaveAgente='e'.repeat(64),hashAgente=createHash('sha256').update(chaveAgente).digest('hex');
+
+function ambiente({perfil='admin',ativa=null,itens=[],agente=true}={}){
+ const before=globalThis.fetch,u=process.env.SUPABASE_URL,k=process.env.SUPABASE_SECRET_KEY;
+ process.env.SUPABASE_URL='https://mock.supabase.co';process.env.SUPABASE_SECRET_KEY='sb_secret_mock';
+ const chamadas=[];
+ globalThis.fetch=async(url,opts={})=>{
+  const p=new URL(url),table=p.pathname.split('/rest/v1/')[1],method=opts.method||'GET',body=opts.body?JSON.parse(opts.body):null,q=p.searchParams;
+  chamadas.push({table,method,body,q});let data=[];
+  if(table==='sessoes')data=[{token_hash:hash,usuario_id:ADM,expira_em:'2099-01-01T00:00:00Z',ultima_atividade:new Date().toISOString(),manter_conectado:true,usuario:{id:ADM,nome:'Conferente',loja_id:'151',perfil,ativo:true}}];
+  if(table==='romaneio_agentes')data=method==='GET'?(agente&&(!q.get('token_hash')||q.get('token_hash')===`eq.${hashAgente}`)?[{loja_id:'151',ultimo_contato:null}]:[]):null;
+  if(table==='romaneio_conferencias'){
+   if(method==='GET')data=ativa?[ativa]:[];
+   else if(method==='POST')data=[{id:CONF,...body,situacao:'abrindo'}];
+   else data=ativa?[{...ativa,...body}]:[];
+  }
+  if(table==='romaneio_itens'){
+   if(method==='GET')data=q.get('select')==='seq'?(itens.length?[{seq:itens.length}]:[]):itens;
+   else if(method==='POST')data=[{id:ITEM,...body}];
+   else data=[{id:ITEM,...body}];
+  }
+  if(table==='produtos')data=[{codigo_interno:'90581',descricao:'ATODERM GEL BANHO 205G'}];
+  if(table==='auditoria')data=null;
+  return new Response(JSON.stringify(data),{status:200,headers:{'content-type':'application/json'}});
+ };
+ return {chamadas,
+  async call(route,method='GET',body={},headers={}){
+   const res={statusCode:0,setHeader(){},end(s){this.data=JSON.parse(s);}};
+   await handler({url:'/api/index.js?route='+route,method,headers:{host:'mock.test',authorization:'Bearer '+token,...headers},body},res);return res;
+  },
+  close(){globalThis.fetch=before;if(u===undefined)delete process.env.SUPABASE_URL;else process.env.SUPABASE_URL=u;if(k===undefined)delete process.env.SUPABASE_SECRET_KEY;else process.env.SUPABASE_SECRET_KEY=k;}};
+}
+const conf=(situacao,extra={})=>({id:CONF,loja_id:'151',romaneio:'22966802',volumes:1,situacao,procfit_conferencia:situacao==='abrindo'?null:'18909023',...extra});
+
+test('V100: código L+10 dígitos é etiqueta (F1); EAN é F2; outro código é recusado',()=>{
+ assert.deepEqual(modoDoCodigo('L0001661386'),{modo:'F1',codigo:'L0001661386'});
+ assert.deepEqual(modoDoCodigo('l0001661386'),{modo:'F1',codigo:'L0001661386'});
+ assert.equal(modoDoCodigo('3401399373237').modo,'F2');
+ assert.throws(()=>modoDoCodigo('L123'),/Código inválido/);
+ assert.equal(modoTela('L0001661386'),'F1');assert.equal(modoTela('7891142205612'),'F2');
+});
+
+test('V100: próxima ação do programa: abrir → itens em ordem → finalizar (nunca finaliza com item com erro)',()=>{
+ assert.equal(proximaAcao(conf('abrindo'),[]).acao,'abrir');
+ const itens=[{id:'2',seq:2,situacao:'pendente'},{id:'1',seq:1,situacao:'pendente'},{id:'0',seq:0,situacao:'lancado'}];
+ assert.equal(proximaAcao(conf('aberta'),itens).item.id,'1');
+ assert.equal(proximaAcao(conf('finalizando'),itens).acao,'item','itens pendentes saem antes do Ctrl+G');
+ assert.equal(proximaAcao(conf('finalizando'),[{seq:1,situacao:'lancado'}]).acao,'finalizar');
+ assert.equal(proximaAcao(conf('finalizando'),[{seq:1,situacao:'erro'}]).acao,'nada');
+ assert.equal(proximaAcao(conf('aberta'),[{seq:1,situacao:'lancado'}]).acao,'nada');
+ assert.equal(proximaAcao(conf('erro'),[]).acao,'nada');
+});
+
+test('V100: só o conferente (admin) usa a tela; funcionário recebe 403',async()=>{
+ const e=ambiente({perfil:'funcionario'});try{const r=await e.call('romaneios');assert.equal(r.statusCode,403);}finally{e.close();}
+});
+
+test('V100: iniciar conferência valida romaneio/volumes e recusa uma segunda em andamento',async()=>{
+ let e=ambiente();try{
+  assert.equal((await e.call('romaneios','POST',{romaneio:'22A',volumes:1})).statusCode,422);
+  assert.equal((await e.call('romaneios','POST',{romaneio:'22966802',volumes:0})).statusCode,422);
+  const r=await e.call('romaneios','POST',{romaneio:'22966802',volumes:1});
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  const ins=e.chamadas.find(c=>c.table==='romaneio_conferencias'&&c.method==='POST');
+  assert.deepEqual({romaneio:ins.body.romaneio,volumes:ins.body.volumes,loja_id:ins.body.loja_id},{romaneio:'22966802',volumes:1,loja_id:'151'});
+ }finally{e.close();}
+ e=ambiente({ativa:conf('aberta')});try{
+  const r=await e.call('romaneios','POST',{romaneio:'1',volumes:1});assert.equal(r.statusCode,409);assert.match(r.data.mensagem,/22966802/);
+ }finally{e.close();}
+});
+
+test('V100: item F2 exige lote e validade e puxa o produto do catálogo; etiqueta F1 vai sem lote',async()=>{
+ const e=ambiente({ativa:conf('aberta')});try{
+  assert.equal((await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'3401399373237',quantidade:1})).statusCode,422);
+  const r=await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'3401399373237',quantidade:2,lote:'42192br',validade:'2027-03-31'});
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  const f2=e.chamadas.filter(c=>c.table==='romaneio_itens'&&c.method==='POST').at(-1).body;
+  assert.deepEqual([f2.modo,f2.seq,f2.quantidade,f2.lote,f2.validade,f2.codigo_interno],['F2',1,2,'42192br','2027-03-31','90581']);
+  const r1=await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'L0001661386',quantidade:1,lote:'ignorado'});
+  assert.equal(r1.statusCode,200,r1.data?.mensagem);
+  const f1=e.chamadas.filter(c=>c.table==='romaneio_itens'&&c.method==='POST').at(-1).body;
+  assert.deepEqual([f1.modo,f1.lote,f1.validade],['F1',null,null]);
+ }finally{e.close();}
+});
+
+test('V100: programa do PC sem chave ou com chave errada não acessa nada',async()=>{
+ const e=ambiente();try{
+  assert.equal((await e.call('agente/romaneios/proximo','GET',{},{authorization:''})).statusCode,401);
+  assert.equal((await e.call('agente/romaneios/proximo','GET',{},{authorization:'','x-agente-token':'f'.repeat(64)})).statusCode,401);
+ }finally{e.close();}
+});
+
+test('V100: programa recebe "abrir", devolve o número da conferência e depois finaliza com selo Diverg.',async()=>{
+ let e=ambiente({ativa:conf('abrindo')});try{
+  const h={authorization:'','x-agente-token':chaveAgente};
+  const p=await e.call('agente/romaneios/proximo','GET',{},h);
+  assert.equal(p.statusCode,200,p.data?.mensagem);assert.equal(p.data.acao,'abrir');assert.equal(p.data.conferencia.romaneio,'22966802');
+  const r=await e.call('agente/romaneios/resultado','POST',{conferencia_id:CONF,acao:'abrir',sucesso:true,procfit_conferencia:'18909023',
+   esperado:[{produto:'90581',descricao:'ATODERM',qtde:2,conf:0}]},h);
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  const patch=e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').at(-1);
+  assert.equal(patch.body.situacao,'aberta');assert.equal(patch.body.procfit_conferencia,'18909023');assert.equal(patch.body.esperado[0].qtde,2);
+ }finally{e.close();}
+ e=ambiente({ativa:conf('finalizando'),itens:[{id:ITEM,seq:1,situacao:'lancado'}]});try{
+  const h={authorization:'','x-agente-token':chaveAgente};
+  assert.equal((await e.call('agente/romaneios/proximo','GET',{},h)).data.acao,'finalizar');
+  const r=await e.call('agente/romaneios/resultado','POST',{conferencia_id:CONF,acao:'finalizar',sucesso:true,divergencia:true},h);
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  assert.equal(e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').at(-1).body.situacao,'divergencia');
+ }finally{e.close();}
+});
+
+test('V100: erro do programa pausa a conferência e marca o item; finalizar com item em erro é recusado',async()=>{
+ let e=ambiente({ativa:conf('aberta')});try{
+  const h={authorization:'','x-agente-token':chaveAgente};
+  const r=await e.call('agente/romaneios/resultado','POST',{conferencia_id:CONF,acao:'item',item_id:ITEM,sucesso:false,mensagem:'TFErro: Produto não pertence ao romaneio'},h);
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  assert.equal(e.chamadas.find(c=>c.table==='romaneio_itens'&&c.method==='PATCH').body.situacao,'erro');
+  assert.equal(e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').at(-1).body.situacao,'erro');
+ }finally{e.close();}
+ e=ambiente({ativa:conf('aberta'),itens:[{id:ITEM,seq:1,situacao:'erro'}]});try{
+  assert.equal((await e.call('romaneios/finalizar','POST',{conferencia_id:CONF})).statusCode,409);
+ }finally{e.close();}
+});
+
+test('V100: aba Romaneios no Painel Conferente (menu, rota só do admin) e SQL 048 com uma conferência ativa por loja',()=>{
+ const app=read('public/assets/app.js'),sql=read('supabase/048_conferencia_romaneio_v100.sql');
+ assert.match(app,/\['romaneios','truck','Romaneios'\]/);
+ assert.match(app,/case 'romaneios':if\(!isAdmin\(\)\)throw/);
+ assert.match(sql,/CREATE UNIQUE INDEX IF NOT EXISTS uq_romaneio_conferencia_ativa/);
+ assert.match(sql,/romaneio_item_f2_completo CHECK \(modo='F1' OR \(lote IS NOT NULL AND validade IS NOT NULL\)\)/);
+ assert.match(sql,/token_hash text NOT NULL UNIQUE/);
+});

@@ -39,6 +39,7 @@ import { telaHistoricoPaginado } from './telas/historicoPaginado.js';
 import { telaGeneric } from './telas/generic.js';
 import { telaTransferenciasPainel } from './telas/transferenciasPainel.js';
 import { telaPerdas } from './telas/perdas.js';
+import { telaRomaneios } from './telas/romaneios.js';
 /* Registro de Validades — frontend unificado. Não armazene chaves administrativas aqui. */
 iniciarTabelasResponsivas();
 const $=s=>document.querySelector(s);
@@ -53,8 +54,8 @@ const chaveUltimos=(usuario)=>`rv_ultimos_lancamentos_v89_${usuario?.id||''}_${u
 const AUTH_BRIDGE_KEY='rv_login_validado_para_lancamentos_v1';
 const special=['Estoque','Termolabil','Psicotropicos','Antibioticos'];
 // V95: menu agrupado por tarefa (só a ordem de exibição muda; rotas e permissões são as mesmas).
-const menus=[['dashboard','dashboard','Dashboard'],['mapas','clipboard','Mapa de Validade'],['controle-validade','calendar','Controle de Validade'],['queima','recycle','Queima'],['perdas','package-x','Perdas'],['estoque-mapa','warehouse','Estoque'],['transferencias','arrows','Transferências'],['sinalizacoes','flag','Sinalizados'],['pendencias','alert','Pendências'],['saldo','scale','Saldo Procfit'],['produtos','barcode','Produtos EAN'],['usuarios','users','Funcionários'],['organizacao-secoes','board','Seções'],['auditoria','history','Histórico'],['notificacoes','bell','Notificações']];
-const GRUPO_MENU={dashboard:'Operação',mapas:'Operação','controle-validade':'Operação',queima:'Operação',perdas:'Operação','estoque-mapa':'Operação',transferencias:'Operação',sinalizacoes:'Operação',pendencias:'Operação',saldo:'Cadastros',produtos:'Cadastros',usuarios:'Cadastros','organizacao-secoes':'Cadastros',auditoria:'Sistema',notificacoes:'Sistema'};
+const menus=[['dashboard','dashboard','Dashboard'],['mapas','clipboard','Mapa de Validade'],['controle-validade','calendar','Controle de Validade'],['queima','recycle','Queima'],['perdas','package-x','Perdas'],['estoque-mapa','warehouse','Estoque'],['transferencias','arrows','Transferências'],['romaneios','truck','Romaneios'],['sinalizacoes','flag','Sinalizados'],['pendencias','alert','Pendências'],['saldo','scale','Saldo Procfit'],['produtos','barcode','Produtos EAN'],['usuarios','users','Funcionários'],['organizacao-secoes','board','Seções'],['auditoria','history','Histórico'],['notificacoes','bell','Notificações']];
+const GRUPO_MENU={dashboard:'Operação',mapas:'Operação','controle-validade':'Operação',queima:'Operação',perdas:'Operação','estoque-mapa':'Operação',transferencias:'Operação',romaneios:'Operação',sinalizacoes:'Operação',pendencias:'Operação',saldo:'Cadastros',produtos:'Cadastros',usuarios:'Cadastros','organizacao-secoes':'Cadastros',auditoria:'Sistema',notificacoes:'Sistema'};
 // Indicadores de novidades do menu. Estado de leitura separado por usuário, loja e aba.
 const ABAS_NOVIDADES=['sinalizacoes','perdas','queima','transferencias'];
 const novidadesEstado={ultimos:{},consultando:false,temporizador:null,geracao:0};
@@ -125,6 +126,7 @@ const menuIconPaths={
  barcode:'<path d="M3 5v14M6 7v10M9 5v14M13 7v10M16 5v14M20 7v10"/>',
  recycle:'<path d="m7 7 3-5 3 5M10 2 5 11h5m9-1 3 5h-6m6 0-5 6h-5m-4-5-5-2 2-3m-2 3 5 7h6"/>',
  arrows:'<path d="M3 7h18m-5-4 5 4-5 4M21 17H3m5-4-5 4 5 4"/>',
+ truck:'<path d="M3 6h11v10H3zM14 9h4l3 3v4h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
  flag:'<path d="M5 21V4m0 1c6-3 8 3 15 0v11c-7 3-9-3-15 0"/>',
  users:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M17 5a3 3 0 0 1 0 6m1 4a5 5 0 0 1 3 5"/>',
  board:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M6 8h1m4 4h2m5-5h1"/>',
@@ -477,7 +479,7 @@ async function renderRoute(route){
   if(isGeral()&&!['painel-geral','admins-geral','notificacoes'].includes(route))throw new Error('Use o Painel Geral para administrar as lojas.');
   switch(route){case 'painel-geral':await painelGeral();break;case 'admins-geral':await administradoresGeral();break;
    case 'dashboard':await dashboard();break;case 'lancamentos':await lancamentos(false);break;case 'visualizacao':await renderVisualizacao({request,content,user:state.user,isAdmin,statusVal,badgeValidade,nowBrISO,toast,confirmDialog});break;case 'mapas':await mapas();break;case 'controle-validade':await controleValidade();break;
-   case 'perdas':await perdas();break;case 'transferencias':await transferenciasPainel();break;case 'estoque-mapa':await mapas('Estoque');break;case 'saldo':await saldo();break;
+   case 'perdas':await perdas();break;case 'romaneios':if(!isAdmin())throw new Error('Romaneios: acesso do conferente da loja.');await romaneios();break;case 'transferencias':await transferenciasPainel();break;case 'estoque-mapa':await mapas('Estoque');break;case 'saldo':await saldo();break;
    case 'produtos':await produtos();break;case 'usuarios':await usuarios();break;case 'organizacao-secoes':if(!(isAdmin()||isGerente()))throw new Error('Seções: acesso reservado ao administrador da loja.');await renderOrganizacaoSecoes({request,content,header,toast});break;case 'auditoria':await historicoPaginado();break;
    case 'pendencias':await pendencias();break;case 'notificacoes':await notificacoes();break;default:await generic(route,menus.find(m=>m[0]===route)?.[2]||route);}
   if(renderEpoch!==routeRenderEpoch||state.route!==route)return;
@@ -977,6 +979,7 @@ function historicoPaginado(...args){return telaHistoricoPaginado({$,H,csvAuditor
 function generic(...args){return telaGeneric({$,H,abrirAtribuicaoPorSecao,confirmDialog,dataBR,dtBR,executarQueimaEmLotes,exportCsv,header,lerArquivoQueimaOds,lerRelatorioQueimaXlsx,limiteMinimoQueima,mesBrasil,newId,nowBrISO,pill,prazoInsuficienteParaQueima,printableTable,renderRoute,request,solicitarAprovacaoQueima,staffList,state,table,toast,urlWithLoja},...args);} // tela em ./telas/generic.js (V93)
 function transferenciasPainel(...args){return telaTransferenciasPainel({$,H,confirmDialog,dataBR,dtBR,exportCsv,header,isAdmin,newId,nowBrISO,printableTable,renderRoute,request,state,table,toast},...args);} // tela em ./telas/transferenciasPainel.js (V93)
 
+function romaneios(...args){return telaRomaneios({$,H,abrirScannerEAN,confirmDialog,dataBR,dtBR,header,mascararValidade,pill,request,state,table,toast,validadeParaISO},...args);} // tela em ./telas/romaneios.js (V100)
 function perdas(...args){return telaPerdas({$,H,confirmDialog,dataBR,dtBR,getMaps,header,pill,printableTable,renderRoute,request,state,statusVal,table,toast},...args);} // tela em ./telas/perdas.js (V93)
 
 async function restoreSession(){

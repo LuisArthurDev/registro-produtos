@@ -1,14 +1,20 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V99** (dezembro/2026).
+Versão atual: **V100** (dezembro/2026).
 
 ```
 GitHub Pages (/docs)  ──redireciona──>  Vercel: public/ (site/PWA) + api/ (API)
                                                     └──> Supabase: Postgres + RLS
 ```
 
-## Novidade da V99
+## Novidade da V100
+
+Aba **Romaneios** no Painel Conferente: conferência de romaneio pelo celular, ao vivo. O programa do PC lança no Procfit
+(Rom. Transf. Checkout), lê o Diverg. e finaliza com Ctrl+G; o romaneio fica **Finalizado** ou com selo **Diverg.**
+**Requer a SQL 048.** Guia: [ATUALIZAR-V100.md](documentacao/historico/ATUALIZAR-V100.md).
+
+## V99
 
 Removida a verificação de **PIN provisório**: sem coluna "PIN inicial" na aba Funcionários, sem badge
 "PIN provisório" no Painel Geral e sem aviso/troca obrigatória de PIN no login (PIN de 4–5 dígitos continua entrando).
@@ -55,7 +61,7 @@ abas Termolábil, Psicotrópicos e Antibióticos nunca entram no arquivo. Passo 
 | `public/assets/telas/` | Telas separadas do `app.js` (recebem as dependências por parâmetro) |
 | `api/` | API do Vercel (`index.js` = rotas). Usa a chave secreta do Supabase **somente no servidor** |
 | `api/_lib/` | Banco (`supabase.js`), validações (`regras.js`), login/sessão/permissões (`acesso.js`) |
-| `supabase/` | Migrações SQL em ordem numérica (001 a 047; a 035 nunca existiu) |
+| `supabase/` | Migrações SQL em ordem numérica (001 a 048; a 035 nunca existiu) |
 | `scripts/` | Importações e conversões em Python (ODS, SQLite, controle de vencidos) |
 | `tests/` | Testes (`node --test` e `unittest` do Python) |
 | `.github/workflows/` | Validação, migrações, notificações das 8h, grupos de produtos e controle de vencidos |
