@@ -360,7 +360,7 @@ export function telaRomaneios(ctx, ...args) {
    if (!c || !botao || botao.disabled) return;
    const perguntas = {
     'rom-finalizar':['Finalizar no Procfit',`O programa do PC vai ler o Diverg. e gravar (Ctrl+G) o romaneio ${c.romaneio}. Se houver divergência, ele grava do mesmo jeito e o romaneio fica com o selo "Diverg.".`],
-    'rom-cancelar':['Cancelar conferência',`Cancelar o romaneio ${c.romaneio} no site? Itens ainda não lançados deixam de ser enviados e o programa do PC aperta o X (Cancelar) no Procfit.`]
+    'rom-cancelar':['Cancelar conferência',`Cancelar a conferência do romaneio ${c.romaneio}? O programa do PC aperta o X (Cancelar) no Procfit e o romaneio volta para os Romaneios pendentes, para ser bipado de novo do zero.`]
    };
    if (perguntas[botao.id]){
     const dlg = document.querySelector('#confirm-dialog');
@@ -370,7 +370,7 @@ export function telaRomaneios(ctx, ...args) {
     if (!ok) return;
    }
    const [rota, sucesso] = { 'rom-finalizar':['/romaneios/finalizar','Finalização pedida: o programa do PC vai ler o Diverg. e gravar.'],
-    'rom-retomar':['/romaneios/retomar','Retomado.'], 'rom-cancelar':['/romaneios/cancelar','Conferência cancelada no site.'] }[botao.id];
+    'rom-retomar':['/romaneios/retomar','Retomado.'], 'rom-cancelar':['/romaneios/cancelar','Conferência cancelada: o romaneio voltou para os pendentes.'] }[botao.id];
    const texto = botao.textContent; botao.disabled = true; botao.textContent = 'Enviando…'; avisar('');
    try { await request(rota,{method:'POST',body:{conferencia_id:c.id}}); toast(sucesso); }
    catch (err) { avisar(err.message); toast(err.message,true); }

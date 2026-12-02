@@ -335,10 +335,17 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
    return { sucesso:true };
   }
   if (!ATIVAS.includes(c.situacao)) throw bad('Esta conferência já terminou.', 409);
-  await mudar(loja, c.id, ATIVAS, { situacao:'cancelada', mensagem:FECHAR_MSG });
+  // V115: cancelar não deixa o romaneio "Cancelado": ele volta para os pendentes (com a lista importada, se houver,
+  // e sem os itens bipados) para ser conferido de novo. A conferência antiga some do histórico, mas ainda pede o X no Procfit.
+  await mudar(loja, c.id, ATIVAS, { situacao:'cancelada', mensagem:FECHAR_MSG, limpo_em:agora() });
   await db('romaneio_itens', { method:'PATCH', params:{ conferencia_id:`eq.${c.id}`, situacao:'eq.pendente' }, body:{ situacao:'cancelado' } });
-  await audit(actor, 'romaneio_cancelar', { romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia });
-  return { sucesso:true };
+  let voltouPendente = true;
+  try {
+   await db('romaneio_conferencias', { method:'POST', prefer:'return=minimal', body:{ loja_id:loja, romaneio:c.romaneio, volumes:c.volumes || 1,
+    situacao:'pendente', criado_por:actor.id, importado:c.importado || null, importado_em:c.importado_em || null, importado_arquivo:c.importado_arquivo || null } });
+  } catch (e) { if (e.status !== 409) { voltouPendente = false; throw e; } }   // 409: já há um pendente deste romaneio
+  await audit(actor, 'romaneio_cancelar', { romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia, voltou_pendente:voltouPendente });
+  return { sucesso:true, voltou_pendente:voltouPendente };
  }
 
  if (pathname === '/romaneios/itens' && req.method === 'GET'){         // V105: ver os itens de qualquer romaneio da loja

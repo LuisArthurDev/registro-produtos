@@ -304,6 +304,10 @@ test('V113: cancelar no site depois do Procfit faz o PC apertar o X (conferênci
   assert.equal((await e.call('romaneios/cancelar','POST',{conferencia_id:CONF})).statusCode,200);
   const b=e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').at(-1).body;
   assert.deepEqual([b.situacao,b.mensagem],['cancelada',MSG]);
+  assert.ok(b.limpo_em,'V115: a conferência cancelada sai do histórico');
+  const novo=e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='POST').at(-1)?.body;
+  assert.ok(novo,'V115: o romaneio volta para os pendentes');
+  assert.deepEqual([novo.situacao,novo.romaneio],['pendente','22966802']);
  }finally{e.close();}
  e=ambiente({ativa:conf('cancelada',{mensagem:MSG})});try{
   const p=await e.call('agente/romaneios/proximo','GET',{},H);
