@@ -58,6 +58,28 @@ Aba **Romaneios** no Painel Conferente (só perfil administrador da loja). Subst
 - Cache: `registro-validades-v104-romaneio-botoes-e-sql-049`.
 
 
+## V108 — Gerar nota
+
+- Rodar no Supabase: `supabase/051_romaneio_notas_v108.sql`. Ela cria:
+  - a tabela `romaneio_notas` (uma nota ativa por loja);
+  - a coluna `romaneio_conferencias.nota_id`.
+- **Site:**
+  - No Histórico, marque os romaneios **Finalizados** e toque em **Gerar nota**.
+  - Romaneio com Diverg., cancelado ou já em nota não pode ser marcado.
+- **Programa do PC (conector v8.4):**
+  - Só começa quando não há conferência em andamento.
+  - Troca para a tela "Geracao de Notas do Faturamento do Deposito" e faz a sequência do `nota_sequencia` no `config.json`: Ctrl+I, 151, TAB x5, 151, TAB, 805, TAB x2, 805, TAB x11.
+  - Depois digita cada romaneio + ENTER.
+  - No fim, avisa o site com a situação `lancada`: "finalize manualmente".
+- **Botões do painel da nota:**
+  - **Já finalizei no Procfit**: muda para `concluida`.
+  - **Tentar de novo**: só aparece quando dá erro.
+  - **Cancelar nota**: os romaneios voltam a poder entrar em outra nota.
+- **Rotas:**
+  - `POST /api/romaneios/notas`, `/romaneios/notas/concluir`, `/romaneios/notas/retomar`, `/romaneios/notas/cancelar`;
+  - `POST /api/agente/romaneios/nota` com `{nota_id, etapa:'inicio'|'fim', sucesso, mensagem}`;
+  - `/agente/romaneios/proximo` pode responder `acao:'nota'`.
+- Cache: `registro-validades-v108-romaneio-gerar-nota`.
 ## V107 — layout da aba Romaneios
 
 - Os pendentes aparecem em cartões com:

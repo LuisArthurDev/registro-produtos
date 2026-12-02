@@ -10,6 +10,7 @@ const SITUACAO = {
  abrindo:['Abrindo no Procfit…','amber'], aberta:['Recebendo itens','green'], finalizando:['Finalizando (Ctrl+G)…','amber'],
  erro:['Parado: conferir no PC','red'], finalizada:['Finalizado','green'], divergencia:['Diverg.','red'], cancelada:['Cancelado','']
 };
+const NOTA_ATIVA = ['pendente','gerando','erro'];
 const ITEM = { pendente:['Enviando…','amber'], lancado:['No Procfit','green'], erro:['Erro','red'], cancelado:['Retirado',''] };
 
 export function telaRomaneios(ctx, ...args) {
@@ -30,11 +31,14 @@ export function telaRomaneios(ctx, ...args) {
    <div class="rom-head"><div><h2>Histórico</h2><p id="rom-total" class="footer-hint"></p></div>
     <div class="rom-head-actions"><button id="rom-limpar-cancelados" class="btn-outline" type="button">Limpar cancelados</button>
      <button id="rom-limpar" class="btn-outline danger" type="button">Limpar romaneios feitos</button></div></div>
+   <div id="rom-nota"></div>
    <div class="page-subnav rom-tabs" role="tablist">
     <button class="btn-outline" type="button" data-rom-aba="finalizada" aria-pressed="true">Finalizados</button>
     <button class="btn-outline" type="button" data-rom-aba="divergencia" aria-pressed="false">Com divergência</button>
     <button class="btn-outline" type="button" data-rom-aba="cancelada" aria-pressed="false">Cancelados</button>
     <button class="btn-outline" type="button" data-rom-aba="todos" aria-pressed="false">Todos</button></div>
+   <div class="rom-nota-barra"><label class="toolbar-checkbox"><input type="checkbox" id="rom-sel-todos"> Selecionar finalizados sem nota</label>
+    <button id="rom-gerar-nota" class="primary" type="button" disabled>Gerar nota</button></div>
    <div id="rom-lista"></div><div id="rom-detalhe"></div></section>
   <details class="card card-pad rom-card rom-chave-card"><summary><strong>Programa do PC</strong> · chave de acesso</summary>
    <p class="footer-hint">O programa ponte roda no computador do Procfit e usa uma chave própria (não usa seu PIN). Gerar uma chave nova desliga a anterior.</p>
@@ -89,12 +93,47 @@ export function telaRomaneios(ctx, ...args) {
    $('#rom-retomar').hidden = c.situacao !== 'erro';
   }
 
+  // V108: só romaneios Finalizados (sem Diverg.) que ainda não estão em nota entram na nota.
+  const selecionados = new Set();
+  const notaAtiva = () => (dados?.notas || []).find(n => NOTA_ATIVA.includes(n.situacao)) || null;
+  const podeNota = c => c.situacao === 'finalizada' && !c.nota_id;
   function desenharLista(){
    const todas = dados?.conferencias || [];
    const lista = aba==='todos' ? todas : todas.filter(c=>c.situacao===aba);
+   for (const x of [...selecionados]) if (!todas.some(c => c.id === x && podeNota(c))) selecionados.delete(x);
    $('#rom-total').textContent = `${lista.length} romaneio(s) · ${todas.filter(c=>c.situacao==='divergencia').length} com divergência`;
-   $('#rom-lista').innerHTML = table(['Romaneio','Volumes','Conferência Procfit','Unidades','Início','Fim','Situação','Itens'],lista.map(c=>{const [t,k]=SITUACAO[c.situacao]||[c.situacao,''];
-    return `<tr><td>${H(c.romaneio)}</td><td>${H(c.volumes)}</td><td>${H(c.procfit_conferencia||'—')}</td><td>${H(c.unidades)}</td><td>${dtBR(c.criado_em)}</td><td>${c.finalizado_em?dtBR(c.finalizado_em):'—'}</td><td>${pill(t,k)}</td><td class="row-actions"><button type="button" class="action-link" data-rom-ver="${H(c.id)}">${detalheId===c.id?'Fechar':'Ver itens'}</button></td></tr>`;}));
+   $('#rom-lista').innerHTML = table(['','Romaneio','Volumes','Conferência Procfit','Unidades','Início','Fim','Situação','Itens'],lista.map(c=>{const [t,k]=SITUACAO[c.situacao]||[c.situacao,''];
+    const marca = podeNota(c) ? `<input type="checkbox" class="row-select" data-rom-sel="${H(c.id)}"${selecionados.has(c.id)?' checked':''} aria-label="Incluir o romaneio ${H(c.romaneio)} na nota">` : '';
+    return `<tr${selecionados.has(c.id)?' class="rom-sel"':''}><td>${marca}</td><td>${H(c.romaneio)}</td><td>${H(c.volumes)}</td><td>${H(c.procfit_conferencia||'—')}</td><td>${H(c.unidades)}</td><td>${dtBR(c.criado_em)}</td><td>${c.finalizado_em?dtBR(c.finalizado_em):'—'}</td><td>${pill(t,k)}${c.nota_id?' '+pill('Na nota','blue'):''}</td><td class="row-actions"><button type="button" class="action-link" data-rom-ver="${H(c.id)}">${detalheId===c.id?'Fechar':'Ver itens'}</button></td></tr>`;}));
+   desenharBarraNota();
+  }
+  function desenharBarraNota(){
+   const disponiveis = (dados?.conferencias || []).filter(podeNota), bloqueada = !!notaAtiva();
+   const todos = $('#rom-sel-todos');
+   todos.checked = disponiveis.length > 0 && disponiveis.every(c => selecionados.has(c.id)); todos.disabled = !disponiveis.length;
+   const b = $('#rom-gerar-nota');
+   b.disabled = !selecionados.size || bloqueada;
+   b.textContent = selecionados.size ? `Gerar nota (${selecionados.size} romaneio${selecionados.size > 1 ? 's' : ''})` : 'Gerar nota';
+   b.title = bloqueada ? 'Já há uma nota em andamento.' : '';
+  }
+  const NOTA_SIT = { pendente:['Na fila do programa do PC','amber'], gerando:['Lançando no Procfit…','amber'], lancada:['Lançada: finalize no Procfit','green'],
+   erro:['Parada: conferir no PC','red'], concluida:['Concluída','green'], cancelada:['Cancelada',''] };
+  function desenharNota(){
+   const n = (dados?.notas || []).find(x => NOTA_ATIVA.includes(x.situacao) || x.situacao === 'lancada');
+   const box = $('#rom-nota');
+   if (!n){ box.innerHTML = ''; return; }
+   const [t, k] = NOTA_SIT[n.situacao] || [n.situacao, ''];
+   const html = `<div class="rom-nota rom-nota-${H(n.situacao)}"><div class="rom-nota-topo"><strong>Nota de faturamento</strong> ${pill(t,k)}
+     <small class="footer-hint">${n.romaneios.length} romaneio(s) · pedida ${dtBR(n.criado_em)}</small></div>
+    <p class="rom-nota-lista">${n.romaneios.map(r => `<span>${H(r)}</span>`).join('')}</p>
+    ${n.situacao === 'lancada' ? `<div class="notice">${H(n.mensagem || 'Romaneios lançados. Finalize a nota manualmente no Procfit.')}</div>` : ''}
+    ${n.situacao === 'erro' ? `<div class="notice warn"><strong>O programa parou.</strong> ${H(n.mensagem || '')}</div>` : ''}
+    ${n.situacao === 'gerando' ? '<p class="footer-hint">O programa do PC está digitando na tela "Geração de Notas do Faturamento do Depósito". Não use o PC.</p>' : ''}
+    ${n.situacao === 'pendente' && !dados?.agente?.online ? '<p class="footer-hint"><strong>O programa do PC está offline: a nota começa quando ele voltar.</strong></p>' : ''}
+    <div class="rom-acoes">${n.situacao === 'lancada' ? `<button class="primary" type="button" data-rom-nota="concluir" data-id="${H(n.id)}">Já finalizei no Procfit</button>` : ''}
+     ${['erro','gerando'].includes(n.situacao) ? `<button class="btn-outline" type="button" data-rom-nota="retomar" data-id="${H(n.id)}">Tentar de novo</button>` : ''}
+     <button class="btn-outline danger" type="button" data-rom-nota="cancelar" data-id="${H(n.id)}">Cancelar nota</button></div></div>`;
+   if (box.dataset.html !== html){ box.innerHTML = html; box.dataset.html = html; }
   }
 
   // V105: itens de um romaneio da lista (fica aberto embaixo da tabela; a lista se atualiza sem fechar).
@@ -229,7 +268,7 @@ export function telaRomaneios(ctx, ...args) {
   async function carregar(){
    if (ocupado) return;
    ocupado = true;
-   try { dados = await request('/romaneios'); desenharAgente(); desenharAtiva(); desenharPendentes(); desenharLista(); }
+   try { dados = await request('/romaneios'); desenharAgente(); desenharAtiva(); desenharPendentes(); desenharNota(); desenharLista(); }
    catch (e) { toast(e.message, true); }
    finally { ocupado = false; }
   }
@@ -296,6 +335,37 @@ export function telaRomaneios(ctx, ...args) {
    if (!el){ el = document.createElement('div'); el.id = 'rom-msg'; el.className = 'notice warn'; document.querySelector('#rom-finalizar')?.parentElement?.after(el); }
    el.textContent = msg; el.hidden = !msg;
   }
+  $('#rom-lista').addEventListener('change', e => {
+   const c = e.target.closest('[data-rom-sel]'); if (!c) return;
+   if (c.checked) selecionados.add(c.dataset.romSel); else selecionados.delete(c.dataset.romSel);
+   c.closest('tr')?.classList.toggle('rom-sel', c.checked); desenharBarraNota();
+  });
+  $('#rom-sel-todos').onchange = e => {
+   const disp = (dados?.conferencias || []).filter(podeNota);
+   if (e.target.checked) disp.forEach(c => selecionados.add(c.id)); else selecionados.clear();
+   desenharLista();
+  };
+  $('#rom-gerar-nota').onclick = async ev => {
+   const btn = ev.currentTarget, todas = dados?.conferencias || [];
+   const escolhidos = todas.filter(c => selecionados.has(c.id));   // na ordem da lista
+   if (!escolhidos.length) return;
+   if (!await confirmDialog('Gerar nota', `O programa do PC vai abrir no Procfit a tela "Geração de Notas do Faturamento do Depósito", criar um registro novo (Ctrl+I) e digitar ${escolhidos.length} romaneio(s): ${escolhidos.map(c => c.romaneio).join(', ')}. No fim, a nota é finalizada por você, manualmente.`)) return;
+   btn.disabled = true; btn.textContent = 'Enviando…';
+   try { await request('/romaneios/notas',{method:'POST',body:{conferencias:escolhidos.map(c => c.id)}}); selecionados.clear(); toast('Nota pedida. O programa do PC vai lançar os romaneios.'); }
+   catch (err) { toast(err.message,true); }
+   ocupado = false; await carregar();
+  };
+  $('#rom-nota').addEventListener('click', async e => {
+   const b = e.target.closest('[data-rom-nota]'); if (!b || b.disabled) return;
+   const tipo = b.dataset.romNota;
+   if (tipo === 'cancelar' && !await confirmDialog('Cancelar nota','Cancelar esta nota no site? Os romaneios voltam a poder entrar em outra nota. O que já foi digitado no Procfit continua lá: confira a tela no PC.')) return;
+   if (tipo === 'retomar' && !await confirmDialog('Tentar de novo','O programa vai fazer tudo de novo (Ctrl+I e todos os romaneios). Antes, descarte no Procfit o registro que ficou pela metade. Continuar?')) return;
+   b.disabled = true;
+   try { await request(`/romaneios/notas/${tipo}`,{method:'POST',body:{id:b.dataset.id}});
+    toast({concluir:'Nota marcada como concluída.', retomar:'Nota de volta à fila.', cancelar:'Nota cancelada.'}[tipo]); }
+   catch (err) { toast(err.message,true); b.disabled = false; }
+   ocupado = false; await carregar();
+  });
   for (const b of document.querySelectorAll('[data-rom-aba]')) b.onclick = () => { aba=b.dataset.romAba;
    document.querySelectorAll('[data-rom-aba]').forEach(x=>x.setAttribute('aria-pressed',String(x===b))); desenharLista(); };
   $('#rom-limpar').onclick = async () => {

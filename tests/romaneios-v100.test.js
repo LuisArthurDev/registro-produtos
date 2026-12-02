@@ -11,7 +11,7 @@ const ADM='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',CONF='cccccccc-cccc-4ccc-8ccc-c
 const token='7'.repeat(64),hash=createHash('sha256').update(token).digest('hex');
 const chaveAgente='e'.repeat(64),hashAgente=createHash('sha256').update(chaveAgente).digest('hex');
 
-function ambiente({perfil='admin',ativa=null,itens=[],agente=true}={}){
+function ambiente({perfil='admin',ativa=null,itens=[],agente=true,nota=null}={}){
  const before=globalThis.fetch,u=process.env.SUPABASE_URL,k=process.env.SUPABASE_SECRET_KEY;
  process.env.SUPABASE_URL='https://mock.supabase.co';process.env.SUPABASE_SECRET_KEY='sb_secret_mock';
  const chamadas=[];
@@ -32,7 +32,10 @@ function ambiente({perfil='admin',ativa=null,itens=[],agente=true}={}){
    else if(method==='POST')data=[{id:ITEM,...body}];
    else data=[{id:ITEM,...body}];
   }
-  if(table==='produtos')data=[{codigo_interno:'90581',descricao:'ATODERM GEL BANHO 205G'}];
+  if(table==='romaneio_notas'){
+   const s=q.get('situacao'),bate=!nota?false:!s?true:s.startsWith('eq.')?nota.situacao===s.slice(3):s.startsWith('in.(')?s.slice(4,-1).split(',').includes(nota.situacao):true;
+   data=method==='GET'?(bate?[nota]:[]):method==='POST'?[{id:NOTA,...body}]:(bate?[{...nota,...body}]:[]);
+  }  if(table==='produtos')data=[{codigo_interno:'90581',descricao:'ATODERM GEL BANHO 205G'}];
   if(table==='auditoria')data=null;
   return new Response(JSON.stringify(data),{status:200,headers:{'content-type':'application/json'}});
  };
@@ -43,6 +46,7 @@ function ambiente({perfil='admin',ativa=null,itens=[],agente=true}={}){
   },
   close(){globalThis.fetch=before;if(u===undefined)delete process.env.SUPABASE_URL;else process.env.SUPABASE_URL=u;if(k===undefined)delete process.env.SUPABASE_SECRET_KEY;else process.env.SUPABASE_SECRET_KEY=k;}};
 }
+const NOTA='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const conf=(situacao,extra={})=>({id:CONF,loja_id:'151',romaneio:'22966802',volumes:1,situacao,procfit_conferencia:situacao==='abrindo'?null:'18909023',...extra});
 
 test('V100: código L+10 dígitos é etiqueta (F1); EAN é F2; outro código é recusado',()=>{
@@ -251,4 +255,50 @@ test('V106: ao bipar, o código interno do EAN tem de estar na lista importada',
 test('V106: SQL 050 cria a situação pendente e a lista importada',()=>{
  const s=read('supabase/050_romaneios_importados_v106.sql');
  assert.match(s,/'pendente','abrindo'/);assert.match(s,/importado jsonb/);assert.match(s,/uq_romaneio_pendente/);
+});
+test('V108: Gerar nota só com romaneios Finalizados (Diverg. fica de fora) e marca os romaneios',async()=>{
+ let e=ambiente({ativa:conf('finalizada')});try{
+  assert.equal((await e.call('romaneios/notas','POST',{conferencias:[]})).statusCode,422);
+  const r=await e.call('romaneios/notas','POST',{conferencias:[CONF]});
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  assert.deepEqual(e.chamadas.find(c=>c.table==='romaneio_notas'&&c.method==='POST').body.romaneios,['22966802']);
+  const marca=e.chamadas.find(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH');
+  assert.equal(marca.body.nota_id,NOTA);assert.equal(marca.q.get('id'),`in.(${CONF})`);
+ }finally{e.close();}
+ for (const s of ['aberta','divergencia','cancelada']){ e=ambiente({ativa:conf(s)});try{
+  const r=await e.call('romaneios/notas','POST',{conferencias:[CONF]});assert.equal(r.statusCode,409,s);assert.match(r.data.mensagem,/não está Finalizado/);
+ }finally{e.close();} }
+ e=ambiente({ativa:conf('finalizada'),nota:{id:NOTA,situacao:'gerando',romaneios:['1']}});try{
+  assert.equal((await e.call('romaneios/notas','POST',{conferencias:[CONF]})).statusCode,409,'uma nota por vez');
+ }finally{e.close();}
+});
+
+test('V108: programa do PC recebe a nota sem conferência ativa e avisa início/fim; cancelar libera os romaneios',async()=>{
+ const H={'x-agente-token':chaveAgente};
+ let e=ambiente({nota:{id:NOTA,situacao:'pendente',romaneios:['22966802','22966803']}});try{
+  const p=await e.call('agente/romaneios/proximo','GET',{},H);
+  assert.equal(p.data.acao,'nota');assert.deepEqual(p.data.nota.romaneios,['22966802','22966803']);assert.equal(p.data.ativa,false);
+  assert.equal((await e.call('agente/romaneios/nota','POST',{nota_id:NOTA,etapa:'inicio'},H)).statusCode,200);
+  assert.equal(e.chamadas.filter(c=>c.table==='romaneio_notas'&&c.method==='PATCH').at(-1).body.situacao,'gerando');
+ }finally{e.close();}
+ e=ambiente({nota:{id:NOTA,situacao:'gerando',romaneios:['1']}});try{
+  assert.equal((await e.call('agente/romaneios/nota','POST',{nota_id:NOTA,etapa:'fim',sucesso:true},H)).statusCode,200);
+  const b=e.chamadas.filter(c=>c.table==='romaneio_notas'&&c.method==='PATCH').at(-1).body;
+  assert.equal(b.situacao,'lancada');assert.match(b.mensagem,/manualmente/);
+  assert.equal((await e.call('agente/romaneios/nota','POST',{nota_id:NOTA,etapa:'xyz'},H)).statusCode,422);
+ }finally{e.close();}
+ e=ambiente({ativa:conf('aberta'),nota:{id:NOTA,situacao:'pendente',romaneios:['1']}});try{
+  assert.notEqual((await e.call('agente/romaneios/proximo','GET',{},H)).data.acao,'nota','conferência em andamento vem antes');
+ }finally{e.close();}
+ e=ambiente({nota:{id:NOTA,situacao:'lancada',romaneios:['1']}});try{
+  assert.equal((await e.call('romaneios/notas/cancelar','POST',{id:NOTA})).statusCode,200);
+  const lib=e.chamadas.find(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH');
+  assert.equal(lib.body.nota_id,null);assert.equal(lib.q.get('nota_id'),`eq.${NOTA}`);
+  assert.equal((await e.call('romaneios/notas/concluir','POST',{id:NOTA})).statusCode,200);
+ }finally{e.close();}
+});
+
+test('V108: SQL 051 cria a fila de notas (uma ativa por loja)',()=>{
+ const s=read('supabase/051_romaneio_notas_v108.sql');
+ assert.match(s,/romaneio_notas/);assert.match(s,/uq_romaneio_nota_ativa/);assert.match(s,/nota_id uuid/);assert.match(s,/ENABLE ROW LEVEL SECURITY/);
 });

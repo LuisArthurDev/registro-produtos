@@ -118,16 +118,48 @@ async function iniciarPendente(actor, loja, c, volumesInformados){
  return { sucesso:true, conferencia:r };
 }
 
+// ---------------------------------------------------------------- V108: Gerar nota (Geração de Notas do Faturamento do Depósito)
+export const NOTA_ATIVAS = ['pendente','gerando','erro'];
+const NOTA_ROMANEIO_OK = ['finalizada'];          // só Finalizados (decisão da loja); Diverg. não entra
+
+async function notaGerar(actor, loja, body){
+ const ids = body?.conferencias;
+ if (!Array.isArray(ids) || !ids.length || ids.length > 200) throw bad('Escolha de 1 a 200 romaneios para a nota.', 422);
+ const lista = [...new Set(ids.map(x => id(x, 'Romaneio')))];
+ const aberta = await one('romaneio_notas', { loja_id:`eq.${loja}`, situacao:`in.(${NOTA_ATIVAS.join(',')})`, select:'id,situacao' });
+ if (aberta) throw bad(aberta.situacao === 'erro' ? 'Há uma nota parada com erro. Retome ou cancele antes de gerar outra.' : 'Já há uma nota sendo gerada pelo programa do PC.', 409);
+ const confs = await rows('romaneio_conferencias', { loja_id:`eq.${loja}`, id:`in.(${lista.join(',')})`, select:'id,romaneio,situacao,nota_id' }, 200, 1);
+ if (confs.length !== lista.length) throw bad('Algum romaneio escolhido não foi encontrado nesta loja. Atualize a tela.', 404);
+ const ruim = confs.find(c => !NOTA_ROMANEIO_OK.includes(c.situacao));
+ if (ruim) throw bad(`O romaneio ${ruim.romaneio} não está Finalizado; só romaneios Finalizados entram na nota (com Diverg. não entra).`, 409);
+ const ordem = new Map(lista.map((x, i) => [x, i]));
+ const romaneios = [...new Set(confs.sort((a, b) => ordem.get(a.id) - ordem.get(b.id)).map(c => c.romaneio))];
+ let nota;
+ try { nota = (await db('romaneio_notas', { method:'POST', prefer:'return=representation', body:{ loja_id:loja, romaneios, criado_por:actor.id } }))[0]; }
+ catch (e) { if (e.status === 409) throw bad('Já há uma nota sendo gerada nesta loja.', 409); throw e; }
+ await db('romaneio_conferencias', { method:'PATCH', params:{ loja_id:`eq.${loja}`, id:`in.(${lista.join(',')})` }, body:{ nota_id:nota.id, atualizado_em:agora() } });
+ await audit(actor, 'romaneio_nota_gerar', { romaneios:romaneios.length });
+ return { sucesso:true, nota };
+}
+
+async function notaMudar(loja, notaId, de, para){
+ const r = await db('romaneio_notas', { method:'PATCH', params:{ id:`eq.${id(notaId,'Nota')}`, loja_id:`eq.${loja}`, situacao:`in.(${de.join(',')})` },
+  body:{ ...para, atualizado_em:agora() }, prefer:'return=representation' });
+ if (!r?.length) throw bad('A nota mudou de situação. Atualize a tela.', 409);
+ return r[0];
+}
+
 // ---------------------------------------------------------------- usuário (Painel Conferente)
 export async function romaneiosUsuario(req, actor, pathname, body, query){
  if (actor.perfil !== 'admin' || !actor.loja_id) throw bad('Conferência de Romaneio: acesso do conferente da loja.', 403);
  const loja = actor.loja_id;
 
  if (pathname === '/romaneios' && req.method === 'GET'){
-  const [lista, agente] = await Promise.all([
+  const [lista, agente, notas] = await Promise.all([
    rows('romaneio_conferencias', { loja_id:`eq.${loja}`, limpo_em:'is.null', order:'criado_em.desc',
-    select:'id,romaneio,volumes,situacao,procfit_conferencia,mensagem,esperado,esperado_em,criado_em,finalizar_pedido_em,finalizado_em,importado,importado_em,importado_arquivo' }, 1000, 2),
-   one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,versao' })
+    select:'id,romaneio,volumes,situacao,procfit_conferencia,mensagem,esperado,esperado_em,criado_em,finalizar_pedido_em,finalizado_em,importado,importado_em,importado_arquivo,nota_id' }, 1000, 2),
+   one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,versao' }),
+   rows('romaneio_notas', { loja_id:`eq.${loja}`, order:'criado_em.desc', select:'id,situacao,romaneios,mensagem,criado_em,lancada_em,concluida_em' }, 10, 1)
   ]);
   const ativa = lista.find(c => ATIVAS.includes(c.situacao)) || null;
   const itens = ativa ? await itensDe(ativa.id) : [];
@@ -143,11 +175,28 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   const resumo = c => ({ importado_itens:Array.isArray(c.importado) ? c.importado.length : 0,
    importado_unidades:Array.isArray(c.importado) ? c.importado.reduce((s, x) => s + Number(x.quantidade || 0), 0) : 0 });
   return { sucesso:true, agente:estadoAgente(agente), ativa:ativa ? { ...ativa, itens } : null,
+   notas:notas.filter(n => NOTA_ATIVAS.includes(n.situacao) || n.situacao === 'lancada' || Date.now() - Date.parse(n.criado_em) < 86400000),
    pendentes:lista.filter(c => c.situacao === 'pendente').map(c => ({ id:c.id, romaneio:c.romaneio, situacao:c.situacao,
     importado_em:c.importado_em, importado_arquivo:c.importado_arquivo, criado_em:c.criado_em, ...resumo(c) })),
    conferencias:feitas.map(c => ({ ...c, esperado:undefined, importado:undefined, ...resumo(c), unidades:contagem[c.id] || 0 })) };
  }
 
+ if (pathname === '/romaneios/notas' && req.method === 'POST') return notaGerar(actor, loja, body);
+ if (pathname === '/romaneios/notas/concluir' && req.method === 'POST'){   // finalizada à mão no Procfit
+  await notaMudar(loja, body.id, ['lancada'], { situacao:'concluida', concluida_em:agora() });
+  await audit(actor, 'romaneio_nota_concluir', {});
+  return { sucesso:true };
+ }
+ if (pathname === '/romaneios/notas/retomar' && req.method === 'POST'){
+  await notaMudar(loja, body.id, ['erro','gerando'], { situacao:'pendente', mensagem:null });
+  return { sucesso:true };
+ }
+ if (pathname === '/romaneios/notas/cancelar' && req.method === 'POST'){
+  const n = await notaMudar(loja, body.id, ['pendente','erro','gerando','lancada'], { situacao:'cancelada' });
+  await db('romaneio_conferencias', { method:'PATCH', params:{ loja_id:`eq.${loja}`, nota_id:`eq.${n.id}` }, body:{ nota_id:null } });
+  await audit(actor, 'romaneio_nota_cancelar', { romaneios:n.romaneios?.length || 0 });
+  return { sucesso:true };
+ }
  if (pathname === '/romaneios/importar' && req.method === 'POST'){
   return importarRomaneios(actor, loja, body);
  }
@@ -327,10 +376,24 @@ export async function romaneiosAgente(req, pathname, body){
  if (pathname === '/agente/romaneios/proximo' && req.method === 'GET'){
   const conf = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${ATIVAS.join(',')})`, order:'criado_em.asc' });
   // V103: "ativa" diz ao programa se ainda há conferência em andamento (ele bloqueia o PC enquanto houver).
-  if (!conf) return { sucesso:true, acao:'nada', ativa:false };
+  if (!conf){
+   // V108: sem conferência em andamento, a nota na fila vai para a tela de Geração de Notas.
+   const nota = await one('romaneio_notas', { loja_id:`eq.${loja}`, situacao:'eq.pendente', order:'criado_em.asc', select:'id,romaneios' });
+   if (nota) return { sucesso:true, acao:'nota', ativa:false, nota };
+   return { sucesso:true, acao:'nada', ativa:false };
+  }
   if (conf.situacao === 'erro') return { sucesso:true, acao:'nada', ativa:true, pausado:true, mensagem:conf.mensagem };
   const itens = conf.situacao === 'abrindo' ? [] : await itensDe(conf.id);
   return { sucesso:true, ativa:true, ...proximaAcao(conf, itens) };
+ }
+ if (pathname === '/agente/romaneios/nota' && req.method === 'POST'){     // V108: etapa = inicio | fim
+  const etapa = norm(body.etapa), mensagem = norm(body.mensagem).slice(0, 1000) || null;
+  if (etapa === 'inicio'){ await notaMudar(loja, body.nota_id, ['pendente'], { situacao:'gerando', mensagem:null }); return { sucesso:true }; }
+  if (etapa !== 'fim') throw bad('Etapa inválida.', 422);
+  if (body.sucesso === true) await notaMudar(loja, body.nota_id, ['gerando'], { situacao:'lancada', lancada_em:agora(),
+   mensagem:mensagem || 'Romaneios lançados na Geração de Notas. Finalize a nota manualmente no Procfit.' });
+  else await notaMudar(loja, body.nota_id, ['gerando','pendente'], { situacao:'erro', mensagem:mensagem || 'O programa parou sem detalhar o motivo.' });
+  return { sucesso:true };
  }
  if (pathname === '/agente/romaneios/resultado' && req.method === 'POST'){
   const conf = await conferencia(loja, body.conferencia_id);

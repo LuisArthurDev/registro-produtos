@@ -1117,3 +1117,21 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
  .rom-acoes>button{flex:1 1 100%}
  .rom-tabs button{flex:1 1 45%}
 }
+/* V108 — Gerar nota (Geração de Notas do Faturamento do Depósito). */
+.pill.blue{background:#16324f;color:#9fd0ff;border-color:#2c5a86}
+.rom-nota{margin:0 0 16px;padding:16px;border:1px solid #3f7f86;border-radius:14px;background:#0f2230}
+.rom-nota-erro{border-color:#714350;background:#26161c}
+.rom-nota-lancada{border-color:#2f7a5c;background:#0f261e}
+.rom-nota-topo{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
+.rom-nota-topo strong{font-size:15px}
+.rom-nota-lista{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}
+.rom-nota-lista span{padding:4px 9px;border-radius:8px;background:#0c1524;border:1px solid var(--line);font-variant-numeric:tabular-nums;font-size:13px}
+.rom-nota .notice{margin:12px 0 0}
+.rom-nota .rom-acoes{margin-top:14px;padding-top:12px}
+.rom-nota-barra{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin:0 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+.rom-nota-barra .toolbar-checkbox{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted);cursor:pointer}
+.rom-nota-barra .toolbar-checkbox input{width:18px;height:18px;min-height:18px;accent-color:#48d8cc}
+.rom-nota-barra .primary{justify-content:center}
+.rom-nota-barra .primary:disabled{opacity:.45;cursor:not-allowed}
+#rom-lista tr.rom-sel td{background:#123040}
+@media(max-width:580px){.rom-nota-barra .primary{width:100%}}

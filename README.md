@@ -1,7 +1,8 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V107** (dezembro/2026).
+Versão atual: **V108** (dezembro/2026).
+- **V108:** botão **Gerar nota** no Histórico da aba Romaneios. Só romaneios Finalizados entram. O programa do PC (v8.4) lança esses romaneios na tela Geração de Notas do Faturamento do Depósito, e a nota é finalizada à mão. Inclui a SQL 051.
 - **V107:** novo layout da aba Romaneios. Os pendentes viram cartões com o campo Volumes largo, e os formulários e o histórico foram reorganizados. Não tem SQL nova.
 - **V106:** a aba Romaneios importa planilhas (.xls ou .ods) de romaneios como **Pendentes**. Ao bipar, o site só lança se o código interno do EAN estiver na lista do romaneio. Inclui a SQL 050.
 - **V105:** a aba Romaneios ganhou o filtro Cancelados, o botão Limpar cancelados e o "Ver itens" em cada romaneio da lista.
