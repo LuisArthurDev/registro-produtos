@@ -58,6 +58,17 @@ Aba **Romaneios** no Painel Conferente (só perfil administrador da loja). Subst
 - Cache: `registro-validades-v104-romaneio-botoes-e-sql-049`.
 
 
+## V111 — celular e ícones
+
+- Romaneios no celular e tablet (abaixo de 1140 px):
+  - o campo Volumes e o botão Conferir ocupam uma linha inteira;
+  - a marca de validade fica ao lado do número, e a borda amarela vale para a linha toda.
+- `icones-acoes.js`:
+  - novos ícones: badge, receipt, play, logout, menu;
+  - regras para os rótulos que caíam no ícone genérico `more` (⋯).
+- Gerar nota: o contador do botão muda só o texto, sem apagar o ícone (antes o rótulo aparecia duplicado).
+- Sem SQL nova. Cache: `registro-validades-v111-celular-e-icones`.
+
 ## V110 — pendentes com validade primeiro
 
 - `GET /api/romaneios` devolve, em cada pendente:

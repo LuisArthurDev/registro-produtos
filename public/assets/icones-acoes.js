@@ -36,7 +36,12 @@ const paths={
  more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
  reset:'<path d="M4 5v5h5M5 10a8 8 0 1 1 2 7"/>',
  smartphone:'<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/>',
- barcode:'<path d="M3 5v14M6 7v10M9 5v14M13 7v10M16 5v14M20 7v10"/>'
+ barcode:'<path d="M3 5v14M6 7v10M9 5v14M13 7v10M16 5v14M20 7v10"/>',
+ badge:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16a3 3 0 0 1 6 0M14 10h4M14 14h3"/>',
+ receipt:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/>',
+ play:'<path d="M7 4v16l13-8L7 4Z"/>',
+ logout:'<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
+ menu:'<path d="M4 6h16M4 12h16M4 18h16"/>'
 };
 const clean=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 export function detectarAcao(label,button){
@@ -79,6 +84,23 @@ export function detectarAcao(label,button){
  if(has('painel geral','dashboard','resumo'))return 'layout';
  if(has('todos','selecionar','marcar'))return 'check';
  if(has('celular','aparelho'))return 'smartphone';
+ // V111: ações que caíam no ícone genérico "⋯".
+ if(t.startsWith('ver ')||has('dados originais'))return 'eye';
+ if(has('ignorar'))return 'eye-off';
+ if(has('desfazer'))return 'reset';
+ if(has('descartar'))return 'close';
+ if(has('aplicar','escolher funcionario'))return has('funcionario')?'users':'check';
+ if(has('sugest'))return 'users';
+ if(has('catalogo','reconhecer','ocr'))return 'search';
+ if(has('matricula'))return 'badge';
+ if(has('gerar nota','nota'))return 'receipt';
+ if(has('chave'))return 'key';
+ if(has('iniciar','continuar','ir ao','ir para'))return t.startsWith('iniciar')?'play':'next';
+ if(has('conferir'))return 'check';
+ if(has('retirar'))return 'archive';
+ if(has('sair da conta','sair','logout'))return 'logout';
+ if(has('expandir menu','menu'))return 'menu';
+ if(t==='acoes')return 'edit';
  return 'more';
 }
 export function classeDaAcao(label,button){

@@ -1152,3 +1152,30 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 #rom-pendentes tr.rom-tem-val td:first-child{box-shadow:inset 3px 0 0 var(--warning)}
 .rom-val{display:inline-block;margin-top:5px;white-space:nowrap}
 .rom-val-txt{color:var(--warning)}
+/* V111 — Romaneios no celular/tablet (abaixo de 1140 px as tabelas viram faixas com rótulos). */
+@media screen and (max-width:1139px){
+ #rom-pendentes table{table-layout:auto}
+ #rom-pendentes tbody>tr>td:nth-child(5),#rom-pendentes tbody>tr>td:nth-child(6){flex:1 1 100%;width:auto;min-width:0;white-space:normal}
+ #rom-pendentes tbody>tr>td:nth-child(5)::before,#rom-pendentes tbody>tr>td:nth-child(6)::before{display:none!important}
+ #rom-pendentes .rom-abrir-linha{min-width:0;width:100%;max-width:420px}
+ #rom-pendentes .rom-abrir-linha input{flex:1 1 auto;width:auto;min-width:0}
+ #rom-pendentes .rom-abrir-linha .primary{flex:0 0 auto}
+ #rom-pendentes tbody>tr>td:nth-child(6) .action-link{flex:1 1 0;justify-content:center;max-width:200px}
+ #rom-pendentes tr.rom-tem-val td:first-child{box-shadow:none}
+ #rom-pendentes tbody>tr.rom-tem-val{border-left:3px solid var(--warning)!important;padding-left:12px}
+ #rom-pendentes td:first-child br,#rom-pendentes td:nth-child(2) br{display:none}
+ #rom-pendentes td:first-child .rom-val{margin:0 0 0 8px;vertical-align:middle}
+ #rom-pendentes td:nth-child(2) small{margin-left:4px}
+ #rom-lista tbody>tr>td:nth-child(2){font-size:15px;font-weight:750;color:var(--text)}
+ #rom-lista tbody>tr>td:nth-child(2)::before{display:none!important}
+ #rom-lista tbody>tr>td.row-actions,#rom-itens tbody>tr>td.row-actions{flex:0 0 auto}
+ .rom-root td.row-actions:empty{display:none!important}
+ .rom-acoes>button{flex:1 1 220px;justify-content:center}
+}
+@media screen and (max-width:580px){
+ #rom-pendentes .rom-abrir-linha{max-width:none}
+ .rom-head{margin-bottom:12px}
+ .rom-card h2{font-size:17px}
+ .rom-nota-barra{padding:10px}
+ .rom-nota-barra .toolbar-checkbox{width:100%}
+}

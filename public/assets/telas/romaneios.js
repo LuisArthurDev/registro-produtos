@@ -131,8 +131,11 @@ export function telaRomaneios(ctx, ...args) {
    todos.checked = disponiveis.length > 0 && disponiveis.every(c => selecionados.has(c.id)); todos.disabled = !disponiveis.length;
    const b = $('#rom-gerar-nota');
    b.disabled = !selecionados.size || bloqueada;
-   b.textContent = selecionados.size ? `Gerar nota (${selecionados.size} romaneio${selecionados.size > 1 ? 's' : ''})` : 'Gerar nota';
-   b.title = bloqueada ? 'Já há uma nota em andamento.' : '';
+   // Troca só o texto (o ícone continua): reescrever o botão inteiro duplicava o rótulo.
+   const rotulo = selecionados.size ? `Gerar nota (${selecionados.size} romaneio${selecionados.size > 1 ? 's' : ''})` : 'Gerar nota';
+   b.setAttribute('aria-label', rotulo); b.title = bloqueada ? 'Já há uma nota em andamento.' : rotulo;
+   const txt = b.querySelector('.icon-action-label,.icon-action-text');
+   if (txt) txt.textContent = rotulo; else b.textContent = rotulo;
   }
   const NOTA_SIT = { pendente:['Na fila do programa do PC','amber'], gerando:['Lançando no Procfit…','amber'], lancada:['Lançada: finalize no Procfit','green'],
    erro:['Parada: conferir no PC','red'], concluida:['Concluída','green'], cancelada:['Cancelada',''] };
