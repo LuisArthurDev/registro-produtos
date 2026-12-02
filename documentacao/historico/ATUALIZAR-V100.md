@@ -46,3 +46,8 @@ Aba **Romaneios** no Painel Conferente (só perfil administrador da loja). Subst
 - `GET /api/agente/romaneios/proximo` devolve `ativa` (true/false). O Conector v8.1 bloqueia teclado e mouse do PC durante o romaneio e libera quando não há conferência em andamento, quando dá erro ou quando o romaneio é finalizado.
 - Cache: `registro-validades-v103-romaneio-pc-bloqueado`.
 
+
+## SQL 049 (rodar no Supabase)
+
+- Se a SQL 048 foi rodada antes da V101, o banco ainda exige validade no item F2 (erro `violates check constraint romaneio_item_f2_completo`). A `supabase/049_romaneio_validade_opcional_v104.sql` troca essa regra por `romaneio_item_f2_lote`, que exige só o lote. Pode rodar mais de uma vez.
+
