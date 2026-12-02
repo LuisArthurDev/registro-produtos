@@ -1,7 +1,7 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V100** (dezembro/2026).
+Versão atual: **V101** (dezembro/2026). A V101 tira o campo Validade da aba Romaneios, porque o Procfit completa a validade pelo lote.
 
 ```
 GitHub Pages (/docs)  ──redireciona──>  Vercel: public/ (site/PWA) + api/ (API)

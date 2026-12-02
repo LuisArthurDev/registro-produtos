@@ -11,7 +11,7 @@ const SITUACAO = {
 const ITEM = { pendente:['Enviando…','amber'], lancado:['No Procfit','green'], erro:['Erro','red'], cancelado:['Retirado',''] };
 
 export function telaRomaneios(ctx, ...args) {
- const { $, H, abrirScannerEAN, confirmDialog, dataBR, dtBR, header, mascararValidade, pill, request, state, table, toast, validadeParaISO } = ctx;
+ const { $, H, abrirScannerEAN, confirmDialog, dtBR, header, pill, request, state, table, toast } = ctx;
  async function romaneios(){
   if (window.__romaneiosTimer) clearInterval(window.__romaneiosTimer);
   let dados = null, aba = 'finalizada', chaveForm = '', ocupado = false;
@@ -41,7 +41,6 @@ export function telaRomaneios(ctx, ...args) {
    <label>Quantidade<input name="quantidade" type="number" min="1" max="999999" step="1" value="1" required></label>
    <label class="rom-codigo">Código (EAN ou etiqueta L…)<span class="input-with-button"><input name="codigo" inputmode="text" maxlength="20" required placeholder="Bipe aqui"><button type="button" class="btn-outline" id="rom-scan" title="Ler pela câmera">📷</button></span></label>
    <label data-rom-f2>Lote<input name="lote" maxlength="100"></label>
-   <label data-rom-f2 data-rom-opcional>Validade (opcional)<input name="validade" inputmode="numeric" placeholder="Em branco: o Procfit completa pelo lote" maxlength="10"></label>
    <p id="rom-produto" class="footer-hint full"></p>
    <div class="form-actions"><button class="primary" type="submit">Adicionar item</button></div></form>`;
 
@@ -68,8 +67,8 @@ export function telaRomaneios(ctx, ...args) {
    $('#rom-esperado').innerHTML = esperado.length ? `<h3>Romaneio no Procfit ${c.esperado_em?`<small class="footer-hint">(lido ${dtBR(c.esperado_em)})</small>`:''}</h3>`+
     table(['Produto','Descrição','Conferido','Esperado'],esperado.map(e=>`<tr><td>${H(e.produto)}</td><td>${H(e.descricao)}</td><td>${H(e.conf)}</td><td>${H(e.qtde)} ${Number(e.conf)===Number(e.qtde)?pill('OK','green'):pill(Number(e.conf)>Number(e.qtde)?'Sobra':'Falta',Number(e.conf)>Number(e.qtde)?'amber':'red')}</td></tr>`)) : '';
    const itens = c.itens || [];
-   $('#rom-itens').innerHTML = `<h3>Itens bipados · ${unidades} unidade(s)</h3>`+table(['#','Código','Produto','Qtd','Lote','Validade','Situação','Ações'],
-    itens.slice().reverse().map(i=>{const [t,k]=ITEM[i.situacao]||[i.situacao,''];return `<tr><td>${H(i.seq)}</td><td>${H(i.codigo)} <small>${H(i.modo)}</small></td><td>${H(i.descricao||(i.modo==='F1'?'Etiqueta (Procfit preenche)':'Sem cadastro no site'))}</td><td>${H(i.quantidade)}</td><td>${H(i.lote||'—')}</td><td>${i.validade?dataBR(i.validade):(i.modo==='F2'?'pelo lote':'—')}</td><td>${pill(t,k)}${i.mensagem&&i.situacao==='erro'?`<br><small>${H(i.mensagem)}</small>`:''}</td><td class="row-actions">${i.situacao==='pendente'?`<button type="button" class="action-link danger-text" data-rom-retirar="${H(i.id)}">Retirar</button>`:''}${i.situacao==='erro'?`<button type="button" class="action-link" data-rom-reenviar="${H(i.id)}">Reenviar</button>`:''}</td></tr>`;}));
+   $('#rom-itens').innerHTML = `<h3>Itens bipados · ${unidades} unidade(s)</h3>`+table(['#','Código','Produto','Qtd','Lote','Situação','Ações'],
+    itens.slice().reverse().map(i=>{const [t,k]=ITEM[i.situacao]||[i.situacao,''];return `<tr><td>${H(i.seq)}</td><td>${H(i.codigo)} <small>${H(i.modo)}</small></td><td>${H(i.descricao||(i.modo==='F1'?'Etiqueta (Procfit preenche)':'Sem cadastro no site'))}</td><td>${H(i.quantidade)}</td><td>${H(i.lote||'—')}</td><td>${pill(t,k)}${i.mensagem&&i.situacao==='erro'?`<br><small>${H(i.mensagem)}</small>`:''}</td><td class="row-actions">${i.situacao==='pendente'?`<button type="button" class="action-link danger-text" data-rom-retirar="${H(i.id)}">Retirar</button>`:''}${i.situacao==='erro'?`<button type="button" class="action-link" data-rom-reenviar="${H(i.id)}">Reenviar</button>`:''}</td></tr>`;}));
    $('#rom-finalizar').hidden = c.situacao !== 'aberta';
    $('#rom-retomar').hidden = c.situacao !== 'erro';
   }
@@ -99,22 +98,19 @@ export function telaRomaneios(ctx, ...args) {
    if (!item) return;
    const codigo = item.elements.codigo, f2 = [...item.querySelectorAll('[data-rom-f2]')];
    const ajustar = () => { const etiqueta = modoDoCodigo(codigo.value)==='F1';
-    f2.forEach(l=>{l.hidden=etiqueta;l.querySelector('input').required=!etiqueta&&!l.hasAttribute('data-rom-opcional');});
-    $('#rom-produto').textContent = etiqueta ? 'Etiqueta: o Procfit preenche produto, lote e validade (F1).' : ''; };
+    f2.forEach(l=>{l.hidden=etiqueta;l.querySelector('input').required=!etiqueta;});
+    $('#rom-produto').textContent = etiqueta ? 'Etiqueta: o Procfit preenche produto e lote (F1).' : ''; };
    codigo.addEventListener('input', ajustar);
-   item.elements.validade.addEventListener('input', e => { e.target.value = mascararValidade(e.target.value); });
    // Leitor de mão: o ENTER do bipe vai para o lote (EAN) ou envia direto (etiqueta).
    codigo.addEventListener('keydown', e => { if (e.key!=='Enter') return; e.preventDefault(); ajustar();
     if (modoDoCodigo(codigo.value)==='F1') item.requestSubmit(); else item.elements.lote.focus(); });
    $('#rom-scan').onclick = () => { try { abrirScannerEAN({input:codigo,onDetected:()=>{ajustar();item.elements.lote.focus();}}); } catch (e) { toast(e.message,true); } };
    item.onsubmit = async e => { e.preventDefault(); if (!item.reportValidity()) return;
     const etiqueta = modoDoCodigo(codigo.value)==='F1';
-    let validade = null;
-    if (!etiqueta && item.elements.validade.value.trim()){ try { validade = validadeParaISO(item.elements.validade.value); } catch (err) { toast(err.message,true); item.elements.validade.focus(); return; } }
     const btn = item.querySelector('[type=submit]'); btn.disabled = true;
     try {
      const r = await request('/romaneios/itens',{method:'POST',body:{conferencia_id:dados.ativa.id,codigo:codigo.value.trim(),quantidade:Number(item.elements.quantidade.value),
-      lote:etiqueta?null:item.elements.lote.value.trim(),validade}});
+      lote:etiqueta?null:item.elements.lote.value.trim()}});
      toast(r.semCadastro?'Item enviado (EAN sem cadastro no site; o Procfit confere).':'Item enviado ao Procfit.');
      item.reset(); ajustar(); item.elements.quantidade.focus(); item.elements.quantidade.select();
     } catch (err) { toast(err.message,true); }
