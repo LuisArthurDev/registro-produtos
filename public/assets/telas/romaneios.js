@@ -124,17 +124,33 @@ export function telaRomaneios(ctx, ...args) {
    const ret = e.target.closest('[data-rom-retirar]'), ree = e.target.closest('[data-rom-reenviar]'), c = dados?.ativa;
    if (ret){ try { await request('/romaneios/itens',{method:'DELETE',body:{id:ret.dataset.romRetirar}}); toast('Item retirado.'); } catch (err) { toast(err.message,true); } return carregar(); }
    if (ree) return acao('/romaneios/itens/reenviar',{id:ree.dataset.romReenviar},'Item reenviado ao Procfit.');
-   if (!c) return;
-   if (e.target.id==='rom-finalizar'){
-    if (!await confirmDialog('Finalizar no Procfit',`O programa do PC vai dar Ctrl+G no romaneio ${c.romaneio}. Se houver divergência, ele finaliza do mesmo jeito e o romaneio fica com o selo "Diverg.".`)) return;
-    return acao('/romaneios/finalizar',{conferencia_id:c.id},'Finalização pedida.');
+   // V104: o toque vale em qualquer parte do botão, ele mostra "Enviando…" e o erro fica escrito abaixo dos botões.
+   const botao = e.target.closest('#rom-finalizar,#rom-retomar,#rom-cancelar');
+   if (!c || !botao || botao.disabled) return;
+   const perguntas = {
+    'rom-finalizar':['Finalizar no Procfit',`O programa do PC vai ler o Diverg. e gravar (Ctrl+G) o romaneio ${c.romaneio}. Se houver divergência, ele grava do mesmo jeito e o romaneio fica com o selo "Diverg.".`],
+    'rom-cancelar':['Cancelar conferência',`Cancelar o romaneio ${c.romaneio} no site? Itens ainda não lançados deixam de ser enviados. O que já está no Procfit continua lá: confira a tela no PC.`]
+   };
+   if (perguntas[botao.id]){
+    const dlg = document.querySelector('#confirm-dialog');
+    if (dlg?.open) dlg.close('cancel');            // um aviso antigo aberto impedia o novo de aparecer
+    let ok = false;
+    try { ok = await confirmDialog(...perguntas[botao.id]); } catch (err) { avisar(`Não consegui abrir a confirmação: ${err.message}`); return; }
+    if (!ok) return;
    }
-   if (e.target.id==='rom-retomar') return acao('/romaneios/retomar',{conferencia_id:c.id},'Retomado.');
-   if (e.target.id==='rom-cancelar'){
-    if (!await confirmDialog('Cancelar conferência',`Cancelar o romaneio ${c.romaneio} no site? Itens ainda não lançados deixam de ser enviados. O que já está no Procfit continua lá: confira a tela no PC.`)) return;
-    return acao('/romaneios/cancelar',{conferencia_id:c.id},'Conferência cancelada no site.');
-   }
+   const [rota, sucesso] = { 'rom-finalizar':['/romaneios/finalizar','Finalização pedida: o programa do PC vai ler o Diverg. e gravar.'],
+    'rom-retomar':['/romaneios/retomar','Retomado.'], 'rom-cancelar':['/romaneios/cancelar','Conferência cancelada no site.'] }[botao.id];
+   const texto = botao.textContent; botao.disabled = true; botao.textContent = 'Enviando…'; avisar('');
+   try { await request(rota,{method:'POST',body:{conferencia_id:c.id}}); toast(sucesso); }
+   catch (err) { avisar(err.message); toast(err.message,true); }
+   finally { botao.disabled = false; botao.textContent = texto; }
+   ocupado = false; await carregar();
   });
+  function avisar(msg){
+   let el = document.querySelector('#rom-msg');
+   if (!el){ el = document.createElement('div'); el.id = 'rom-msg'; el.className = 'notice warn'; document.querySelector('#rom-finalizar')?.parentElement?.after(el); }
+   el.textContent = msg; el.hidden = !msg;
+  }
   for (const b of document.querySelectorAll('[data-rom-aba]')) b.onclick = () => { aba=b.dataset.romAba;
    document.querySelectorAll('[data-rom-aba]').forEach(x=>x.setAttribute('aria-pressed',String(x===b))); desenharLista(); };
   $('#rom-limpar').onclick = async () => {

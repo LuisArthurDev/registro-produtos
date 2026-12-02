@@ -51,3 +51,9 @@ Aba **Romaneios** no Painel Conferente (só perfil administrador da loja). Subst
 
 - Se a SQL 048 foi rodada antes da V101, o banco ainda exige validade no item F2 (erro `violates check constraint romaneio_item_f2_completo`). A `supabase/049_romaneio_validade_opcional_v104.sql` troca essa regra por `romaneio_item_f2_lote`, que exige só o lote. Pode rodar mais de uma vez.
 
+
+## V104
+
+- Aba Romaneios: Finalizar, Retomar e Cancelar respondem ao toque em qualquer parte do botão, mostram "Enviando…" e o erro fica escrito abaixo dos botões. Se um aviso de confirmação antigo tiver ficado aberto, ele é fechado antes do novo.
+- Cache: `registro-validades-v104-romaneio-botoes-e-sql-049`.
+
