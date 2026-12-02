@@ -20,9 +20,12 @@ export function telaRomaneios(ctx, ...args) {
   <section class="card card-pad"><div class="page-subnav" role="tablist">
    <button class="btn-outline" type="button" data-rom-aba="finalizada" aria-pressed="true">Finalizados</button>
    <button class="btn-outline" type="button" data-rom-aba="divergencia" aria-pressed="false">Com divergência</button>
+   <button class="btn-outline" type="button" data-rom-aba="cancelada" aria-pressed="false">Cancelados</button>
    <button class="btn-outline" type="button" data-rom-aba="todos" aria-pressed="false">Todos</button></div>
-   <div class="filter-row"><span id="rom-total" class="footer-hint"></span><button id="rom-limpar" class="btn-outline danger" type="button">Limpar romaneios feitos</button></div>
-   <div id="rom-lista"></div></section>
+   <div class="filter-row"><span id="rom-total" class="footer-hint"></span>
+    <button id="rom-limpar-cancelados" class="btn-outline" type="button">Limpar cancelados</button>
+    <button id="rom-limpar" class="btn-outline danger" type="button">Limpar romaneios feitos</button></div>
+   <div id="rom-lista"></div><div id="rom-detalhe"></div></section>
   <details class="card card-pad secondary-card"><summary><strong>Programa do PC</strong> — chave de acesso</summary>
    <p class="footer-hint">O programa ponte roda no computador do Procfit e usa uma chave própria (não usa seu PIN). Gerar uma chave nova desliga a anterior.</p>
    <button id="rom-chave" class="btn-outline" type="button">Gerar chave do programa</button>
@@ -77,9 +80,28 @@ export function telaRomaneios(ctx, ...args) {
    const todas = dados?.conferencias || [];
    const lista = aba==='todos' ? todas : todas.filter(c=>c.situacao===aba);
    $('#rom-total').textContent = `${lista.length} romaneio(s) · ${todas.filter(c=>c.situacao==='divergencia').length} com divergência`;
-   $('#rom-lista').innerHTML = table(['Romaneio','Volumes','Conferência Procfit','Unidades','Início','Fim','Situação'],lista.map(c=>{const [t,k]=SITUACAO[c.situacao]||[c.situacao,''];
-    return `<tr><td>${H(c.romaneio)}</td><td>${H(c.volumes)}</td><td>${H(c.procfit_conferencia||'—')}</td><td>${H(c.unidades)}</td><td>${dtBR(c.criado_em)}</td><td>${c.finalizado_em?dtBR(c.finalizado_em):'—'}</td><td>${pill(t,k)}</td></tr>`;}));
+   $('#rom-lista').innerHTML = table(['Romaneio','Volumes','Conferência Procfit','Unidades','Início','Fim','Situação','Itens'],lista.map(c=>{const [t,k]=SITUACAO[c.situacao]||[c.situacao,''];
+    return `<tr><td>${H(c.romaneio)}</td><td>${H(c.volumes)}</td><td>${H(c.procfit_conferencia||'—')}</td><td>${H(c.unidades)}</td><td>${dtBR(c.criado_em)}</td><td>${c.finalizado_em?dtBR(c.finalizado_em):'—'}</td><td>${pill(t,k)}</td><td class="row-actions"><button type="button" class="action-link" data-rom-ver="${H(c.id)}">${detalheId===c.id?'Fechar':'Ver itens'}</button></td></tr>`;}));
   }
+
+  // V105: itens de um romaneio da lista (fica aberto embaixo da tabela; a lista se atualiza sem fechar).
+  let detalheId = null;
+  async function verItens(id){
+   const box = $('#rom-detalhe');
+   if (detalheId === id){ detalheId = null; box.innerHTML = ''; desenharLista(); return; }
+   detalheId = id; desenharLista(); box.innerHTML = '<p class="footer-hint">Carregando itens…</p>';
+   try {
+    const r = await request(`/romaneios/itens?conferencia_id=${encodeURIComponent(id)}`);
+    if (detalheId !== id) return;
+    const c = r.conferencia, itens = r.itens || [], [t,k] = SITUACAO[c.situacao]||[c.situacao,''];
+    const unidades = itens.filter(i=>i.situacao==='lancado').reduce((s,i)=>s+Number(i.quantidade||0),0);
+    box.innerHTML = `<h3>Itens do romaneio ${H(c.romaneio)} ${pill(t,k)} <small class="footer-hint">${itens.length} item(ns) · ${unidades} unidade(s) lançada(s)${c.procfit_conferencia?` · conferência Procfit ${H(c.procfit_conferencia)}`:''}</small></h3>`+
+     (itens.length ? table(['#','Código','Produto','Qtd','Lote','Situação','Lançado em'],itens.map(i=>{const [ti,ki]=ITEM[i.situacao]||[i.situacao,''];
+      return `<tr><td>${H(i.seq)}</td><td>${H(i.codigo)} <small>${H(i.modo)}</small></td><td>${H(i.descricao||(i.modo==='F1'?'Etiqueta (Procfit preenche)':'Sem cadastro no site'))}</td><td>${H(i.quantidade)}</td><td>${H(i.lote||'—')}</td><td>${pill(ti,ki)}${i.mensagem&&i.situacao==='erro'?`<br><small>${H(i.mensagem)}</small>`:''}</td><td>${i.processado_em?dtBR(i.processado_em):'—'}</td></tr>`;}))
+      : '<p class="footer-hint">Nenhum item foi bipado neste romaneio.</p>');
+   } catch (e) { if (detalheId === id) box.innerHTML = `<div class="notice warn">${H(e.message)}</div>`; }
+  }
+  $('#rom-lista').addEventListener('click', e => { const b = e.target.closest('[data-rom-ver]'); if (b) verItens(b.dataset.romVer); });
 
   async function carregar(){
    if (ocupado) return;
@@ -156,6 +178,13 @@ export function telaRomaneios(ctx, ...args) {
   $('#rom-limpar').onclick = async () => {
    if (!await confirmDialog('Limpar romaneios feitos','Tirar da lista todos os romaneios finalizados, com divergência e cancelados? Os registros ficam guardados no histórico.')) return;
    try { const r = await request('/romaneios/limpar',{method:'POST',body:{}}); toast(`${r.limpos} romaneio(s) retirados da lista.`); } catch (e) { toast(e.message,true); }
+   detalheId = null; $('#rom-detalhe').innerHTML = '';
+   await carregar();
+  };
+  $('#rom-limpar-cancelados').onclick = async () => {
+   if (!await confirmDialog('Limpar cancelados','Tirar da lista só os romaneios cancelados? Finalizados e com divergência continuam. Os registros ficam guardados no histórico.')) return;
+   try { const r = await request('/romaneios/limpar',{method:'POST',body:{situacao:'cancelada'}}); toast(`${r.limpos} romaneio(s) cancelado(s) retirados da lista.`); } catch (e) { toast(e.message,true); }
+   detalheId = null; $('#rom-detalhe').innerHTML = '';
    await carregar();
   };
   $('#rom-chave').onclick = async () => {

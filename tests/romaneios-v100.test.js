@@ -162,3 +162,19 @@ test('V102: nenhum arquivo solto em api/ tem o nome de uma rota chamada pela tel
  for (const nome of soltos) assert.doesNotMatch(telas,new RegExp(`request\\(['\`]/${nome}['\`?]`),`api/${nome}.js engoliria /api/${nome}`);
  assert.ok(!soltos.includes('romaneios')&&!soltos.includes('agente'));
 });
+
+test('V105: ver itens de um romaneio da lista e limpar só os cancelados',async()=>{
+ let e=ambiente({ativa:conf('finalizada'),itens:[{id:ITEM,seq:1,modo:'F2',codigo:'7899706187565',quantidade:1,lote:'58Z71E',situacao:'lancado'}]});try{
+  const r=await e.call('romaneios/itens&conferencia_id='+CONF);
+  assert.equal(r.statusCode,200,r.data?.mensagem);assert.equal(r.data.conferencia.romaneio,'22966802');assert.equal(r.data.itens[0].lote,'58Z71E');
+  assert.equal((await e.call('romaneios/itens&conferencia_id=abc')).statusCode,422,'id inválido');
+ }finally{e.close();}
+ e=ambiente({ativa:conf('cancelada')});try{
+  const r=await e.call('romaneios/limpar','POST',{situacao:'cancelada'});
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  assert.equal(e.chamadas.find(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').q.get('situacao'),'eq.cancelada');
+  assert.equal((await e.call('romaneios/limpar','POST',{situacao:'aberta'})).statusCode,422,'não limpa conferência em andamento');
+  await e.call('romaneios/limpar','POST',{});
+  assert.equal(e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').at(-1).q.get('situacao'),'in.(finalizada,divergencia,cancelada)');
+ }finally{e.close();}
+});

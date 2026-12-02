@@ -57,3 +57,12 @@ Aba **Romaneios** no Painel Conferente (só perfil administrador da loja). Subst
 - Aba Romaneios: Finalizar, Retomar e Cancelar respondem ao toque em qualquer parte do botão, mostram "Enviando…" e o erro fica escrito abaixo dos botões. Se um aviso de confirmação antigo tiver ficado aberto, ele é fechado antes do novo.
 - Cache: `registro-validades-v104-romaneio-botoes-e-sql-049`.
 
+
+## V105
+
+- Aba Romaneios:
+  - filtro **Cancelados**;
+  - botão **Limpar cancelados** (`POST /api/romaneios/limpar` com `{situacao:'cancelada'}`);
+  - **Ver itens** em cada romaneio da lista (`GET /api/romaneios/itens?conferencia_id=`).
+- Cache: `registro-validades-v105-romaneio-itens-e-cancelados`.
+

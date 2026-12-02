@@ -150,10 +150,19 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   return { sucesso:true };
  }
 
+ if (pathname === '/romaneios/itens' && req.method === 'GET'){         // V105: ver os itens de qualquer romaneio da loja
+  const c = await conferencia(loja, typeof query?.get === 'function' ? query.get('conferencia_id') : query?.conferencia_id);
+  return { sucesso:true, conferencia:{ id:c.id, romaneio:c.romaneio, volumes:c.volumes, situacao:c.situacao,
+   procfit_conferencia:c.procfit_conferencia, mensagem:c.mensagem, criado_em:c.criado_em, finalizado_em:c.finalizado_em }, itens:await itensDe(c.id) };
+ }
+
  if (pathname === '/romaneios/limpar' && req.method === 'POST'){
-  const r = await db('romaneio_conferencias', { method:'PATCH', params:{ loja_id:`eq.${loja}`, situacao:`in.(${FEITAS.join(',')})`, limpo_em:'is.null' },
+  // V105: {situacao:'cancelada'} limpa só os cancelados; sem situação, todos os feitos.
+  const so = norm(body?.situacao);
+  if (so && !FEITAS.includes(so)) throw bad('Situação inválida para limpar.', 422);
+  const r = await db('romaneio_conferencias', { method:'PATCH', params:{ loja_id:`eq.${loja}`, situacao:so ? `eq.${so}` : `in.(${FEITAS.join(',')})`, limpo_em:'is.null' },
    body:{ limpo_em:agora() }, prefer:'return=representation' });
-  await audit(actor, 'romaneio_limpar', { quantidade:r?.length || 0 });
+  await audit(actor, 'romaneio_limpar', { quantidade:r?.length || 0, situacao:so || 'feitos' });
   return { sucesso:true, limpos:r?.length || 0 };
  }
 
