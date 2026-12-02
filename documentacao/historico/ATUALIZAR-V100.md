@@ -58,6 +58,20 @@ Aba **Romaneios** no Painel Conferente (só perfil administrador da loja). Subst
 - Cache: `registro-validades-v104-romaneio-botoes-e-sql-049`.
 
 
+## V110 — pendentes com validade primeiro
+
+- `GET /api/romaneios` devolve, em cada pendente:
+  - `com_validade`: quantidade de produtos com validade;
+  - `validade_mais_proxima`.
+- Os pendentes com validade vêm primeiro, da validade mais próxima para a mais distante.
+- Na tela, esses romaneios têm uma barra amarela à esquerda e a marca ⏰ Validade dd/mm/aaaa.
+- `importado_arquivo` não vai mais para a tela.
+- Conector v8.5:
+  - ícone na bandeja do Windows;
+  - abre com o Windows pelo atalho em Inicializar (`pythonw`, `--oculto`);
+  - não abre dois conectores ao mesmo tempo.
+- Sem SQL nova. Cache: `registro-validades-v110-pendentes-com-validade`.
+
 ## V109 — pendentes em tabela e Sinalizados
 
 - **Romaneios pendentes:**

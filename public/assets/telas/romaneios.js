@@ -196,13 +196,14 @@ export function telaRomaneios(ctx, ...args) {
    if (assinatura === assinaturaPend) return;           // não redesenha a cada 3 s (apagaria os volumes sendo digitados)
    assinaturaPend = assinatura;
    $('#rom-limpar-pendentes').hidden = !pend.length;
-   $('#rom-pend-total').textContent = `${pend.length} romaneio(s) pendente(s) · ${pend.reduce((s, p) => s + Number(p.importado_unidades || 0), 0)} unidade(s)`;
+   const comVal = pend.filter(p => p.com_validade).length;
+   $('#rom-pend-total').innerHTML = `${pend.length} romaneio(s) pendente(s) · ${pend.reduce((s, p) => s + Number(p.importado_unidades || 0), 0)} unidade(s)${comVal ? ` · <strong class="rom-val-txt">⏰ ${comVal} com produto com validade (aparecem primeiro)</strong>` : ''}`;
    const { itens:pagina, pager } = paginar(pend, 'pend');
    const trava = ativa ? ' disabled' : '';
    $('#rom-pendentes').innerHTML = (ativa && pend.length ? '<div class="notice warn rom-aviso">Há uma conferência em andamento. Finalize ou cancele antes de abrir outro romaneio.</div>' : '') +
     (!pend.length ? '<div class="rom-vazio">Nenhum romaneio pendente. Toque em <strong>Importar planilha</strong> para trazer a lista.</div>' :
-    table(['Romaneio','Produtos','Unidades','Importado em','Volumes e conferir','Itens'], pagina.map(p => `<tr${detalhePend === p.id ? ' class="rom-sel"' : ''}>
-     <td><strong>${H(p.romaneio)}</strong></td><td>${H(p.importado_itens)}</td><td>${H(p.importado_unidades)}</td>
+    table(['Romaneio','Produtos','Unidades','Importado em','Volumes e conferir','Itens'], pagina.map(p => `<tr class="${detalhePend === p.id ? 'rom-sel' : ''}${p.com_validade ? ' rom-tem-val' : ''}">
+     <td><strong>${H(p.romaneio)}</strong>${p.com_validade ? `<br><span class="pill amber rom-val" title="${H(p.com_validade)} produto(s) com validade · conferir primeiro">⏰ Validade ${dataBR(p.validade_mais_proxima)}</span>` : ''}</td><td>${H(p.importado_itens)}${p.com_validade ? `<br><small class="footer-hint">${H(p.com_validade)} com validade</small>` : ''}</td><td>${H(p.importado_unidades)}</td>
      <td>${p.importado_em ? dtBR(p.importado_em) : '—'}</td>
      <td><form class="rom-abrir-linha" data-rom-abrir="${H(p.id)}">
       <input name="volumes" type="number" inputmode="numeric" min="1" max="9999" step="1" required placeholder="Volumes" aria-label="Volumes do romaneio ${H(p.romaneio)}"${trava}>

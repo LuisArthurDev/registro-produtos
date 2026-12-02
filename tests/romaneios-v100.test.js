@@ -302,3 +302,12 @@ test('V108: SQL 051 cria a fila de notas (uma ativa por loja)',()=>{
  const s=read('supabase/051_romaneio_notas_v108.sql');
  assert.match(s,/romaneio_notas/);assert.match(s,/uq_romaneio_nota_ativa/);assert.match(s,/nota_id uuid/);assert.match(s,/ENABLE ROW LEVEL SECURITY/);
 });
+test('V110: pendente com produto com validade é marcado (validade mais próxima)',async()=>{
+ const e=ambiente({ativa:conf('pendente',{procfit_conferencia:null,importado:[{codigo_interno:'1',quantidade:1,validade:'2027-05-31'},{codigo_interno:'2',quantidade:2,validade:'2027-03-31'},{codigo_interno:'3',quantidade:1,validade:null}]})});try{
+  const r=await e.call('romaneios');
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  const p=r.data.pendentes[0];
+  assert.deepEqual([p.com_validade,p.validade_mais_proxima,p.importado_itens,p.importado_unidades],[2,'2027-03-31',3,4]);
+  assert.equal(p.importado_arquivo,undefined,'o arquivo importado não vai mais para a tela');
+ }finally{e.close();}
+});

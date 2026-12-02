@@ -172,12 +172,17 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
     r.push(...await rows('romaneio_itens', { conferencia_id:`in.(${ids.slice(i, i + 150).join(',')})`, situacao:'eq.lancado', select:'conferencia_id,quantidade' }, 1000, 10));
    return r.reduce((m, x) => { m[x.conferencia_id] = (m[x.conferencia_id] || 0) + Number(x.quantidade || 0); return m; }, {});
   })();
+  // V110: pendentes com produto com validade vêm primeiro (validade mais próxima no topo).
+  const validades = c => (Array.isArray(c.importado) ? c.importado : []).map(x => x.validade).filter(Boolean).sort();
   const resumo = c => ({ importado_itens:Array.isArray(c.importado) ? c.importado.length : 0,
+   com_validade:validades(c).length, validade_mais_proxima:validades(c)[0] || null,
    importado_unidades:Array.isArray(c.importado) ? c.importado.reduce((s, x) => s + Number(x.quantidade || 0), 0) : 0 });
   return { sucesso:true, agente:estadoAgente(agente), ativa:ativa ? { ...ativa, itens } : null,
    notas:notas.filter(n => NOTA_ATIVAS.includes(n.situacao) || n.situacao === 'lancada' || Date.now() - Date.parse(n.criado_em) < 86400000),
    pendentes:lista.filter(c => c.situacao === 'pendente').map(c => ({ id:c.id, romaneio:c.romaneio, situacao:c.situacao,
-    importado_em:c.importado_em, importado_arquivo:c.importado_arquivo, criado_em:c.criado_em, ...resumo(c) })),
+    importado_em:c.importado_em, criado_em:c.criado_em, ...resumo(c) }))
+    .sort((a, b) => (a.validade_mais_proxima ? 0 : 1) - (b.validade_mais_proxima ? 0 : 1)
+     || String(a.validade_mais_proxima || '').localeCompare(String(b.validade_mais_proxima || ''))),
    conferencias:feitas.map(c => ({ ...c, esperado:undefined, importado:undefined, ...resumo(c), unidades:contagem[c.id] || 0 })) };
  }
 

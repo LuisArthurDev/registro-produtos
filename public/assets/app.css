@@ -1148,3 +1148,7 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 #rom-pendentes td:nth-child(6).row-actions{display:table-cell;max-width:none}
 #rom-pendentes td:nth-child(6) .action-link{display:inline-flex}
 #rom-pendentes .rom-abrir-linha{min-width:270px}
+/* V110 — pendentes com produto com validade: marcados e no topo. */
+#rom-pendentes tr.rom-tem-val td:first-child{box-shadow:inset 3px 0 0 var(--warning)}
+.rom-val{display:inline-block;margin-top:5px;white-space:nowrap}
+.rom-val-txt{color:var(--warning)}
