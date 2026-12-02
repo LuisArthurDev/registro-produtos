@@ -1360,6 +1360,17 @@ async function retirarDanificado(req,actor,body){
   await audit(actor,'retirar_danificado',{id:registro.id});return {sucesso:true};
 }
 
+// Mesma chave do SQL (resumo_organizacao_grupos / salvar_organizacao_grupos): lower(btrim(grupo)).
+const chaveGrupoBanco=v=>String(v??'').trim().toLowerCase();
+const resumo_grupos=resumo=>(resumo?.grupos||[]).filter(x=>x&&x.nome);
+// Procura pelo nome/chave exatos do banco; sem acerto exato, aceita UMA correspondência sem acentos/espaços.
+function localizarGrupo(grupos,nome){
+ const k=chaveGrupoBanco(nome);
+ const exato=grupos.find(x=>chaveGrupoBanco(x.nome)===k||chaveGrupoBanco(x.chave)===k);
+ if(exato)return exato;
+ const parecidos=grupos.filter(x=>chaveSecao(x.nome)===chaveSecao(nome));
+ return parecidos.length===1?parecidos[0]:null;
+}
 // Organização visual das seções: nenhuma operação nesta rota altera registros de mapas.
 async function organizarSecoes(req,actor,body){
  // A URL histórica é mantida, mas os cartões e responsáveis agora são por GRUPO.
@@ -1380,17 +1391,26 @@ async function organizarSecoes(req,actor,body){
    const alteracoes=body.alteracoes;
    if(!Array.isArray(alteracoes)||alteracoes.length<1||alteracoes.length>500)
      throw bad('Selecione de 1 a 500 grupos para salvar.',422);
-   const resumo=await carregar(),validos=new Map((resumo?.grupos||[]).flatMap(x=>[x.chave,x.nome].filter(Boolean).map(k=>[chaveSecao(k),x])));
-   const vistos=new Set(),ids=new Set(),itens=[];
+   // V99: a chave é a MESMA do banco (lower(btrim(grupo))). Antes a API tirava acentos/espaços e recusava o lote
+   // inteiro quando o catálogo tinha "ALIMENTÍCIO" e "ALIMENTICIO" (dois cartões na tela = "repetido"), e recusava
+   // grupos chamados Default/Serviços/Brinde que o banco mostra (só as SEÇÕES com esses nomes são protegidas).
+   const grupos=resumo_grupos(await carregar());
+   const porChave=new Map(),ids=new Set(),itens=[];
    for(const item of alteracoes){
-     const chave=chaveSecao(item?.grupo);
-     if(!chave||vistos.has(chave)||!validos.has(chave)||secaoPadraoIgnorada(item?.grupo))
-       throw bad('Grupo desconhecido, protegido ou repetido na organização.',422);
-     vistos.add(chave);
+     const nome=String(item?.grupo??'').trim();
+     const g=nome&&localizarGrupo(grupos,nome);
+     if(!g)throw bad(`Grupo "${nome||'(vazio)'}" não existe mais no catálogo. Clique em Atualizar análise e salve de novo.`,422);
      const id=item.responsavel_id==null||item.responsavel_id===''?null:norm(item.responsavel_id);
      if(id&&!/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(id))throw bad('Responsável inválido.',422);
+     const chave=chaveGrupoBanco(g.nome);
+     if(porChave.has(chave)){
+       // O mesmo grupo duas vezes com o mesmo responsável (cartões duplicados na tela) é ignorado, não é erro.
+       if(porChave.get(chave)!==id)throw bad(`Grupo "${g.nome}" aparece repetido com responsáveis diferentes. Atualize a análise e escolha um só.`,422);
+       continue;
+     }
+     porChave.set(chave,id);
      if(id)ids.add(id);
-     itens.push({grupo:validos.get(chave).nome,responsavel_id:id});
+     itens.push({grupo:g.nome,responsavel_id:id});
    }
    // Validação de TODOS os responsáveis antes de enviar uma única transação SQL.
    if(ids.size){
@@ -1403,10 +1423,13 @@ async function organizarSecoes(req,actor,body){
    catch(error){console.error('Registro de auditoria da organização indisponível:',error.message);}
    return {sucesso:true,alterados:Number(resultado?.alterados??itens.length)};
  }
- const grupo=norm(body.grupo||body.secao).replace(/\s+/g,' '),chave=grupo.toLocaleLowerCase('pt-BR');
+ const grupo=norm(body.grupo||body.secao);
+ // Ocultar/Excluir/Restaurar continuam vedados para nomes padrão (Brinde, Default, Serviços), como antes.
  if(!grupo||grupo.length>120||secaoPadraoIgnorada(grupo))throw bad('Grupo protegido ou inválido.',422);
- const resumo=await carregar(),encontrado=(resumo?.grupos||[]).find(x=>chaveSecao(x.chave)===chaveSecao(grupo));
+ const encontrado=localizarGrupo(resumo_grupos(await carregar()),grupo);
  if(!encontrado)throw bad('Grupo não localizado no catálogo.',404);
+ // Grava com a chave que o banco usa para este grupo (antes juntava espaços e criava um cartão duplicado).
+ const chave=String(encontrado.chave||chaveGrupoBanco(encontrado.nome));
  if(req.method==='PUT'){
    const responsavelId=body.responsavel_id===null||body.responsavel_id===''||body.responsavel_id===undefined?null:norm(body.responsavel_id);
    if(responsavelId){

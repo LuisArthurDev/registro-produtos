@@ -12,7 +12,8 @@ GitHub Pages (/docs)  ──redireciona──>  Vercel: public/ (site/PWA) + api
 
 Removida a verificação de **PIN provisório**: sem coluna "PIN inicial" na aba Funcionários, sem badge
 "PIN provisório" no Painel Geral e sem aviso/troca obrigatória de PIN no login (PIN de 4–5 dígitos continua entrando).
-A rota `/conta/pin-inicial` saiu da API. Limpeza: ESLint sem nenhum aviso. **SQL 047 opcional, só depois do deploy.**
+A rota `/conta/pin-inicial` saiu da API. **Seções por Grupo** volta a salvar (o erro "Grupo desconhecido, protegido ou
+repetido" vinha de grupos com/sem acento e de grupos chamados Default/Serviços). Limpeza: ESLint sem nenhum aviso. **SQL 047 opcional, só depois do deploy.**
 Guia: [ATUALIZAR-V96.md](documentacao/historico/ATUALIZAR-V96.md) (V96 a V99).
 
 ## V96 a V98

@@ -78,3 +78,9 @@ Depois faça o push (GitHub Desktop) e reabra o app no celular.
 - **Limpeza:** ESLint sem nenhum aviso (variáveis e imports sem uso, em telas e testes). 2 `!important` comprovadamente
   inúteis removidos do `app.css`. Nenhuma mudança visual ou de regra.
 - `npm run check`: 482/482 testes.
+- **Seções por Grupo — "Nada foi salvo. Grupo desconhecido, protegido ou repetido":** a API comparava os grupos
+  sem acentos e recusava grupos chamados Default/Serviços/Brinde, mas o banco mostra "ALIMENTÍCIO" e "ALIMENTICIO"
+  como dois grupos e só protege as **seções** com esses nomes. Um único cartão assim bloqueava o salvamento de todos.
+  Agora a API usa a mesma chave do banco, ignora o mesmo grupo enviado duas vezes com o mesmo responsável e a
+  mensagem de erro cita o nome do grupo. Ocultar/Excluir gravam a chave do banco (antes podiam criar um cartão
+  duplicado quando o nome tinha espaços duplos). Ocultar/Excluir/Restaurar de Brinde/Default/Serviços seguem vedados. Sem SQL nova.

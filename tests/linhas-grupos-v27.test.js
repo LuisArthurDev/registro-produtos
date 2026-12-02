@@ -6,7 +6,7 @@ import handler from '../api/index.js';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const a='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',c='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const token='9'.repeat(64),hash=createHash('sha256').update(token).digest('hex');
-function ambiente({perfil='admin',loja='151',falhaRpc=false}={}) {
+function ambiente({perfil='admin',loja='151',falhaRpc=false,grupos=[{chave:'beleza',nome:'BELEZA'},{chave:'infantil',nome:'INFANTIL'}]}={}) {
  const before=globalThis.fetch,u=process.env.SUPABASE_URL,k=process.env.SUPABASE_SECRET_KEY;
  process.env.SUPABASE_URL='https://mock.supabase.co';process.env.SUPABASE_SECRET_KEY='sb_secret_mock';
  const chamadas=[];
@@ -17,7 +17,7 @@ function ambiente({perfil='admin',loja='151',falhaRpc=false}={}) {
   if(table==='usuarios')data=parsed.searchParams.has('id')||!parsed.searchParams.has('loja_id')
     ?[{id:a,nome:'Admin Loja',loja_id:loja,perfil,ativo:true}]
     :[{id:b,nome:'Isabela',loja_id:'151',perfil:'funcionario',ativo:true},{id:c,nome:'Maria',loja_id:'151',perfil:'funcionario',ativo:true}];
-  if(table==='rpc/resumo_organizacao_grupos')data={grupos:[{chave:'beleza',nome:'BELEZA'},{chave:'infantil',nome:'INFANTIL'}],estatisticas:[],sem_grupo:0,sem_funcionario:0};
+  if(table==='rpc/resumo_organizacao_grupos')data={grupos,estatisticas:[],sem_grupo:0,sem_funcionario:0};
   if(table==='rpc/salvar_organizacao_grupos'){
     if(falhaRpc)return new Response(JSON.stringify({message:'Transação recusada pelo banco'}),{status:400,headers:{'content-type':'application/json'}});
     data={sucesso:true,alterados:body.p_itens.length};
@@ -52,6 +52,39 @@ test('valida todos os grupos antes da transação, rejeita repetidos e protegido
    [{grupo:'INEXISTENTE',responsavel_id:b}],
   ]){const r=await e.call('POST',{alteracoes:altered});assert.equal(r.statusCode,422);}
   assert.equal(e.chamadas.filter(c=>c.table==='rpc/salvar_organizacao_grupos').length,0);
+ }finally{e.close();}
+});
+test('V99: grupos com e sem acento são grupos diferentes (como no banco) e salvam juntos',async()=>{
+ const e=ambiente({grupos:[{chave:'alimentício',nome:'ALIMENTÍCIO'},{chave:'alimenticio',nome:'ALIMENTICIO'},{chave:'beleza',nome:'BELEZA'}]});try{
+  const itens=[{grupo:'ALIMENTÍCIO',responsavel_id:b},{grupo:'ALIMENTICIO',responsavel_id:null},{grupo:'BELEZA',responsavel_id:c}];
+  const r=await e.call('POST',{alteracoes:itens});
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  assert.deepEqual(e.chamadas.find(x=>x.table==='rpc/salvar_organizacao_grupos').body.p_itens,itens);
+ }finally{e.close();}
+});
+test('V99: grupo chamado DEFAULT/Serviços que o banco mostra pode ser salvo (protegidas são só as SEÇÕES)',async()=>{
+ const e=ambiente({grupos:[{chave:'default',nome:'DEFAULT'},{chave:'serviços',nome:'SERVIÇOS'},{chave:'beleza',nome:'BELEZA'}]});try{
+  const itens=[{grupo:'DEFAULT',responsavel_id:null},{grupo:'SERVIÇOS',responsavel_id:b},{grupo:'BELEZA',responsavel_id:null}];
+  const r=await e.call('POST',{alteracoes:itens});
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  assert.equal(e.chamadas.find(x=>x.table==='rpc/salvar_organizacao_grupos').body.p_itens.length,3);
+ }finally{e.close();}
+});
+test('V99: o mesmo grupo duas vezes com o MESMO responsável é enviado uma vez só; erro cita o grupo',async()=>{
+ const e=ambiente();try{
+  const r=await e.call('POST',{alteracoes:[{grupo:'BELEZA',responsavel_id:b},{grupo:'BELEZA',responsavel_id:b},{grupo:'INFANTIL',responsavel_id:null}]});
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  assert.deepEqual(e.chamadas.find(x=>x.table==='rpc/salvar_organizacao_grupos').body.p_itens,[{grupo:'BELEZA',responsavel_id:b},{grupo:'INFANTIL',responsavel_id:null}]);
+  const r2=await e.call('POST',{alteracoes:[{grupo:'SUMIU',responsavel_id:null}]});
+  assert.equal(r2.statusCode,422);assert.match(r2.data.mensagem,/"SUMIU"/);
+ }finally{e.close();}
+});
+test('V99: ocultar/excluir grava a chave que o banco usa (sem juntar espaços nem criar cartão duplicado)',async()=>{
+ const e=ambiente({grupos:[{chave:'alimentício',nome:'ALIMENTÍCIO'},{chave:'higiene  pessoal',nome:'HIGIENE  PESSOAL'}]});try{
+  const r=await e.call('PATCH',{secao:'ALIMENTÍCIO',acao:'ocultar'});assert.equal(r.statusCode,200,r.data?.mensagem);
+  const r2=await e.call('PATCH',{secao:'HIGIENE  PESSOAL',acao:'excluir'});assert.equal(r2.statusCode,200,r2.data?.mensagem);
+  const gravados=e.chamadas.filter(x=>x.table==='organizacao_grupos'&&x.method==='POST').map(x=>x.body.grupo_chave);
+  assert.deepEqual(gravados,['alimentício','higiene  pessoal']);
  }finally{e.close();}
 });
 test('destino de outra loja não chega ao banco e alterações não são salvas em partes',async()=>{
