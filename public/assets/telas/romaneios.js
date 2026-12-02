@@ -213,12 +213,12 @@ export function telaRomaneios(ctx, ...args) {
     total += q; bipado += Math.min(b, q);
     const st = err ? pill(`Erro (${err})`,'red') : env ? pill(`Enviando ${env}…`,'amber')
      : b === q ? pill('OK','green') : b > q ? pill(`Sobra ${b - q}`,'amber') : b ? pill(`Falta ${q - b}`,'red') : pill('Falta','');
-    const eans = Array.isArray(x.eans) && x.eans.length ? x.eans.map(e => `<small class="rom-ean">EAN ${H(e)}</small>`).join('<br>') : '<small class="footer-hint">EAN não cadastrado no site</small>';
+    const eans = Array.isArray(x.eans) && x.eans.length ? x.eans.map(e => `<span class="rom-ean">${H(e)}</span>`).join('<br>') : '<small class="footer-hint">Não cadastrado no site</small>';
     const extra = [env ? `${env} enviando` : '', err ? `${err} com erro` : ''].filter(Boolean).join(' · ');
-    return `<tr><td>${H(x.codigo_interno)}<br>${eans}</td><td>${H(x.descricao || '—')}</td>${temValidade ? `<td>${x.validade ? dataBR(x.validade) : '—'}</td>` : ''}<td>${H(q)}</td><td>${H(b)}${extra ? `<br><small class="footer-hint">${extra}</small>` : ''}</td><td>${st}</td></tr>`;
+    return `<tr><td>${H(x.codigo_interno)}</td><td>${eans}</td><td>${H(x.descricao || '—')}</td>${temValidade ? `<td>${x.validade ? dataBR(x.validade) : '—'}</td>` : ''}<td>${H(q)}</td><td>${H(b)}${extra ? `<br><small class="footer-hint">${extra}</small>` : ''}</td><td>${st}</td></tr>`;
    });
    return `<h3>Lista importada · ${bipado} de ${total} unidade(s) conferida(s) no Procfit</h3>` +
-    table(['Cód. interno / EAN','Descrição', ...(temValidade ? ['Validade'] : []), 'Quantidade','No Procfit','Situação'], linhas);
+    table(['Cód. interno','EAN','Descrição', ...(temValidade ? ['Validade'] : []), 'Quantidade','No Procfit','Situação'], linhas);
   }
 
   function desenharPendentes(){

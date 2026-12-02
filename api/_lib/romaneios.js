@@ -59,9 +59,11 @@ export function codigoInterno(v){
 export async function comEans(importado){
  if (!Array.isArray(importado) || !importado.length) return importado || null;
  const codigos = [...new Set(importado.map(x => codigoInterno(x?.codigo_interno)).filter(Boolean))];
+ // V116: o cadastro pode guardar o código com zeros à esquerda ("078724"); a lista importada guarda sem ("78724").
+ const variantes = [...new Set(codigos.flatMap(c => [c, ...Array.from({ length:Math.max(0, 8 - c.length) }, (_, n) => c.padStart(c.length + n + 1, '0'))]))];
  const eans = new Map();
- for (let i = 0; i < codigos.length; i += 65){
-  const achados = await rows('produtos', { codigo_interno:`in.(${codigos.slice(i, i + 65).join(',')})`, select:'ean,codigo_interno' }, 300, 5);
+ for (let i = 0; i < variantes.length; i += 65){
+  const achados = await rows('produtos', { codigo_interno:`in.(${variantes.slice(i, i + 65).join(',')})`, select:'ean,codigo_interno' }, 300, 5);
   for (const p of achados || []){
    const k = codigoInterno(p.codigo_interno), e = norm(p.ean);
    if (!k || !e) continue;
