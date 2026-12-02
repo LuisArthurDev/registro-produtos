@@ -8,7 +8,7 @@ import { ordenarSugestoesQueima } from './sugestoes-queima.js';
 
 import { urlBase, secret, bad, norm, json, db, rows, one, parametrosPaginacaoCompleta, requestBody } from './_lib/supabase.js';
 import { normalizarNome, eanValido, dataValida, hojeSaoPaulo, limiteMinimoQueima, prazoInsuficienteParaQueima, validadeVencidaParaQueima, validarRegistroQueima, validarPrazoQueima, matriculaNormalizada } from './_lib/regras.js';
-import { hashPin, validarPin, cleanUser, actorLoja, admin, geral, podeMapa, audit, authenticate, LIMITE_LOGIN_IP, ipDaRequisicao, login, alternarModo, alterarMeuPinGeral, alterarPinInicial } from './_lib/acesso.js';
+import { hashPin, validarPin, cleanUser, actorLoja, admin, geral, podeMapa, audit, authenticate, LIMITE_LOGIN_IP, ipDaRequisicao, login, alternarModo, alterarMeuPinGeral } from './_lib/acesso.js';
 // Compatibilidade: estes nomes continuam importáveis de api/index.js (testes e módulos existentes).
 export { normalizarNome, eanValido, dataValida, hojeSaoPaulo, limiteMinimoQueima, prazoInsuficienteParaQueima, validadeVencidaParaQueima, hashPin, validarPin, LIMITE_LOGIN_IP, ipDaRequisicao };
 const cleanProduct=p=>({ean:norm(p.ean),codigo_interno:norm(p.codigo_interno)||null,descricao:norm(p.descricao),secao:norm(p.secao),...('grupo' in p?{grupo:norm(p.grupo)}:{}),...('formula_especial' in p?{formula_especial:p.formula_especial}:{}),atualizado_em:new Date().toISOString()});
@@ -552,7 +552,7 @@ async function stock(req,actor,pathname,body,query){
 async function staff(req,actor,body,query){
   admin(actor);const loja=actor.perfil==='geral'?norm(body.loja||query.get('loja')):actor.loja_id;
   if(req.method==='GET'){
-    const params={select:'id,nome,matricula,pin_inicial_pendente,loja_id,perfil,especial,ativo,celular_proprio',excluido_em:'is.null',order:'nome.asc'};
+    const params={select:'id,nome,matricula,loja_id,perfil,especial,ativo,celular_proprio',excluido_em:'is.null',order:'nome.asc'};
     if(actor.perfil!=='geral'||loja)params.loja_id=`eq.${loja}`;
     return {sucesso:true,usuarios:await rows('usuarios',params,200)};
   }
@@ -565,7 +565,7 @@ async function staff(req,actor,body,query){
     if(actor.perfil==='admin'&&perfil!=='funcionario')throw bad('Somente o Geral pode criar administradores.',403);
     if(['admin','gerente'].includes(perfil))geral(actor);
     if(!loja)throw bad('Loja obrigatória.');
-    const data={nome,nome_normalizado:normalizarNome(nome),loja_id:loja,perfil,ativo:true,especial:body.especial===true,matricula:matriculaNormalizada(body.matricula),pin_hash:hashPin(body.pin),pin_inicial_pendente:true};
+    const data={nome,nome_normalizado:normalizarNome(nome),loja_id:loja,perfil,ativo:true,especial:body.especial===true,matricula:matriculaNormalizada(body.matricula),pin_hash:hashPin(body.pin)};
     const u=await db('usuarios',{method:'POST',body:data,prefer:'return=representation'});
     await audit(actor,'cadastrar_usuario',{id:u[0].id,nome});return {sucesso:true,usuario:cleanUser(u[0])};
   }
@@ -577,7 +577,7 @@ async function staff(req,actor,body,query){
     if(body.ativo!==undefined)patch.ativo=!!body.ativo;
     if(body.especial!==undefined)patch.especial=!!body.especial;
     if(body.celular_proprio!==undefined)patch.celular_proprio=!!body.celular_proprio;
-    if(body.pin!==undefined){patch.pin_hash=hashPin(body.pin);patch.pin_inicial_pendente=true;patch.tentativas=0;patch.bloqueado_ate=null;}
+    if(body.pin!==undefined){patch.pin_hash=hashPin(body.pin);patch.tentativas=0;patch.bloqueado_ate=null;}
     if(body.matricula!==undefined)patch.matricula=matriculaNormalizada(body.matricula);
     if(body.nome!==undefined){
       if(user.perfil!=='funcionario'||actor.perfil!=='admin')throw bad('A renomeação de funcionários deve ser realizada pela loja.',403);
@@ -1115,7 +1115,7 @@ async function painelGeral(actor) {
   geral(actor);
   const [lojas,admins,usuarios]=await Promise.all([
     rows('lojas',{select:'id,nome',order:'id.asc'},500,5),
-    rows('usuarios',{perfil:'in.(admin,gerente)',select:'id,nome,loja_id,perfil,ativo,matricula,pin_inicial_pendente',order:'loja_id.asc'},500,5),
+    rows('usuarios',{perfil:'in.(admin,gerente)',select:'id,nome,loja_id,perfil,ativo,matricula',order:'loja_id.asc'},500,5),
     rows('usuarios',{select:'loja_id,perfil,ativo'},500,10)
   ]);
   return {sucesso:true,lojas,administradores:admins,totais:{lojas:lojas.length,administradores:admins.filter(x=>x.perfil==='admin').length,gerentes:admins.filter(x=>x.perfil==='gerente').length,funcionarios:usuarios.filter(u=>u.perfil==='funcionario').length}};
@@ -1282,7 +1282,7 @@ async function importarXlsQueima(req,actor,body){
  const registro=validarRegistroQueima(body.registro);
  const itens=body.itens;
  if(!Array.isArray(itens)||itens.length<1||itens.length>3000)throw bad('Envie de 1 a 3000 produtos do relatório XLS.',422);
- const linhas=new Set();let vencidos=0,prazoInsuficiente=0;const hoje=hojeSaoPaulo(),limite=limiteMinimoQueima(hoje);
+ const linhas=new Set();
  for(const r of itens){
    if(!r||typeof r!=='object'||Array.isArray(r))throw bad('Linha XLS inválida.',422);
    if(!Number.isInteger(r.linha)||r.linha<2||linhas.has(r.linha))throw bad('Linhas XLS inválidas ou repetidas.',422);
@@ -1290,7 +1290,6 @@ async function importarXlsQueima(req,actor,body){
    if(r.registro_queima!==undefined && norm(r.registro_queima)!==registro)throw bad(`Linha ${r.linha}: Registro da Queima difere do número do arquivo.`,422);
    if(!/^\d{1,20}$/.test(norm(r.codigo_interno))&&!eanValido(norm(r.ean)))throw bad(`Linha ${r.linha}: Código Interno/EAN inválido.`,422);
    if(!dataValida(r.validade))throw bad(`Linha ${r.linha}: validade inválida.`,422);
-   if(r.validade<hoje)vencidos++;else if(r.validade<limite)prazoInsuficiente++;
    if(!norm(r.lote)||norm(r.lote).length>100||!Number.isInteger(r.quantidade)||r.quantidade<=0||r.quantidade>999999||Number(r.motivo)!==4)
      throw bad(`Linha ${r.linha}: lote, quantidade ou motivo inválido.`,422);
  }
@@ -1519,9 +1518,8 @@ async function handle(req){
     const consulta=req.method==='GET'&&permitidasLeitura.some(v=>pathname===v||pathname.startsWith(v+'/'));
     const lancamento=req.method==='POST'&&pathname==='/mapas';
     const secoes=req.method==='POST'&&pathname==='/organizacao-secoes';
-    const loginPin=pathname==='/conta/pin-inicial'&&req.method==='POST';
     const sair=pathname==='/logout'&&req.method==='POST';
-    if(!(consulta||lancamento||secoes||loginPin||sair))throw bad('A operação não faz parte das permissões de Gerente.',403);
+    if(!(consulta||lancamento||secoes||sair))throw bad('A operação não faz parte das permissões de Gerente.',403);
   }
   // Indicadores pequenos: consultar apenas o lançamento mais recente por aba, sem carregar listas completas.
   // Reconhecimento assistido de mapas manuscritos. Apenas consulta: nunca grava lançamentos.
@@ -1543,7 +1541,6 @@ async function handle(req){
   if(pathname==='/sessao'&&req.method==='GET')return {sucesso:true,usuario:cleanUser(actor)};
   if(pathname==='/conta/modo'&&req.method==='POST')return alternarModo(actor,sessao,body);
   if(pathname==='/conta/pin'&&req.method==='POST')return alterarMeuPinGeral(actor,sessao,body);
-  if(pathname==='/conta/pin-inicial'&&req.method==='POST')return alterarPinInicial(actor,body,sessao);
   if(pathname==='/logout'&&req.method==='POST'){
     await db('sessoes',{method:'DELETE',params:{token_hash:`eq.${sessao.token_hash}`}});return {sucesso:true};
   }

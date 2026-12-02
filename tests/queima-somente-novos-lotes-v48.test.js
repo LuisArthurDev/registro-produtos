@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import handler from '../api/index.js';
-import {dividirQueimaEmLotes,executarQueimaEmLotes,somarContagensQueima,TAM_LOTE_QUEIMA} from '../public/assets/queima-conciliacao-lotes.js';
-import { fonteApi, fonteApp } from './_fonte.js';
+import {dividirQueimaEmLotes,executarQueimaEmLotes,TAM_LOTE_QUEIMA} from '../public/assets/queima-conciliacao-lotes.js';
+import { fonteApp } from './_fonte.js';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const sql=read('supabase/028_queima_relatorio_somente_novos_em_lotes.sql');
-const api=fonteApi(),app=fonteApp();
+const app=fonteApp();
 const item={linha:4,codigo_interno:'88441',validade:'2027-11-24',quantidade:5,preco_gondola:7.48,data_lancamento:'2026-11-10',ocorrencia:1,aprovado:true};
 
 function mockAPI(){

@@ -1,7 +1,6 @@
 import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { mascararValidade, validadeParaISO } from '../public/assets/validade.js';
 
 function digitar(sequencia){

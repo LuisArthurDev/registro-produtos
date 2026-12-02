@@ -56,7 +56,7 @@ function obterSST(partes){if(!partes.length)return [];
 }
 function decodificarRK(x){let num;if(x&2)num=x&0x80000000?(x>>2): (x>>>2);else{const b=new ArrayBuffer(8),dv=new DataView(b);dv.setUint32(4,x&0xfffffffc,true);num=dv.getFloat64(0,true);}return x&1?num/100:num;}
 export function lerArquivoQueimaXls(arrayBuffer,nome){
- const registro=registroDaQueimaNome(nome),a=cfbWorkbook(new Uint8Array(arrayBuffer)),v=registrar(a),records=[],sst=[];
+ const registro=registroDaQueimaNome(nome),a=cfbWorkbook(new Uint8Array(arrayBuffer)),v=registrar(a),records=[];
  let at=0;while(at+4<=a.length){const id=v.u16(at),length=v.u16(at+2);if(at+4+length>a.length)throw Error('Registro BIFF8 inválido.');records.push({id,at:at+4,length});at+=4+length;}
  const bounds=records.find(x=>x.id===0x85),markSst=records.findIndex(x=>x.id===0xfc);
  if(!bounds||markSst<0)throw Error('Estrutura da planilha XLS não reconhecida.');

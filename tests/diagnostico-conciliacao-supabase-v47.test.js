@@ -1,11 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
 import handler from '../api/index.js';
 import { fonteApi, fonteApp } from './_fonte.js';
 
-const root=new URL('../',import.meta.url);
 const app=fonteApp();
 const api=fonteApi();
 const TOKEN='7'.repeat(64);

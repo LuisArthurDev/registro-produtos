@@ -6,7 +6,6 @@ import { ehXls, lerLinhasXls } from './xls-linhas.js';
 const NS='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const normalize=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 const asString=x=>String(x??'').trim();
-const integerString=x=>{const s=asString(x);return /^\d+(?:\.0+)?$/.test(s)?s.replace(/\.0+$/,''):s;};
 const isoDate=x=>{
  const s=asString(x);
  if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s;

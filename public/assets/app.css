@@ -733,7 +733,7 @@ html,body{width:100%;max-width:100%;overflow-x:clip}
    Informações secundárias permanecem no modal "Ver detalhes". */
 #gen-list.queima-table-compacta{width:100%;min-width:0;overflow:visible}
 #gen-list.queima-table-compacta .table-wrap{overflow:visible!important;width:100%;max-width:100%}
-#gen-list.queima-table-compacta .table-wrap table{display:table!important;table-layout:fixed!important;width:100%!important;min-width:0!important}
+#gen-list.queima-table-compacta .table-wrap table{display:table!important;table-layout:fixed;width:100%!important;min-width:0!important}
 #gen-list.queima-table-compacta .table-wrap thead{display:table-header-group!important;position:static!important;width:auto!important;height:auto!important;clip-path:none!important}
 #gen-list.queima-table-compacta .table-wrap tbody{display:table-row-group!important}
 #gen-list.queima-table-compacta .table-wrap tbody tr{display:table-row!important;height:34px!important;padding:0!important;min-height:0!important}
@@ -741,7 +741,7 @@ html,body{width:100%;max-width:100%;overflow-x:clip}
 #gen-list.queima-table-compacta .table-wrap td{
  display:table-cell!important;padding:5px 4px!important;font-size:10.5px!important;
  line-height:1.2!important;vertical-align:middle!important;white-space:nowrap!important;
- word-break:normal!important;overflow-wrap:normal!important;border-bottom:1px solid #27374d;
+ word-break:normal;overflow-wrap:normal!important;border-bottom:1px solid #27374d;
 }
 #gen-list.queima-table-compacta .table-wrap td:not(:last-child){overflow:hidden;text-overflow:ellipsis;max-width:0}
 #gen-list.queima-table-compacta .queima-cell-text{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}

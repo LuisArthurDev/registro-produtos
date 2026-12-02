@@ -10,7 +10,6 @@ const token='f'.repeat(64);
 const hash=createHash('sha256').update(token).digest('hex');
 const sql=readFileSync(new URL('../supabase/011_luis_arthur_duplo_perfil.sql',import.meta.url),'utf8');
 const app=fonteApp();
-const originalEnv={SUPABASE_URL:process.env.SUPABASE_URL,SUPABASE_SECRET_KEY:process.env.SUPABASE_SECRET_KEY};
 process.env.SUPABASE_URL='https://example.supabase.co';
 process.env.SUPABASE_SECRET_KEY='sb_secret_testing_only';
 

@@ -5,7 +5,6 @@ import handler,{hashPin} from '../api/index.js';
 const token='a'.repeat(64);
 const tokenHash=createHash('sha256').update(token).digest('hex');
 const session={token_hash:tokenHash,usuario_id:'11111111-1111-4111-8111-111111111111', expira_em:'2099-01-01T00:00:00Z',ultima_atividade:new Date().toISOString(),manter_conectado:true};
-const previousUrl=process.env.SUPABASE_URL,previousKey=process.env.SUPABASE_SECRET_KEY;
 process.env.SUPABASE_URL='https://example.supabase.co';
 process.env.SUPABASE_SECRET_KEY='sb_secret_example';
 async function simulate(role,body){

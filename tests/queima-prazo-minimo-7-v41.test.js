@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {
- hojeSaoPaulo, limiteMinimoQueima as limiteAPI,
+ limiteMinimoQueima as limiteAPI,
  prazoInsuficienteParaQueima as insuficienteAPI
 } from '../api/index.js';
 import {
@@ -43,8 +43,8 @@ test('A API bloqueia manual e mapa antes de gravar; XLS registra ignorados de pr
  assert.match(api,/const validarPrazoQueima=validade=>\{if\(prazoInsuficienteParaQueima\(validade\)\)/);
  assert.match(api,/validarPrazoQueima\(data\.validade\)/);
  assert.match(api,/for\(const item of itens\)validarPrazoQueima\(item\.validade\)/);
- assert.match(api,/const hoje=hojeSaoPaulo\(\),limite=limiteMinimoQueima\(hoje\)/);
- assert.match(api,/if\(r\.validade<limite\)prazoInsuficiente\+\+/);
+ // V99: os contadores locais (nunca usados) saíram; o prazo do XLS é revalidado pelo SQL (importar_queima_xls_v40).
+ assert.match(api,/if\(!dataValida\(r\.validade\)\)throw bad\(`Linha \$\{r\.linha\}: validade inválida\.`,422\)/);
  assert.match(api,/rpc\/importar_queima_xls_v40/);
  assert.match(front,/prazoInsuficienteParaQueima\(body\.validade,nowBrISO\(\)\)/);
  assert.match(front,/prazoInsuficienteParaQueima\(reg\.validade,nowBrISO\(\)\)/);

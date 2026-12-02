@@ -1,14 +1,26 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V95** (dezembro/2026).
+Versão atual: **V99** (dezembro/2026).
 
 ```
 GitHub Pages (/docs)  ──redireciona──>  Vercel: public/ (site/PWA) + api/ (API)
                                                     └──> Supabase: Postgres + RLS
 ```
 
-## Novidade da V95
+## Novidade da V99
+
+Removida a verificação de **PIN provisório**: sem coluna "PIN inicial" na aba Funcionários, sem badge
+"PIN provisório" no Painel Geral e sem aviso/troca obrigatória de PIN no login (PIN de 4–5 dígitos continua entrando).
+A rota `/conta/pin-inicial` saiu da API. Limpeza: ESLint sem nenhum aviso. **SQL 047 opcional, só depois do deploy.**
+Guia: [ATUALIZAR-V96.md](documentacao/historico/ATUALIZAR-V96.md) (V96 a V99).
+
+## V96 a V98
+
+Importação de Queima sem "tempo excedido", sinalização do mapa pelo funcionário, Conferir relatório com .XLS,
+Queima (consulta) na Visualização e duplicados no Queima. Guia: [ATUALIZAR-V96.md](documentacao/historico/ATUALIZAR-V96.md).
+
+## V95
 
 Revisão de design sem mudar funções: ações agrupadas em **Mais ações ▾** e **⋯**, "Retirar · N dias" no lugar de "Vencido"
 para o que ainda não venceu, Queima com situações por extenso, menu lateral agrupado, letras maiores e Lançamentos
@@ -42,7 +54,7 @@ abas Termolábil, Psicotrópicos e Antibióticos nunca entram no arquivo. Passo 
 | `public/assets/telas/` | Telas separadas do `app.js` (recebem as dependências por parâmetro) |
 | `api/` | API do Vercel (`index.js` = rotas). Usa a chave secreta do Supabase **somente no servidor** |
 | `api/_lib/` | Banco (`supabase.js`), validações (`regras.js`), login/sessão/permissões (`acesso.js`) |
-| `supabase/` | Migrações SQL em ordem numérica (001 a 042; a 035 nunca existiu) |
+| `supabase/` | Migrações SQL em ordem numérica (001 a 047; a 035 nunca existiu) |
 | `scripts/` | Importações e conversões em Python (ODS, SQLite, controle de vencidos) |
 | `tests/` | Testes (`node --test` e `unittest` do Python) |
 | `.github/workflows/` | Validação, migrações, notificações das 8h, grupos de produtos e controle de vencidos |
@@ -88,15 +100,13 @@ python -m unittest discover -s tests -p "testar*.py"
 - `SUPABASE_SECRET_KEY` fica só nas variáveis do Vercel e do Actions. Nunca em `public/`, no GitHub ou em conversas.
 - PINs com scrypt; sessões guardadas apenas como hash SHA-256; bloqueio de 15 minutos após 5 PINs errados.
 - Limite por rede: 20 falhas em 15 minutos bloqueiam a rede por 15 minutos (guarda só o hash do IP; SQL 041).
-- Respostas de login não revelam se um nome existe. PIN de 4–5 dígitos obriga troca imediata.
+- Respostas de login não revelam se um nome existe.
 - `private_data/` (dados e PINs gerados) nunca é versionado.
 
 ## Pendências conhecidas
 
-- **CSS:** ainda há ~226 `!important`, vindos de correções por versão que vencem regras de outros seletores.
-  Removê-los muda a cascata; precisa ser feito tela a tela, com comparação visual (ver V93).
+- **CSS:** há 301 `!important` (V99). Análise da cascata na V99: só 2 eram removíveis sem mudar nada (e saíram);
+  140 disputam com outro `!important`, 47 vencem estilos inline do JS e 114 perderiam para outra regra sem ele.
+  O restante só pode sair tela a tela, com comparação visual (antes/depois) de cada tela.
 - **Núcleo do `app.js`** (sessão, rotas, Dashboard, envio de lançamento) continua junto: usa variáveis que mudam
   durante o uso e não pode ser separado da mesma forma automática que as telas.
-- Depois que ninguém mais usar PIN de 4–5 dígitos (auditoria `login_pin_curto_troca_obrigatoria`), o login pode
-  passar a exigir 6 a 12 dígitos.
-- Avisos do ESLint (variáveis sem uso, código morto antigo): não quebram nada; limpar aos poucos.

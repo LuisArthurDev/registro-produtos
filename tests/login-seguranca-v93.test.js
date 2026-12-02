@@ -112,29 +112,32 @@ test('V93 item 6: usuário inexistente e usuário bloqueado com PIN errado respo
   } finally { b2.restore(); }
 });
 
-test('V93 item 7: PIN legado de 4 dígitos entra, mas marca troca obrigatória e audita', async () => {
-  const b = banco({ usuario: { pin_hash: hashLegado('1234') } }); try {
+test('V96: PIN legado de 4 dígitos entra sem marcar PIN provisório nem troca obrigatória', async () => {
+  const b = banco({ usuario: { pin_hash: hashLegado('1234'), pin_inicial_pendente: true } }); try {
     const r = await chamar('/login', { body: { nome: 'Ana', pin: '1234' } });
     assert.equal(r.statusCode, 200);
-    assert.equal(r.data.usuario.pinCurto, true); assert.equal(r.data.usuario.pinInicialPendente, true);
+    assert.equal('pinCurto' in r.data.usuario, false); assert.equal('pinInicialPendente' in r.data.usuario, false);
     const patch = b.calls.find(c => c.tabela === 'usuarios' && c.metodo === 'PATCH');
-    assert.equal(patch.body.pin_inicial_pendente, true);
-    assert.equal(b.calls.find(c => c.tabela === 'auditoria')?.body.acao, 'login_pin_curto_troca_obrigatoria');
+    assert.equal('pin_inicial_pendente' in patch.body, false);
+    assert.equal(b.calls.some(c => c.tabela === 'auditoria' && c.body?.acao === 'login_pin_curto_troca_obrigatoria'), false);
   } finally { b.restore(); }
 });
 
-test('V93 item 7: PIN de 6+ dígitos não marca troca', async () => {
+test('V96: PIN de 6+ dígitos não marca troca', async () => {
   const b = banco(); try {
     const r = await chamar('/login', { body: { nome: 'Ana', pin: '123456' } });
-    assert.equal(r.statusCode, 200); assert.equal(r.data.usuario.pinCurto, false);
+    assert.equal(r.statusCode, 200); assert.equal('pinCurto' in r.data.usuario, false);
     assert.equal('pin_inicial_pendente' in b.calls.find(c => c.tabela === 'usuarios' && c.metodo === 'PATCH').body, false);
   } finally { b.restore(); }
 });
 
-test('V93 item 7: no navegador, a troca é obrigatória para PIN curto (sem "Agora não" e sem Esc)', () => {
-  assert.match(app, /const obrigatoria=state\.user\.pinCurto===true/);
-  assert.match(app, /if\(obrigatoria\)d\.addEventListener\('cancel',e=>e\.preventDefault\(\)\)/);
-  assert.match(app, /\(obrigatoria\?'':'<button type="button" class="btn-outline" id="first-pin-later">Agora não<\/button>'\)/);
+test('V96: no navegador, não existe mais o aviso de troca de PIN provisório', () => {
+  assert.doesNotMatch(app, /first-pin-dialog|oferecerTrocaPinInicial|pin-inicial/);
+});
+
+test('V99: rota /conta/pin-inicial e coluna pin_inicial_pendente não são mais usadas pela API', () => {
+  const api = readFileSync(new URL('../api/index.js', import.meta.url), 'utf8') + readFileSync(new URL('../api/_lib/acesso.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(api, /pin-inicial|pin_inicial_pendente|alterarPinInicial/);
 });
 
 test('V93: SQL 041 guarda só hash, é atômica e acessível apenas pelo servidor', () => {

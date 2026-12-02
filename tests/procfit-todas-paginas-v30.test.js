@@ -72,7 +72,7 @@ function criarApiFake(total=1650){
   produtos:{ean:p.ean,codigo_interno:'42',descricao:'Produto',secao:i%13===0?'Brinde':'PERFUMARIA',grupo:'BELEZA'}}));
  const calls=[];
  globalThis.fetch=async (url,opt={})=>{
-  const u=new URL(url),table=u.pathname.split('/rest/v1/')[1],met=opt.method||'GET',offset=Number(u.searchParams.get('offset')||0),limit=Number(u.searchParams.get('limit')||1000);
+  const u=new URL(url),table=u.pathname.split('/rest/v1/')[1],offset=Number(u.searchParams.get('offset')||0),limit=Number(u.searchParams.get('limit')||1000);
   calls.push({table,offset,limit,loja:u.searchParams.get('loja_id')});let v=[];
   if(table==='sessoes')v=[{token_hash:hash,usuario_id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',expira_em:'2099-01-01T00:00:00Z',ultima_atividade:new Date().toISOString()}];
   if(table==='usuarios')v=[{id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',loja_id:'151',perfil:'admin',nome:'Conferente',ativo:true}];

@@ -100,7 +100,7 @@ test('Badge, filtro pendentes/verificados e botão Verificado estão na tela de 
  assert.match(app,/value="todos_importados"/);
  assert.match(app,/value="pendentes"/);
  assert.match(app,/value="verificados"/);
- assert.match(app,/Aprovado via importação<\/span>/);
+ assert.match(app,/aguardaVerificacao\?'<span class="pill amber" title="Aprovado via importação" aria-label="Aprovado via importação">Importado<\/span>'/);
  assert.match(app,/data-verify-burn="\$\{H\(r\.id\)\}"/);
  assert.match(app,/acao:'verificar_importacao'/);
  assert.match(app,/importacao_verificada_em/);

@@ -11,7 +11,7 @@ async function controleValidade(){
  const vencidos=vivos.filter(x=>statusVal(x.validade,x.secao)[0]==='Vencido');
  const em7=vivos.filter(x=>{const d=diasVencimento(x.validade);return d!=null&&d>=0&&d<=7;});
  const elegiveis=vivos.filter(x=>elegivelTentativaVenda(x.validade,nowBrISO()));
- let page=0,choice='todos',filtered=[];
+ let page=0,filtered=[];
  $('#content').innerHTML=header('Controle de Validade','Situação por produto, meses e seções. Os saldos Procfit sem mapa são mostrados separadamente.',
  '<button class="btn-outline" id="ctrl-update" type="button">Atualizar controle</button>')+
  `<div class="stat-grid"><div class="card stat"><small>Dentro da validade</small><strong>${vivos.length-vencidos.length}</strong></div><div class="card stat warn"><small>Vencem em 7 dias</small><strong>${em7.length}</strong></div><div class="card stat danger"><small>A retirar (regras da loja)</small><strong>${vencidos.length}</strong></div><div class="card stat"><small>Saldo sem mapa</small><strong>${falta.length}</strong></div><div class="card stat"><small>Tentativa de Venda (3–9 meses)</small><strong>${elegiveis.length}</strong></div></div>

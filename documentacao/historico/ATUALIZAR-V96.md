@@ -68,3 +68,13 @@ Depois faça o push (GitHub Desktop) e reabra o app no celular.
 ## V98
 - Prévia do **Conferir relatório** avisa em destaque ("Conferência antiga em uso") quando o SQL 046 não está instalado e a API caiu na função v80 — antes caía em silêncio e os itens iguais apareciam como "ambíguo".
 - **Conferir Queima × Mapa → Duplicados no Queima:** ao abrir, o modal procura lançamentos do Queima com o MESMO produto (código interno, código do catálogo pelo EAN ou EAN), LOTE e VALIDADE, entre pendentes e aprovados. Fica o **aprovado** (vários aprovados: o mais atual); sem aprovado, fica o **mais atual**. Botão apaga os demais de uma vez (exclusão lógica só no Queima, com auditoria; mapas não mudam). O servidor recalcula a lista na hora de apagar. Itens sem lote não são considerados duplicados. Rota `/queima/duplicados` (GET/POST). Sem SQL novo.
+
+## V99
+- **PIN provisório removido:** sem coluna "PIN inicial" (Funcionários), sem badge "PIN provisório" (Painel Geral), sem
+  janela de troca de PIN no login. PIN de 4–5 dígitos continua entrando. A rota `/conta/pin-inicial` saiu da API, e
+  cadastro/Redefinir PIN não gravam mais `pin_inicial_pendente`.
+- **SQL 047 (opcional):** `supabase/047_remover_pin_inicial_pendente_v99.sql` apaga a coluna `usuarios.pin_inicial_pendente`.
+  Rode **somente depois** do deploy da V99 (a V98 ainda lê essa coluna).
+- **Limpeza:** ESLint sem nenhum aviso (variáveis e imports sem uso, em telas e testes). 2 `!important` comprovadamente
+  inúteis removidos do `app.css`. Nenhuma mudança visual ou de regra.
+- `npm run check`: 482/482 testes.
