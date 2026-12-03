@@ -2,6 +2,7 @@
    O estoque é por PRODUTO, não por lote: distribuímos o saldo uma única vez,
    priorizando as validades mais próximas, para não multiplicar o saldo nos lotes. */
 const txt = value => String(value ?? '').trim();
+const semZeros = value => txt(value).replace(/^0+(?=\d)/, '');
 const numero = value => {
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? n : null;
@@ -9,7 +10,7 @@ const numero = value => {
 export function conciliarMapaComEstoque(mapa, estoque) {
   const porEan = new Map(), porCodigo = new Map();
   for (const item of estoque || []) {
-    const ean = txt(item.ean), codigo = txt(item.codigo_interno || item.codigoInterno);
+    const ean = txt(item.ean), codigo = semZeros(item.codigo_interno || item.codigoInterno);
     if (ean) porEan.set(ean, item);
     if (codigo) {
       if (!porCodigo.has(codigo)) porCodigo.set(codigo, []);
@@ -20,10 +21,13 @@ export function conciliarMapaComEstoque(mapa, estoque) {
   const itens = (mapa || []).map((r, ordem) => {
     const ean = txt(r.ean), codigo = txt(r.codigoInterno || r.codigo_interno);
     // Um código interno repetido entre EANs não pode gerar associação equivocada.
-    const candidatos = codigo ? porCodigo.get(codigo) || [] : [];
+    const candidatos = codigo ? porCodigo.get(semZeros(codigo)) || [] : [];
     const peloCodigo = candidatos.length === 1 && (!ean || txt(candidatos[0].ean) === ean)
       ? candidatos[0] : null;
-    const stock = peloCodigo || porEan.get(ean) || null;
+    // V127: o mesmo Código Interno pode ter vários EANs. Se o saldo foi importado em OUTRO EAN do
+    // mesmo código, é o mesmo produto: usa esse saldo (só quando há um único saldo para o código).
+    const outroEanDoCodigo = !peloCodigo && !porEan.get(ean) && candidatos.length === 1 ? candidatos[0] : null;
+    const stock = peloCodigo || porEan.get(ean) || outroEanDoCodigo || null;
     const quantidadeMapa = numero(r.quantidade) ?? 0;
     const item = {
       id: r.id, ean, codigoInterno: codigo || txt(stock?.codigo_interno),

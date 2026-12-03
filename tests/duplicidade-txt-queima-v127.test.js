@@ -55,6 +55,34 @@ test('V127: duplicados já lançados no Queima — EANs do mesmo código e EAN c
   assert.equal(agruparDuplicadosQueima([R('1', { codigo_interno:'97362' }), R('2', { codigo_interno:'97362', lote:'L2' })]).length, 0);
 });
 
+test('V127: conferência com estoque acha o saldo importado em OUTRO EAN do mesmo código', async () => {
+  const { conciliarMapaComEstoque } = await import('../public/assets/conciliacao-estoque.js');
+  const mapa = [{ id:'m1', ean:'7892222222222', codigoInterno:'97362', lote:'L1', validade:'2027-01-10', quantidade:4 }];
+  const estoque = [{ ean:'7891111111111', codigo_interno:'097362', quantidade:3 }];
+  const r = conciliarMapaComEstoque(mapa, estoque);
+  assert.equal(r.itens[0].situacao, 'reduzido');
+  assert.equal(r.itens[0].quantidadeCorrigida, 3);
+  // Dois saldos para o mesmo código: não adivinha.
+  const amb = conciliarMapaComEstoque(mapa, [...estoque, { ean:'7893333333333', codigo_interno:'97362', quantidade:9 }]);
+  assert.equal(amb.itens[0].situacao, 'nao_localizado');
+});
+
+test('V127: divergências de saldo agrupam EANs do mesmo Código Interno', async () => {
+  const { compararMapaSaldo } = await import('../public/assets/divergencias-saldo.js');
+  const r = compararMapaSaldo(
+    [{ tipo_mapa:'funcionario', ean:'7892222222222', codigoInterno:'97362', quantidade:2 }, { tipo_mapa:'funcionario', ean:'7891111111111', codigoInterno:'97362', quantidade:3 }],
+    [{ ean:'7891111111111', codigo_interno:'097362', quantidade:5 }]);
+  assert.equal(r.length, 1);
+  assert.equal(r[0].situacao, 'Conferido');
+  assert.equal(r[0].ean, '7891111111111, 7892222222222');
+});
+
+test('V127: SQL 056 lista códigos com mais de um EAN, só para o service_role', () => {
+  const sql = readFileSync(new URL('../supabase/056_codigos_varios_eans_v127.sql', import.meta.url), 'utf8');
+  assert.match(sql, /HAVING count\(\*\) > 1/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.codigos_varios_eans_v127\(integer\) FROM PUBLIC, anon, authenticated/);
+});
+
 test('V127: impressão da Retirada de Loja sem o campo Carimbo Loja', () => {
   const fonte = readFileSync(new URL('../public/assets/telas/romaneios.js', import.meta.url), 'utf8');
   assert.doesNotMatch(fonte, /Carimbo Loja/);

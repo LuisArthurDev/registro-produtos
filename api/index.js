@@ -103,6 +103,13 @@ async function produtos(req,actor,pathname,body,query){
    const codigos=[...new Set(produtos.map(p=>norm(p.codigo_interno).replace(/^0+(?=\d)/,'')).filter(Boolean))];
    return {sucesso:true,eans:produtos.map(p=>p.ean),codigos};
  }
+ if(req.method==='GET'&&pathname==='/produtos/varios-eans'){
+   // V127: Códigos Internos com mais de um EAN no catálogo (SQL 056). Somente leitura.
+   let lista;
+   try{lista=await db('rpc/codigos_varios_eans_v127',{method:'POST',body:{p_limite:5000}});}
+   catch(e){if(/codigos_varios_eans_v127|PGRST202|42883/.test(String(e.message)))throw bad('Rode a SQL 056 no Supabase para listar os códigos com vários EANs.',503);throw e;}
+   return {sucesso:true,codigos:(lista||[]).map(x=>({codigo:x.codigo,total:Number(x.total)||0,eans:x.eans||[],descricoes:(x.descricoes||[]).filter(Boolean)}))};
+ }
  if(req.method==='GET'&&pathname==='/produtos/secoes'){
    const sec=await db('rpc/listar_secoes_catalogo',{method:'POST',body:{}});
    const {secoes}=await exclusoesDaLoja(actor.loja_id);
@@ -112,25 +119,29 @@ async function produtos(req,actor,pathname,body,query){
    const filtro=norm(query.get('q'));if(filtro.length>100)throw bad('Pesquisa muito longa.');
    let params={select:'id,ean,codigo_interno,descricao,secao,grupo,formula_especial',order:'descricao.asc'};
    const digitos=filtro.replace(/[^\d]/g,''),semZeros=digitos.replace(/^0+(?=\d)/,'');
-   if(filtro)params.or=`(ean.eq.${digitos||'000'},codigo_interno.eq.${digitos||'000'},codigo_interno.eq.${semZeros||'000'},descricao.ilike.*${filtro.replace(/[%,()]/g,'')}*,grupo.ilike.*${filtro.replace(/[%,()]/g,'')}*)`;
+   const soCodigo=/^\d{1,40}$/.test(filtro),sz=v=>norm(v).replace(/^0+(?=\d)/,'');
+   // V127: pesquisa só com dígitos acha o código com ou sem zeros à esquerda (123 = 000123).
+   if(filtro)params.or=`(ean.eq.${digitos||'000'},codigo_interno.eq.${digitos||'000'},codigo_interno.eq.${semZeros||'000'},${soCodigo?`codigo_interno.like.*${semZeros},`:''}descricao.ilike.*${filtro.replace(/[%,()]/g,'')}*,grupo.ilike.*${filtro.replace(/[%,()]/g,'')}*)`;
+   // O "termina com" do like pega também 9123 ao buscar 123: descarta o que não bate de verdade.
+   const bate=p=>!soCodigo||p.ean===digitos||sz(p.codigo_interno)===semZeros||String(p.descricao||'').includes(filtro)||String(p.grupo||'').includes(filtro);
    const exclusoes=await exclusoesDaLoja(actor.loja_id);
    const limite=Math.max(1,Math.min(Number(query.get('limite'))||80,200));
    const encontrados=[];
    for(let pagina=0;pagina<20&&encontrados.length<limite;pagina++){
      const lote=await db('produtos',{params:{...params,limit:250,offset:pagina*250}});
      if(!Array.isArray(lote))throw bad('Resposta inválida do catálogo.',502);
-     encontrados.push(...lote.filter(p=>!produtoOculto(p,exclusoes)));
+     encontrados.push(...lote.filter(p=>bate(p)&&!produtoOculto(p,exclusoes)));
      if(lote.length<250)break;
    }
    const produtos=encontrados.slice(0,limite);
    // V127: lista todos os EANs do mesmo Código Interno (um código pode ter vários EANs no catálogo).
-   const codigos=[...new Set(produtos.map(p=>norm(p.codigo_interno)).filter(c=>/^\d{1,40}$/.test(c)))],porCodigo=new Map();
+   const codigos=[...new Set(produtos.flatMap(p=>[norm(p.codigo_interno),sz(p.codigo_interno)]).filter(c=>/^\d{1,40}$/.test(c)))],porCodigo=new Map();
    for(let i=0;i<codigos.length;i+=65){
      for(const p of await rows('produtos',{codigo_interno:`in.(${codigos.slice(i,i+65).join(',')})`,select:'ean,codigo_interno',order:'ean.asc'},500,4)){
-       const c=norm(p.codigo_interno);if(!porCodigo.has(c))porCodigo.set(c,[]);porCodigo.get(c).push(p.ean);
+       const c=sz(p.codigo_interno);if(!porCodigo.has(c))porCodigo.set(c,new Set());porCodigo.get(c).add(p.ean);
      }
    }
-   return {sucesso:true,produtos:produtos.map(p=>({...p,eans_do_codigo:porCodigo.get(norm(p.codigo_interno))||[p.ean]}))};
+   return {sucesso:true,produtos:produtos.map(p=>({...p,eans_do_codigo:[...(porCodigo.get(sz(p.codigo_interno))||[p.ean])]}))};
  }
  admin(actor);
  if(pathname==='/produtos/formulas-lote'){

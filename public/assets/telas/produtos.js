@@ -7,7 +7,7 @@ async function produtos(){
  const d=await request('/produtos?limite=200');
  const selecionados=new Set();let apresentados=[];
  $('#content').innerHTML=header('Produtos EAN','Catálogo com EAN, Código Interno, Descrição, Seção e Grupo do relatório ODS.',isAdmin()?'<button class="primary" id="add-product" type="button">Adicionar produto</button>':'')+
- `<section class="card card-pad"><div class="filter-row"><input id="product-search" class="wide" placeholder="EAN, código, descrição ou grupo"><button id="product-go" class="primary" type="button">Pesquisar</button></div>
+ `<section class="card card-pad"><div class="filter-row"><input id="product-search" class="wide" placeholder="EAN, código, descrição ou grupo"><button id="product-go" class="primary" type="button">Pesquisar</button><button id="product-multi-ean" class="btn-outline" type="button" title="Códigos Internos que têm mais de um EAN cadastrado">Códigos com vários EANs</button></div>
  ${isAdmin()?'<div class="panel-actions formula-bulk-controls"><label class="toolbar-checkbox"><input id="product-select-page" type="checkbox"> Selecionar resultados desta busca</label><button type="button" class="btn-outline" id="product-formula-on" data-icon-keep-label disabled>Marcar Fórmulas Especiais</button><button type="button" class="btn-outline" id="product-formula-off" data-icon-keep-label disabled>Desmarcar Fórmulas Especiais</button><button type="button" class="btn-outline" id="product-unselect" disabled>Limpar seleção</button><span id="product-selected-count" role="status" aria-live="polite">0 selecionado(s)</span></div>':''}<div id="product-list"></div></section>`;
  const atualizarSelecao=()=>{
   if(!isAdmin())return;
@@ -38,6 +38,18 @@ async function produtos(){
  };
  render(d.produtos||[]);
  const search=async()=>{try{const q=$('#product-search').value.trim(),r=await request('/produtos?q='+encodeURIComponent(q)+'&limite=100');render(r.produtos||[]);}catch(e){toast(e.message,true);}};
+ // V127: lista os Códigos Internos com mais de um EAN no catálogo (SQL 056).
+ $('#product-multi-ean').onclick=async()=>{
+  const btn=$('#product-multi-ean');btn.disabled=true;
+  try{
+   const r=await request('/produtos/varios-eans',{timeout:60000,retries:0}),lista=r.codigos||[];
+   apresentados=[];
+   $('#product-list').innerHTML=`<p class="notice">${lista.length} Código(s) Interno(s) com mais de um EAN${lista.length>=5000?' (mostrando os 5000 primeiros)':''}. Todos os EANs do mesmo código são tratados como o mesmo produto na Queima, no TXT/Conector e na conferência de saldo.</p>`+
+    table(['Cód. interno','Qtd. EANs','EANs','Descrição','Ações'],lista.map(x=>`<tr><td>${H(x.codigo)}</td><td>${H(x.total)}</td><td>${H(x.eans.join(', '))}</td><td>${H(x.descricoes.join(' / ')||'—')}</td><td><button class="action-link" type="button" data-search-code="${H(x.codigo)}">Ver EANs</button></td></tr>`));
+   $('#product-list').querySelectorAll('[data-search-code]').forEach(b=>b.addEventListener('click',()=>{$('#product-search').value=b.dataset.searchCode;search();}));
+  }catch(err){toast(err.message,true);}
+  finally{btn.disabled=false;}
+ };
  $('#product-go').onclick=search;$('#product-search').onkeydown=e=>{if(e.key==='Enter')search();};
  if(!isAdmin())return;
  $('#product-select-page').onchange=e=>{for(const p of apresentados){if(e.target.checked)selecionados.add(p.ean);else selecionados.delete(p.ean);}render(apresentados);};

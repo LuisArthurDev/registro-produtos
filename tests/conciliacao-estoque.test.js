@@ -21,9 +21,11 @@ test('usa código interno quando único e compatível com o EAN', () => {
  const d=conciliarMapaComEstoque([m('12345678','a','2027-01-01',4,'00042')], [s('12345678',2,'00042')]);
  assert.equal(d.itens[0].quantidadeCorrigida,2);assert.equal(d.itens[0].codigoInterno,'00042');
 });
-test('não associa outro EAN por código interno repetido', () => {
+test('V127: outro EAN do mesmo código interno usa o saldo do código, só quando há um único saldo', () => {
  const d=conciliarMapaComEstoque([m('99999999','a','2027-01-01',4,'42')], [s('12345678',9,'42')]);
- assert.equal(d.itens[0].quantidadeCorrigida,0);
+ assert.equal(d.itens[0].quantidadeCorrigida,4);
+ const amb=conciliarMapaComEstoque([m('99999999','a','2027-01-01',4,'42')], [s('12345678',9,'42'),s('87654321',9,'42')]);
+ assert.equal(amb.itens[0].quantidadeCorrigida,0);
 });
 test('não considera ausência de estoque como motivo para reduzir automaticamente o mapa', () => {
  const d=conciliarMapaComEstoque([m('12345678','a','2027-01-01',5)], []);
