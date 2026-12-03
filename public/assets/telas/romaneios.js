@@ -12,6 +12,8 @@ const SITUACAO = {
 };
 const NOTA_ATIVA = ['pendente','gerando','erro'];
 /** V124: folha "Retirada de Loja" — uma via por A4, assinaturas no pé da folha, "Retirado por" largo. */
+/** V125: linhas da tabela numa via (preenche a folha A4 até as assinaturas). */
+export const LINHAS_RETIRADA = 32;
 export const ESTILO_RETIRADA = `
 @media screen{#rom-print{display:none!important}}
 @media print{
@@ -31,6 +33,7 @@ export const ESTILO_RETIRADA = `
  #rom-print .ret-cab th{text-align:left;font-weight:700!important;background:#e6e6e6!important;white-space:nowrap}
  #rom-print .ret-itens thead{display:table-header-group}
  #rom-print .ret-itens tr{break-inside:avoid}
+ #rom-print .ret-itens tbody td{height:6mm!important;padding-top:0!important;padding-bottom:0!important}
  #rom-print .ret-itens thead th,#rom-print .ret-itens tfoot th{font-weight:700!important;background:#e6e6e6!important}
  #rom-print .ret-itens tfoot th:first-child{text-align:right}
  #rom-print .ret-assin{margin-top:auto;padding-top:12mm;display:flex;justify-content:space-between;align-items:flex-end;gap:12px;font-size:11px;text-align:center;break-inside:avoid}
@@ -561,14 +564,14 @@ export function telaRomaneios(ctx, ...args) {
   function imprimirRetirada(r){
    const data = r.data ? new Date(r.data).toLocaleDateString('pt-BR', { timeZone:'America/Sao_Paulo' }) : '';
    // V123: uma folha A4 por via (cabem ~40 romaneios por folha); mais que isso, a via continua na folha seguinte.
-   const longa = true, vazias = Math.max(0, 15 - r.linhas.length);
+   const longa = true, vazias = Math.max(0, LINHAS_RETIRADA - r.linhas.length);
    const via = nome => `<div class="ret-via">
     <div class="ret-topo"><img src="/assets/logo-retirada.jpg" alt=""><div class="ret-titulo"><strong>RETIRADA DE LOJA</strong><small>${H(nome)}</small>
      ${r.deposito_faturamento ? `<span>Depósito Faturamento: <strong>${H(r.deposito_faturamento)}</strong></span>` : ''}</div></div>
     <table class="ret-cab"><colgroup><col style="width:11%"><col style="width:17%"><col style="width:15%"><col style="width:57%"></colgroup>
      <tr><th>DATA:</th><td>${H(data)}</td><th>RETIRADO POR:</th><td class="ret-branco"></td></tr>
      <tr><th>LOJA:</th><td>${H(r.loja)}</td><th>PLACA:</th><td class="ret-branco"></td></tr></table>
-    <table class="ret-itens"><thead><tr><th>Produto – Lacre</th><th>DESTINO</th><th>TIPO DE VOL.</th><th>VOLUME</th></tr></thead><tbody>
+    <table class="ret-itens"><thead><tr><th>Produto</th><th>DESTINO</th><th>TIPO DE VOL.</th><th>VOLUME</th></tr></thead><tbody>
      ${r.linhas.map(l => `<tr><td>${H(l.romaneio)}</td><td>${H(r.destino || '')}</td><td>Caixa</td><td>${H(l.volumes)}</td></tr>`).join('')}
      ${'<tr><td>&nbsp;</td><td></td><td></td><td></td></tr>'.repeat(vazias)}</tbody>
      <tfoot><tr><th colspan="3">TOTAL DE VOLUMES:</th><th>${H(r.total)}</th></tr></tfoot></table>
