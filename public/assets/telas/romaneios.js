@@ -19,7 +19,8 @@ export function telaRomaneios(ctx, ...args) {
   if (window.__romaneiosTimer) clearInterval(window.__romaneiosTimer);
   let dados = null, aba = 'finalizada', chaveForm = '', ocupado = false, assinaturaPend = '', detalhePend = null, previa = null;
   $('#content').innerHTML = header('Conferência de Romaneio','Bipe os itens; o programa do PC lança no Procfit (Rom. Transf. Checkout) e finaliza com Ctrl+G.','<span id="rom-agente"></span>')+
-  `<div id="rom-root" class="rom-root"><section class="card card-pad rom-card" id="rom-ativa"></section>
+  `<div id="rom-root" class="rom-root"><section class="card card-pad rom-card rom-login-card" id="rom-login" hidden></section>
+  <section class="card card-pad rom-card" id="rom-ativa"></section>
   <section class="card card-pad rom-card" id="rom-pend-card">
    <div class="rom-head"><div><h2>Romaneios pendentes</h2>
      <p id="rom-pend-total" class="footer-hint"></p>
@@ -51,7 +52,41 @@ export function telaRomaneios(ctx, ...args) {
    $('#rom-agente').innerHTML = !a.configurado ? pill('Programa do PC: sem chave','') :
     a.online ? pill('Programa do PC: online','green') : pill(`Programa do PC: offline${a.ultimo_contato?' · visto '+dtBR(a.ultimo_contato):''}`,'red');
   };
-  const formNova = () => `<div class="rom-head"><div><h2>Nova conferência</h2>
+  // V117: o programa do PC abriu o Procfit e está na tela de login → pede usuário e senha aqui (a senha não fica guardada).
+  let chaveLogin = '';
+  function desenharLogin(){
+   const box = $('#rom-login'), l = dados?.agente?.login;
+   const chave = l ? `${l.pedido_em}|${l.mensagem || ''}|${l.enviado}` : '';
+   if (chave === chaveLogin) return;            // não redesenha a cada 3 s (apagaria a senha sendo digitada)
+   chaveLogin = chave; box.hidden = !l;
+   if (!l){ box.innerHTML = ''; return; }
+   box.innerHTML = `<div class="rom-head"><div><h2>🔒 O Procfit pediu login</h2>
+     <p class="footer-hint">O programa do PC abriu o Procfit e está na tela de login. Informe o usuário e a senha do Procfit: a senha vai só para o programa do PC e é apagada logo depois de usada.</p></div></div>
+    ${l.mensagem ? `<div class="notice warn">${H(l.mensagem)}</div>` : ''}
+    ${l.enviado ? '<p class="footer-hint"><strong>Enviado. O programa do PC está fazendo o login…</strong></p>' : ''}
+    <form id="rom-login-form" class="rom-form" autocomplete="off">
+     <label class="rom-field">Usuário do Procfit<input name="usuario" maxlength="60" required value="${H(l.usuario || '')}" autocomplete="off"></label>
+     <label class="rom-field">Senha do Procfit<input name="senha" type="password" maxlength="100" required autocomplete="new-password"></label>
+     <button class="primary rom-submit" type="submit">Entrar no Procfit</button>
+     <button class="btn-outline" type="button" id="rom-login-cancelar">Cancelar</button></form>`;
+   const f = $('#rom-login-form');
+   if (!l.usuario) f.elements.usuario.focus(); else f.elements.senha.focus();
+   f.onsubmit = async e => {
+    e.preventDefault(); if (!f.reportValidity()) return;
+    const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Enviando…';
+    try { await request('/romaneios/login',{method:'POST',body:{usuario:f.elements.usuario.value.trim(), senha:f.elements.senha.value}});
+     f.elements.senha.value = ''; toast('Login enviado ao programa do PC.'); }
+    catch (err) { toast(err.message,true); }
+    finally { btn.disabled = false; btn.textContent = 'Entrar no Procfit'; }
+    chaveLogin = ''; ocupado = false; await carregar();
+   };
+   $('#rom-login-cancelar').onclick = async () => {
+    if (!await confirmDialog('Cancelar login','O programa do PC vai parar e avisar que o Procfit ficou sem login. Continuar?')) return;
+    try { await request('/romaneios/login/cancelar',{method:'POST',body:{}}); } catch (err) { toast(err.message,true); }
+    chaveLogin = ''; ocupado = false; await carregar();
+   };
+  }
+  const formNova = () =>`<div class="rom-head"><div><h2>Nova conferência</h2>
     <p class="footer-hint">Se o número for de um romaneio importado (pendente), a conferência usa a lista dele.</p></div></div>
    <form id="rom-nova" class="rom-form rom-form-nova">
    <label class="rom-field">Romaneio<input name="romaneio" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" required autocomplete="off" placeholder="Ex.: 22966802"></label>
@@ -315,7 +350,7 @@ export function telaRomaneios(ctx, ...args) {
   async function carregar(){
    if (ocupado) return;
    ocupado = true;
-   try { dados = await request('/romaneios'); desenharAgente(); desenharAtiva(); desenharPendentes(); desenharNota(); desenharLista(); }
+   try { dados = await request('/romaneios'); desenharAgente(); desenharLogin(); desenharAtiva(); desenharPendentes(); desenharNota(); desenharLista(); }
    catch (e) { toast(e.message, true); }
    finally { ocupado = false; }
   }

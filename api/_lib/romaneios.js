@@ -2,7 +2,7 @@
  * Usuário (Painel Conferente, perfil admin): abre a conferência, registra itens, pede a finalização e limpa a lista.
  * Programa ponte (PC da loja, chave própria em X-Agente-Token): busca a próxima ação, lança no Procfit e devolve o resultado.
  * Nenhuma rota daqui altera mapas, Queima, estoque ou saldo. */
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import { bad, norm, sha, db, rows, one } from './supabase.js';
 import { eanValido, dataValida } from './regras.js';
 import { audit } from './acesso.js';
@@ -43,10 +43,41 @@ async function itensDe(conferenciaId){
  return rows('romaneio_itens', { conferencia_id:`eq.${conferenciaId}`, order:'seq.asc',
   select:'id,seq,modo,codigo,quantidade,lote,validade,codigo_interno,descricao,situacao,mensagem,criado_em,processado_em' }, 1000, 5);
 }
+/* V117: login do Procfit pedido pelo programa do PC (SQL 053). A senha digitada no site fica cifrada (AES-256-GCM)
+ * no máximo LOGIN_SENHA_MS e é apagada assim que o programa a busca; o pedido some sozinho depois de LOGIN_PEDIDO_MS. */
+export const LOGIN_PEDIDO_MS = 15 * 60000;
+export const LOGIN_SENHA_MS = 3 * 60000;
+function chaveLogin(){
+ const s = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+ if (!s) throw bad('Servidor sem chave secreta configurada.', 500);
+ return createHash('sha256').update('romaneio-login-procfit:' + s).digest();
+}
+export function cifrarLogin(dados){
+ const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', chaveLogin(), iv);
+ const ct = Buffer.concat([c.update(JSON.stringify(dados), 'utf8'), c.final()]);
+ return ['v1', iv.toString('base64'), c.getAuthTag().toString('base64'), ct.toString('base64')].join(':');
+}
+export function decifrarLogin(texto){
+ const [v, iv, tag, ct] = String(texto || '').split(':');
+ if (v !== 'v1' || !iv || !tag || !ct) throw bad('Login guardado em formato inválido.', 500);
+ const d = createDecipheriv('aes-256-gcm', chaveLogin(), Buffer.from(iv, 'base64'));
+ d.setAuthTag(Buffer.from(tag, 'base64'));
+ return JSON.parse(Buffer.concat([d.update(Buffer.from(ct, 'base64')), d.final()]).toString('utf8'));
+}
+const LOGIN_LIMPO = { login_pedido_em:null, login_usuario:null, login_mensagem:null, login_senha:null, login_senha_em:null };
+const recente = (quando, ms) => !!quando && Date.now() - Date.parse(quando) < ms;
+
 function estadoAgente(a){
- if (!a) return { configurado:false, online:false, ultimo_contato:null };
+ if (!a) return { configurado:false, online:false, ultimo_contato:null, login:null };
  const ms = a.ultimo_contato ? Date.now() - Date.parse(a.ultimo_contato) : Infinity;
- return { configurado:true, online:ms <= AGENTE_ONLINE_MS, ultimo_contato:a.ultimo_contato || null, versao:a.versao || null };
+ const login = recente(a.login_pedido_em, LOGIN_PEDIDO_MS) ? { pedido_em:a.login_pedido_em, usuario:a.login_usuario || '',
+  mensagem:a.login_mensagem || null, enviado:recente(a.login_senha_em, LOGIN_SENHA_MS) } : null;
+ return { configurado:true, online:ms <= AGENTE_ONLINE_MS, ultimo_contato:a.ultimo_contato || null, versao:a.versao || null, login };
+}
+/** V117: antes da SQL 053 as colunas login_* não existem: lê sem elas para a aba continuar funcionando. */
+async function agenteDaLoja(loja){
+ try { return await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,versao,login_pedido_em,login_usuario,login_mensagem,login_senha_em' }); }
+ catch { return one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,versao' }); }
 }
 
 /** Código interno comparável: só dígitos, sem zeros à esquerda ("00078724" = "78724"). */
@@ -182,7 +213,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   const [lista, agente, notas] = await Promise.all([
    rows('romaneio_conferencias', { loja_id:`eq.${loja}`, limpo_em:'is.null', order:'criado_em.desc',
     select:'id,romaneio,volumes,situacao,procfit_conferencia,mensagem,esperado,esperado_em,criado_em,finalizar_pedido_em,finalizado_em,importado,importado_em,importado_arquivo,nota_id' }, 1000, 2),
-   one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,versao' }),
+   agenteDaLoja(loja),
    rows('romaneio_notas', { loja_id:`eq.${loja}`, order:'criado_em.desc', select:'id,situacao,romaneios,mensagem,criado_em,lancada_em,concluida_em' }, 10, 1)
   ]);
   const ativa = lista.find(c => ATIVAS.includes(c.situacao)) || null;
@@ -367,6 +398,22 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   return { sucesso:true, limpos:r?.length || 0 };
  }
 
+ if (pathname === '/romaneios/login' && req.method === 'POST'){        // V117: senha do Procfit pedida pelo programa do PC
+  const usuario = norm(body?.usuario), senha = typeof body?.senha === 'string' ? body.senha : '';
+  if (!usuario || usuario.length > 60) throw bad('Informe o usuário do Procfit (até 60 caracteres).', 422);
+  if (!senha || senha.length > 100 || /[\u0000-\u001f]/.test(senha)) throw bad('Informe a senha do Procfit (até 100 caracteres).', 422);
+  const a = await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'login_pedido_em' });
+  if (!recente(a?.login_pedido_em, LOGIN_PEDIDO_MS)) throw bad('O programa do PC não está pedindo o login do Procfit agora.', 409);
+  await db('romaneio_agentes', { method:'PATCH', params:{ loja_id:`eq.${loja}` },
+   body:{ login_senha:cifrarLogin({ usuario, senha }), login_senha_em:agora(), login_mensagem:null } });
+  await audit(actor, 'romaneio_login_procfit', { usuario });
+  return { sucesso:true };
+ }
+ if (pathname === '/romaneios/login/cancelar' && req.method === 'POST'){
+  await db('romaneio_agentes', { method:'PATCH', params:{ loja_id:`eq.${loja}` }, body:LOGIN_LIMPO });
+  return { sucesso:true };
+ }
+
  if (pathname === '/romaneios/agente/chave' && req.method === 'POST'){
   const token = randomBytes(32).toString('hex');
   await db('romaneio_agentes', { method:'POST', params:{ on_conflict:'loja_id' }, prefer:'resolution=merge-duplicates,return=minimal',
@@ -431,6 +478,29 @@ export async function romaneiosAgente(req, pathname, body){
   if (conf.situacao === 'erro') return { sucesso:true, acao:'nada', ativa:true, pausado:true, mensagem:conf.mensagem };
   const itens = conf.situacao === 'abrindo' ? [] : await itensDe(conf.id);
   return { sucesso:true, ativa:true, ...proximaAcao(conf, itens) };
+ }
+ // V117: login do Procfit. POST etapa=pedir (mostra o quadro no site) | fim (apaga o pedido); GET busca a senha uma única vez.
+ if (pathname === '/agente/romaneios/login' && req.method === 'POST'){
+  const etapa = norm(body?.etapa);
+  if (etapa === 'pedir'){
+   await db('romaneio_agentes', { method:'PATCH', params:{ loja_id:`eq.${loja}` }, body:{ ...LOGIN_LIMPO, login_pedido_em:agora(),
+    login_usuario:norm(body?.usuario).slice(0, 60) || null, login_mensagem:norm(body?.mensagem).slice(0, 300) || null } });
+   return { sucesso:true };
+  }
+  if (etapa !== 'fim') throw bad('Etapa inválida.', 422);
+  await db('romaneio_agentes', { method:'PATCH', params:{ loja_id:`eq.${loja}` }, body:LOGIN_LIMPO });
+  return { sucesso:true };
+ }
+ if (pathname === '/agente/romaneios/login' && req.method === 'GET'){
+  const a = await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'login_pedido_em,login_senha,login_senha_em' });
+  if (!recente(a?.login_pedido_em, LOGIN_PEDIDO_MS)) return { sucesso:true, pedido:false };
+  if (!a.login_senha) return { sucesso:true, pedido:true, senha:null };
+  // Uma busca só: apaga a senha (só se ainda for a mesma) antes de devolver.
+  const apagou = await db('romaneio_agentes', { method:'PATCH', prefer:'return=representation',
+   params:{ loja_id:`eq.${loja}`, login_senha_em:`eq.${a.login_senha_em}` }, body:{ login_senha:null, login_senha_em:null } });
+  if (!apagou?.length || !recente(a.login_senha_em, LOGIN_SENHA_MS)) return { sucesso:true, pedido:true, senha:null };
+  const { usuario, senha } = decifrarLogin(a.login_senha);
+  return { sucesso:true, pedido:true, usuario, senha };
  }
  if (pathname === '/agente/romaneios/fechado' && req.method === 'POST'){  // V110: X apertado (ou não) no Procfit
   const alvo = norm(body.alvo), mensagem = norm(body.mensagem).slice(0, 900);
