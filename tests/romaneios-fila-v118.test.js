@@ -116,11 +116,12 @@ test('V118: item com erro pode ser excluído para bipar de novo; item já no Pro
   await b.call('ana','romaneios/itens','POST',{conferencia_id:id,codigo:EAN,quantidade:1,lote:'A'});
   const [it]=b.itens;
   await b.call('pc','agente/romaneios/resultado','POST',{conferencia_id:id,acao:'item',item_id:it.id,sucesso:false,mensagem:'Produto não pertence'});
-  assert.equal(it.situacao,'erro');
-  assert.equal((await b.call('ana','romaneios/itens','DELETE',{id:it.id})).statusCode,200);
-  assert.equal(it.situacao,'cancelado');
-  await b.call('ana','romaneios/retomar','POST',{conferencia_id:id});
-  await b.call('ana','romaneios/itens','POST',{conferencia_id:id,codigo:EAN,quantidade:1,lote:'B'});await b.pc();
+  assert.equal(it.situacao,'erro');assert.equal(b.porRom('4001').situacao,'erro');
+  const del=await b.call('ana','romaneios/itens','DELETE',{id:it.id});
+  assert.equal(del.statusCode,200);assert.equal(del.data.retomada,true);
+  assert.equal(it.situacao,'cancelado');assert.equal(b.porRom('4001').situacao,'aberta','excluir já retoma a conferência');
+  assert.equal((await b.call('ana','romaneios/itens','POST',{conferencia_id:id,codigo:EAN,quantidade:1,lote:'B'})).statusCode,200,'bipa de novo sem tocar em Retomar');
+  assert.deepEqual(await b.pc(),['item 4001']);
   const lancado=b.itens.find(i=>i.situacao==='lancado');
   assert.equal((await b.call('ana','romaneios/itens','DELETE',{id:lancado.id})).statusCode,409);
  }finally{b.close();}

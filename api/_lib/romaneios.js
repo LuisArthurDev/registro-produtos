@@ -164,6 +164,46 @@ async function importarRomaneios(actor, loja, body){
  * os itens dele e o programa do PC o abre sozinho quando a atual terminar (o mais antigo primeiro). */
 export const FILA = 'fila';
 const EM_ANDAMENTO = [FILA, ...ATIVAS];
+
+/** V118: conferência parada por erro volta a andar (como o Retomar). Devolve true se retomou. */
+async function retomarSeParada(loja, confId){
+ const c = await one('romaneio_conferencias', { id:`eq.${confId}`, loja_id:`eq.${loja}`, select:'id,situacao,procfit_conferencia,finalizar_pedido_em' });
+ if (c?.situacao !== 'erro') return false;
+ const voltar = !c.procfit_conferencia ? 'abrindo' : c.finalizar_pedido_em ? 'finalizando' : 'aberta';
+ try { await mudar(loja, c.id, ['erro'], { situacao:voltar, mensagem:null }); return true; }
+ catch (e) { if (e.status !== 409) throw e; return false; }
+}
+
+/** Confere um item bipado (código, quantidade, lote) e acha o produto; romaneio importado exige o produto da lista. */
+async function validarItem(c, body){
+ const { modo, codigo } = modoDoCodigo(body.codigo);
+ const quantidade = Number(body.quantidade);
+ if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > 999999) throw bad('Quantidade: informe um número inteiro de 1 a 999999.', 422);
+ let lote = null, validade = null, codigo_interno = null, descricao = null;
+ if (modo === 'F2'){
+  lote = norm(body.lote); validade = norm(body.validade) || null;
+  if (!lote || lote.length > 100) throw bad('Informe o lote (até 100 caracteres).', 422);
+  if (/[\t\r\n]/.test(lote)) throw bad('Lote não pode ter TAB ou quebra de linha.', 422);
+  // Opcional: o Procfit costuma completar a validade pelo lote. Se vier, o programa digita ddmmaaaa.
+  if (validade && !dataValida(validade)) throw bad('Validade inválida.', 422);
+  const achados = await rows('produtos', { ean:`eq.${codigo}`, select:'codigo_interno,descricao' }, 20, 1);
+  const p = achados[0];
+  codigo_interno = p?.codigo_interno || null; descricao = p?.descricao || null;
+  // V106: romaneio importado → o código interno do EAN tem de estar na lista antes de lançar no Procfit.
+  if (Array.isArray(c.importado) && c.importado.length){
+   if (!achados.length)
+    throw bad(`O EAN ${codigo} não está cadastrado no site, então não dá para conferir o código interno. Nada foi lançado.`, 422);
+   const lista = new Map(c.importado.map(x => [codigoInterno(x.codigo_interno), x]));
+   const certo = achados.find(x => lista.has(codigoInterno(x.codigo_interno)));
+   if (!certo){
+    const cods = [...new Set(achados.map(x => codigoInterno(x.codigo_interno)).filter(Boolean))].join(', ') || '?';
+    throw bad(`${descricao || 'Produto'} (cód. interno ${cods}) não é do romaneio ${c.romaneio}. Nada foi lançado.`, 422);
+   }
+   codigo_interno = certo.codigo_interno; descricao = certo.descricao || lista.get(codigoInterno(certo.codigo_interno))?.descricao || descricao;
+  }
+ }
+ return { modo, codigo, quantidade, lote, validade, codigo_interno, descricao };
+}
 export const ITEM_TENTATIVAS = 10;
 const conflitoUnico = e => e?.status === 409 && !/mudou de situação/.test(e.message || '');
 async function jaEmAndamento(loja, romaneio, exceto){
@@ -320,32 +360,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   const c = await conferencia(loja, body.conferencia_id);
   if (![FILA,'abrindo','aberta'].includes(c.situacao)) throw bad('Esta conferência não recebe mais itens.', 409);
   if (c.finalizar_pedido_em) throw bad('A finalização deste romaneio já foi pedida: ele não recebe mais itens.', 409);
-  const { modo, codigo } = modoDoCodigo(body.codigo);
-  const quantidade = Number(body.quantidade);
-  if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > 999999) throw bad('Quantidade: informe um número inteiro de 1 a 999999.', 422);
-  let lote = null, validade = null, codigo_interno = null, descricao = null;
-  if (modo === 'F2'){
-   lote = norm(body.lote); validade = norm(body.validade) || null;
-   if (!lote || lote.length > 100) throw bad('Informe o lote (até 100 caracteres).', 422);
-   if (/[\t\r\n]/.test(lote)) throw bad('Lote não pode ter TAB ou quebra de linha.', 422);
-   // Opcional: o Procfit costuma completar a validade pelo lote. Se vier, o programa digita ddmmaaaa.
-   if (validade && !dataValida(validade)) throw bad('Validade inválida.', 422);
-   const achados = await rows('produtos', { ean:`eq.${codigo}`, select:'codigo_interno,descricao' }, 20, 1);
-   const p = achados[0];
-   codigo_interno = p?.codigo_interno || null; descricao = p?.descricao || null;
-   // V106: romaneio importado → o código interno do EAN tem de estar na lista antes de lançar no Procfit.
-   if (Array.isArray(c.importado) && c.importado.length){
-    if (!achados.length)
-     throw bad(`O EAN ${codigo} não está cadastrado no site, então não dá para conferir o código interno. Nada foi lançado.`, 422);
-    const lista = new Map(c.importado.map(x => [codigoInterno(x.codigo_interno), x]));
-    const certo = achados.find(x => lista.has(codigoInterno(x.codigo_interno)));
-    if (!certo){
-     const cods = [...new Set(achados.map(x => codigoInterno(x.codigo_interno)).filter(Boolean))].join(', ') || '?';
-     throw bad(`${descricao || 'Produto'} (cód. interno ${cods}) não é do romaneio ${c.romaneio}. Nada foi lançado.`, 422);
-    }
-    codigo_interno = certo.codigo_interno; descricao = certo.descricao || lista.get(codigoInterno(certo.codigo_interno))?.descricao || descricao;
-   }
-  }
+  const { modo, codigo, quantidade, lote, validade, codigo_interno, descricao } = await validarItem(c, body);
   // V118: vários celulares bipando juntos disputam o próximo número (seq). Tenta até 10 vezes, com uma espera
   // curta e aleatória entre as tentativas (antes eram 3 e o erro técnico "duplicate" chegava ao celular).
   for (let tentativa = 0; tentativa < ITEM_TENTATIVAS; tentativa++){
@@ -368,15 +383,23 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   const r = await db('romaneio_itens', { method:'PATCH', params:{ id:`eq.${itemId}`, loja_id:`eq.${loja}`, situacao:'in.(pendente,erro)' },
    body:{ situacao:'cancelado', processado_em:agora() }, prefer:'return=representation' });
   if (!r?.length) throw bad('Só dá para retirar um item que ainda não foi lançado no Procfit (Enviando ou Erro).', 409);
-  return { sucesso:true };
+  // V118: excluir o item que parou a conferência já a retoma, para o item ser bipado de novo. No próximo lançamento
+  // o programa do PC fecha a mensagem do Procfit (Sair) e dá ESC na linha antes.
+  const retomada = await retomarSeParada(loja, r[0].conferencia_id);
+  return { sucesso:true, retomada };
  }
 
  if (pathname === '/romaneios/itens/reenviar' && req.method === 'POST'){
   const itemId = id(body.id, 'Item');
+  const it = await one('romaneio_itens', { id:`eq.${itemId}`, loja_id:`eq.${loja}`, select:'id,conferencia_id,situacao' });
+  if (!it || it.situacao !== 'erro') throw bad('Só itens com erro podem ser reenviados.', 409);
+  const c = await conferencia(loja, it.conferencia_id);
   const r = await db('romaneio_itens', { method:'PATCH', params:{ id:`eq.${itemId}`, loja_id:`eq.${loja}`, situacao:'eq.erro' },
    body:{ situacao:'pendente', mensagem:null, processado_em:null }, prefer:'return=representation' });
   if (!r?.length) throw bad('Só itens com erro podem ser reenviados.', 409);
-  return { sucesso:true };
+  // V118: a conferência parou por causa deste item: reenviar já retoma (o programa fecha a mensagem com Sair,
+  // dá ESC na linha e lança o item de novo; se der erro outra vez, para de novo).
+  return { sucesso:true, item:r[0], retomada:await retomarSeParada(loja, c.id) };
  }
 
  if (pathname === '/romaneios/finalizar' && req.method === 'POST'){

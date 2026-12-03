@@ -132,7 +132,9 @@ export function telaRomaneios(ctx, ...args) {
      : c.procfit_conferencia?`Conferência no Procfit: <strong>${H(c.procfit_conferencia)}</strong>`:'Aguardando o programa do PC dar Ctrl+I e preencher o romaneio.'}
     ${c.finalizar_pedido_em && c.situacao !== 'finalizando' ? ' Depois de abrir e lançar os itens, o programa finaliza (Ctrl+G) sozinho.' : ''}
     ${dados.agente?.online?'':' <strong>O programa do PC está offline: os itens ficam na fila até ele voltar.</strong>'}</p>
-    ${c.situacao==='erro'?`<div class="notice warn"><strong>O programa parou.</strong> ${H(c.mensagem||'')} Resolva no Procfit e toque em Retomar.</div>`:''}`;
+    ${c.situacao==='erro'?`<div class="notice warn"><strong>O programa parou.</strong> ${H(c.mensagem||'')} ${(c.itens||[]).some(i=>i.situacao==='erro')
+     ? 'Toque em <strong>Excluir</strong> no item com erro e bipe de novo (ou Reenviar): o programa fecha a mensagem do Procfit (Sair) e lança outra vez.'
+     : 'Toque em Retomar: o programa fecha a mensagem do Procfit (Sair) e continua.'}</div>`:''}`;
    $('#rom-importado').innerHTML = Array.isArray(c.importado) && c.importado.length ? tabelaImportado(c.importado, c.itens, true) : '';
    const esperado = Array.isArray(c.esperado) ? c.esperado : [];
    const unidades = (c.itens||[]).filter(i=>i.situacao!=='cancelado').reduce((s,i)=>s+Number(i.quantidade||0),0);
@@ -420,8 +422,9 @@ export function telaRomaneios(ctx, ...args) {
    if (sel){ selId = sel.dataset.romSelConf; return desenharAtiva(); }
    if (conf){ mostrarConferidos = !mostrarConferidos; return desenharAtiva(); }
    if (ret){
-    if (ret.dataset.romErro && !await confirmDialog('Excluir item com erro','O item sai desta conferência (não foi lançado no Procfit). Depois é só bipar de novo.')) return;
-    try { await request('/romaneios/itens',{method:'DELETE',body:{id:ret.dataset.romRetirar}}); toast('Item retirado. Pode bipar de novo.'); } catch (err) { toast(err.message,true); }
+    if (ret.dataset.romErro && !await confirmDialog('Excluir item com erro','O item sai desta conferência (não foi lançado no Procfit) e a conferência volta a andar. Bipe o item de novo: o programa do PC fecha a mensagem do Procfit (Sair), descarta a linha (ESC) e lança.')) return;
+    try { const r = await request('/romaneios/itens',{method:'DELETE',body:{id:ret.dataset.romRetirar}});
+     toast(r?.retomada ? 'Item excluído e conferência retomada. Bipe o item de novo.' : 'Item retirado. Pode bipar de novo.'); } catch (err) { toast(err.message,true); }
     ocupado = false; return carregar();
    }
    if (ree) return acao('/romaneios/itens/reenviar',{id:ree.dataset.romReenviar},'Item reenviado ao Procfit.');
