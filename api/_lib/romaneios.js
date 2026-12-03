@@ -293,9 +293,11 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
  const loja = actor.loja_id;
 
  if (pathname === '/romaneios' && req.method === 'GET'){
+  const cols = 'id,romaneio,volumes,situacao,procfit_conferencia,mensagem,esperado,esperado_em,criado_em,finalizar_pedido_em,finalizado_em,importado,importado_em,importado_arquivo,nota_id';
+  const buscar = select => rows('romaneio_conferencias', { loja_id:`eq.${loja}`, limpo_em:'is.null', order:'criado_em.desc', select }, 1000, 2);
   const [lista, agente, notas] = await Promise.all([
-   rows('romaneio_conferencias', { loja_id:`eq.${loja}`, limpo_em:'is.null', order:'criado_em.desc',
-    select:'id,romaneio,volumes,situacao,procfit_conferencia,mensagem,esperado,esperado_em,criado_em,finalizar_pedido_em,finalizado_em,importado,importado_em,importado_arquivo,nota_id' }, 1000, 2),
+   // V128: editar_procfit/editado_em vêm da SQL 057; sem ela a aba continua funcionando (sem o Editar).
+   buscar(cols + ',editar_procfit,editado_em').catch(e => { if (e.status !== 400) throw e; return buscar(cols); }),
    agenteDaLoja(loja),
    notasDaLoja(loja)
   ]);
@@ -310,7 +312,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
    if (!ids.length) return {};
    const r = [];
    for (let i = 0; i < ids.length; i += 150)
-    r.push(...await rows('romaneio_itens', { conferencia_id:`in.(${ids.slice(i, i + 150).join(',')})`, situacao:'eq.lancado', select:'conferencia_id,quantidade' }, 1000, 10));
+    r.push(...await rows('romaneio_itens', { conferencia_id:`in.(${ids.slice(i, i + 150).join(',')})`, situacao:'in.(lancado,apagar)', select:'conferencia_id,quantidade' }, 1000, 10));
    return r.reduce((m, x) => { m[x.conferencia_id] = (m[x.conferencia_id] || 0) + Number(x.quantidade || 0); return m; }, {});
   })();
   // V110: pendentes com produto com validade vêm primeiro (validade mais próxima no topo).
@@ -473,6 +475,48 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   return { sucesso:true, antecipado:c.situacao !== 'aberta' };
  }
 
+ // V128: corrigir um romaneio com Diverg. → volta a ser conferido. O programa do PC abre a conferência que já existe
+ // no Procfit (Registro... → romaneio → lápis amarelo → 6 TABs) e daí em diante é igual a uma conferência nova.
+ if (pathname === '/romaneios/editar' && req.method === 'POST'){
+  const c = await conferencia(loja, body.conferencia_id);
+  if (c.situacao !== 'divergencia') throw bad('Só dá para editar um romaneio com Diverg.', 409);
+  if (c.nota_id) throw bad('Este romaneio já está numa nota.', 409);
+  if (!c.procfit_conferencia) throw bad('Este romaneio não tem o número da conferência do Procfit.', 409);
+  await jaEmAndamento(loja, c.romaneio, c.id);
+  const ativa = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${ATIVAS.join(',')})`, select:'romaneio' });
+  const dados = { editar_procfit:c.procfit_conferencia, editado_em:agora(), procfit_conferencia:null, finalizar_pedido_em:null, mensagem:null };
+  const editar = async situacao => {
+   try { return await mudar(loja, c.id, ['divergencia'], { ...dados, situacao }); }
+   catch (e) { if (e.status === 400) throw bad('Rode a SQL 057 no Supabase para editar romaneios com Diverg.', 409); throw e; }
+  };
+  let r = null;
+  if (!ativa){
+   try { r = await editar('abrindo'); }
+   catch (e) { if (!conflitoUnico(e)) throw e; }      // outro romaneio abriu no mesmo instante: vai para a fila
+  }
+  if (!r) r = await editar(FILA);
+  await audit(actor, 'romaneio_editar_divergencia', { romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia, fila:r.situacao === FILA });
+  return { sucesso:true, conferencia:r, fila:r.situacao === FILA };
+ }
+
+ // V128: item a mais → o programa do PC apaga a linha dele no Procfit (botão "-" da aba F2 → OK). Depois é só bipar de novo.
+ if (pathname === '/romaneios/itens/apagar' && req.method === 'POST'){
+  const itemId = id(body.id, 'Item');
+  const it = await one('romaneio_itens', { id:`eq.${itemId}`, loja_id:`eq.${loja}`, select:'id,conferencia_id,situacao,modo' });
+  if (!it || it.situacao !== 'lancado') throw bad('Só dá para apagar um item que já está no Procfit.', 409);
+  if (it.modo !== 'F2') throw bad('Só itens da aba F2 (EAN e lote) podem ser apagados pelo site. Etiqueta (F1): apague no PC.', 409);
+  const c = await conferencia(loja, it.conferencia_id);
+  if (![FILA,'abrindo','aberta','erro'].includes(c.situacao)) throw bad('A conferência deste item não está aberta. Toque em Editar no romaneio com Diverg. primeiro.', 409);
+  if (c.finalizar_pedido_em) throw bad('A finalização deste romaneio já foi pedida.', 409);
+  let r;
+  try { r = await db('romaneio_itens', { method:'PATCH', params:{ id:`eq.${itemId}`, loja_id:`eq.${loja}`, situacao:'eq.lancado' },
+   body:{ situacao:'apagar', mensagem:null }, prefer:'return=representation' }); }
+  catch (e) { if (e.status === 400) throw bad('Rode a SQL 057 no Supabase para apagar itens.', 409); throw e; }
+  if (!r?.length) throw bad('O item mudou de situação. Atualize a tela.', 409);
+  await audit(actor, 'romaneio_item_apagar', { romaneio:c.romaneio, item:itemId });
+  return { sucesso:true, item:r[0] };
+ }
+
  if (pathname === '/romaneios/retomar' && req.method === 'POST'){
   const c = await conferencia(loja, body.conferencia_id);
   if (c.situacao !== 'erro') throw bad('A conferência não está parada por erro.', 409);
@@ -493,6 +537,16 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   // e sem os itens bipados) para ser conferido de novo. A conferência antiga some do histórico, mas ainda pede o X no Procfit.
   // V118: um romaneio na fila nunca foi ao Procfit: não pede o X.
   const naFila = c.situacao === FILA;
+  if (c.editar_procfit){
+   // V128: cancelar a correção de um Diverg. → o romaneio volta a ser "Diverg." (não vira pendente).
+   // Se já foi ao Procfit, o programa do PC aperta o X (descarta o que não foi gravado na edição).
+   await mudar(loja, c.id, [c.situacao], { situacao:'divergencia', procfit_conferencia:c.procfit_conferencia || c.editar_procfit,
+    finalizar_pedido_em:null, mensagem:naFila ? 'Edição cancelada na fila (não foi ao Procfit).' : FECHAR_MSG });
+   await db('romaneio_itens', { method:'PATCH', params:{ conferencia_id:`eq.${c.id}`, situacao:'in.(pendente,erro)' }, body:{ situacao:'cancelado' } });
+   await db('romaneio_itens', { method:'PATCH', params:{ conferencia_id:`eq.${c.id}`, situacao:'eq.apagar' }, body:{ situacao:'lancado' } });
+   await audit(actor, 'romaneio_cancelar_edicao', { romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia || c.editar_procfit });
+   return { sucesso:true, edicao:true };
+  }
   await mudar(loja, c.id, [c.situacao], { situacao:'cancelada', mensagem:naFila ? 'Cancelado na fila (não foi ao Procfit).' : FECHAR_MSG, limpo_em:agora() });
   await db('romaneio_itens', { method:'PATCH', params:{ conferencia_id:`eq.${c.id}`, situacao:'in.(pendente,erro)' }, body:{ situacao:'cancelado' } });
   let voltouPendente = true;
@@ -562,14 +616,25 @@ async function autenticarAgente(req){
  return a.loja_id;
 }
 
-/** Decide o que o programa deve fazer agora, na ordem: abrir → itens pendentes → finalizar. */
+/** Linha (1 = primeira) do item na grade F2 do Procfit: os itens F2 que estão lá, na ordem em que foram lançados. */
+export function linhaNaGrade(itens, itemId){
+ const naGrade = itens.filter(i => i.modo === 'F2' && ['lancado','apagar'].includes(i.situacao)).sort((a, b) => a.seq - b.seq);
+ const n = naGrade.findIndex(i => i.id === itemId);
+ return n < 0 ? null : n + 1;
+}
+
+/** Decide o que o programa deve fazer agora, na ordem: abrir → apagar → itens pendentes → finalizar. */
 export function proximaAcao(conf, itens){
  if (!conf || !['abrindo','aberta','finalizando'].includes(conf.situacao)) return { acao:'nada' };
  const c = { id:conf.id, romaneio:conf.romaneio, volumes:conf.volumes, procfit_conferencia:conf.procfit_conferencia };
- if (conf.situacao === 'abrindo') return { acao:'abrir', conferencia:c };
+ // V128: correção de um Diverg.: abre a conferência que já existe no Procfit (Registro... + lápis) em vez de uma nova.
+ if (conf.situacao === 'abrindo') return { acao:'abrir', conferencia:{ ...c, ...(conf.editar_procfit ? { editar:true, editar_procfit:conf.editar_procfit } : {}) } };
+ // V128: item a mais → apaga a linha dele na grade F2 antes de lançar os próximos.
+ const apagar = itens.filter(i => i.situacao === 'apagar').sort((a, b) => a.seq - b.seq)[0];
+ if (apagar) return { acao:'apagar', conferencia:{ ...c, editar:!!conf.editar_procfit }, item:{ ...apagar, linha:linhaNaGrade(itens, apagar.id) } };
  const pendente = itens.filter(i => i.situacao === 'pendente').sort((a, b) => a.seq - b.seq)[0];
  if (pendente) return { acao:'item', conferencia:c, item:pendente };
- if (conf.situacao === 'finalizando' && !itens.some(i => i.situacao === 'erro')) return { acao:'finalizar', conferencia:c };
+ if (conf.situacao === 'finalizando' && !itens.some(i => i.situacao === 'erro')) return { acao:'finalizar', conferencia:{ ...c, editar:!!conf.editar_procfit } };
  return { acao:'nada' };
 }
 
@@ -584,7 +649,8 @@ export async function romaneiosAgente(req, pathname, body){
  const loja = await autenticarAgente(req);
  if (pathname === '/agente/romaneios/proximo' && req.method === 'GET'){
   // V110: primeiro o X de um cancelamento recente (antes de abrir outra conferência por cima).
-  const fConf = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:'eq.cancelada', mensagem:`eq.${FECHAR_MSG}`,
+  // V128: edição de Diverg. cancelada volta a "divergencia" e também pede o X.
+  const fConf = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:'in.(cancelada,divergencia)', mensagem:`eq.${FECHAR_MSG}`,
    atualizado_em:`gte.${desde()}`, order:'atualizado_em.asc', select:'id,romaneio' });
   if (fConf) return { sucesso:true, acao:'fechar', ativa:false, fechar:{ alvo:'conferencia', id:fConf.id, romaneio:fConf.romaneio } };
   const fNota = await one('romaneio_notas', { loja_id:`eq.${loja}`, situacao:'eq.cancelada', mensagem:`eq.${FECHAR_MSG}`,
@@ -639,7 +705,8 @@ export async function romaneiosAgente(req, pathname, body){
   const tabela = alvo === 'nota' ? 'romaneio_notas' : 'romaneio_conferencias';
   const texto = body.sucesso === true ? `Cancelado no site; X apertado no Procfit.${mensagem ? ' ' + mensagem : ''}`
    : `Cancelado no site, mas o programa do PC não apertou o X: ${mensagem || 'motivo não informado'}. Confira o Procfit.`;
-  await db(tabela, { method:'PATCH', params:{ id:`eq.${id(body.id, 'Identificador')}`, loja_id:`eq.${loja}`, situacao:'eq.cancelada', mensagem:`eq.${FECHAR_MSG}` },
+  await db(tabela, { method:'PATCH', params:{ id:`eq.${id(body.id, 'Identificador')}`, loja_id:`eq.${loja}`,
+   situacao:alvo === 'nota' ? 'eq.cancelada' : 'in.(cancelada,divergencia)', mensagem:`eq.${FECHAR_MSG}` },
    body:{ mensagem:texto, atualizado_em:agora() } });
   return { sucesso:true };
  }
@@ -667,7 +734,16 @@ export async function romaneiosAgente(req, pathname, body){
   const acao = norm(body.acao), ok = body.sucesso === true, mensagem = norm(body.mensagem).slice(0, 1000) || null;
   const esperado = esperadoValido(body.esperado);
   const extra = esperado ? { esperado, esperado_em:agora() } : {};
-  if (!['abrir','item','finalizar','esperado'].includes(acao)) throw bad('Ação inválida.', 422);
+  if (!['abrir','item','finalizar','esperado','apagar'].includes(acao)) throw bad('Ação inválida.', 422);
+  if (acao === 'apagar'){
+   // V128: apagou = o OK da exclusão foi apertado no Procfit. Sem isso nada mudou lá e o item continua "No Procfit".
+   const itemId = id(body.item_id, 'Item'), apagou = body.apagou === true || ok;
+   await db('romaneio_itens', { method:'PATCH', params:{ id:`eq.${itemId}`, conferencia_id:`eq.${conf.id}`, situacao:'eq.apagar' },
+    body:{ situacao:apagou ? 'apagado' : 'lancado', mensagem:mensagem || (apagou ? 'Linha apagada no Procfit.' : null), processado_em:agora() } });
+   if (!ok) await mudar(loja, conf.id, ['abrindo','aberta','finalizando'], { situacao:'erro', mensagem:mensagem || 'O programa parou ao apagar o item.', ...extra });
+   else if (esperado) await db('romaneio_conferencias', { method:'PATCH', params:{ id:`eq.${conf.id}` }, body:{ ...extra, atualizado_em:agora() } });
+   return { sucesso:true };
+  }
   if (acao === 'esperado'){                     // só atualiza a lista do Diverg. (acompanhamento ao vivo)
    if (!esperado) throw bad('Envie a lista.', 422);
    await db('romaneio_conferencias', { method:'PATCH', params:{ id:`eq.${conf.id}` }, body:{ ...extra, atualizado_em:agora() } });

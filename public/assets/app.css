@@ -1150,6 +1150,7 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 #rom-pendentes .rom-abrir-linha{min-width:270px}
 /* V110 — pendentes com produto com validade: marcados e no topo. */
 #rom-pendentes tr.rom-tem-val td:first-child{box-shadow:inset 3px 0 0 var(--warning)}
+#rom-itens tr.rom-a-mais td:first-child{box-shadow:inset 3px 0 0 var(--warning)}
 .rom-val{display:inline-block;margin-top:5px;white-space:nowrap}
 .rom-val-txt{color:var(--warning)}
 /* V111 — Romaneios no celular/tablet (abaixo de 1140 px as tabelas viram faixas com rótulos). */
@@ -1239,3 +1240,9 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
  #rom-print .ret-longa .ret-itens tr{break-inside:avoid}
  #rom-print .ret-longa .ret-assin{break-inside:avoid;padding-top:8mm}
 }
+/* V127: aba Retiradas — botão "Imprimir retirada" alinhado na célula (a célula não vira flex). */
+.ret-acoes{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.ret-acoes .ret-btn-imprimir.icon-action--labeled{min-height:36px;padding:7px 12px;gap:7px;font-size:13px;font-weight:650;white-space:nowrap;border-radius:8px}
+.ret-acoes .ret-btn-imprimir.icon-action--labeled .icon-action-svg{width:16px;height:16px;flex-basis:16px}
+.ret-acoes-dica,.ret-sit-dica{display:block;font-size:11px;color:var(--muted,#8fa3b8);white-space:nowrap}
+.ret-sit-dica{margin-top:3px}

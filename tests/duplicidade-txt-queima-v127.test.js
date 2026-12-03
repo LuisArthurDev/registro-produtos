@@ -83,7 +83,9 @@ test('V127: SQL 056 lista códigos com mais de um EAN, só para o service_role',
   assert.match(sql, /REVOKE ALL ON FUNCTION public\.codigos_varios_eans_v127\(integer\) FROM PUBLIC, anon, authenticated/);
 });
 
-test('V127: impressão da Retirada de Loja sem o campo Carimbo Loja', () => {
+test('V127: impressão da Retirada de Loja mantém o espaço do carimbo, sem texto', () => {
   const fonte = readFileSync(new URL('../public/assets/telas/romaneios.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(fonte, /Carimbo Loja/);
+  assert.doesNotMatch(fonte, />Carimbo Loja</);
+  assert.match(fonte, /<div class="ret-carimbo"[^>]*><\/div>/);
+  assert.match(fonte, /class="ret-acoes"/);
 });

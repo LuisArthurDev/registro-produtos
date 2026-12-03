@@ -41,7 +41,22 @@ export const ESTILO_RETIRADA = `
  #rom-print .ret-assin span{border-top:1px solid #000;height:10mm}
  #rom-print .ret-carimbo{border:1px solid #000;height:22mm;justify-content:flex-end;padding-bottom:3px}
 }`;
-const ITEM = { pendente:['Enviando…','amber'], lancado:['No Procfit','green'], erro:['Erro','red'], cancelado:['Retirado',''] };
+const ITEM = { pendente:['Enviando…','amber'], lancado:['No Procfit','green'], erro:['Erro','red'], cancelado:['Retirado',''],
+ apagar:['Apagando no Procfit…','amber'], apagado:['Apagado',''] };
+/** V128: códigos internos com item a mais — no Diverg. do Procfit (Conferido > Esperado) ou acima da lista importada. */
+export function codigosAMais(c){
+ const out = new Set();
+ for (const e of Array.isArray(c?.esperado) ? c.esperado : [])
+  if (Number(e.conf) > Number(e.qtde)) { const k = codigoInterno(e.produto); if (k) out.add(k); }
+ if (Array.isArray(c?.importado) && c.importado.length){
+  const lista = new Map(c.importado.map(x => [codigoInterno(x.codigo_interno), Number(x.quantidade || 0)]));
+  const soma = new Map();
+  for (const i of c.itens || []) if (['lancado','apagar','pendente'].includes(i.situacao) && i.codigo_interno){
+   const k = codigoInterno(i.codigo_interno); soma.set(k, (soma.get(k) || 0) + Number(i.quantidade || 0)); }
+  for (const [k, q] of soma) if (q > (lista.get(k) ?? 0)) out.add(k);
+ }
+ return out;
+}
 
 export function telaRomaneios(ctx, ...args) {
  const { $, H, abrirScannerEAN, confirmDialog, dataBR, dtBR, header, lerArquivoRomaneios, pill, request, state, table, toast } = ctx;
@@ -166,9 +181,13 @@ export function telaRomaneios(ctx, ...args) {
     `<button type="button" class="btn-outline" data-rom-sel-conf="${H(x.id)}" aria-pressed="${x.id === c.id}">${H(x.romaneio)} · ${H((SITUACAO[x.situacao] || [x.situacao])[0])}</button>`).join('')}</div>` : '';
    const [txt, cor] = SITUACAO[c.situacao] || [c.situacao,''];
    const anterior = dados?.ativa && dados.ativa.id !== c.id ? dados.ativa.romaneio : null;
-   $('#rom-cab').innerHTML = `<h2><span>Romaneio <strong>${H(c.romaneio)}</strong> · ${H(c.volumes)} volume(s)</span> ${pill(txt,cor)}${c.finalizar_pedido_em && c.situacao !== 'finalizando' ? ' '+pill('Finalização pedida','amber') : ''}</h2>
+   const edicao = !!c.editar_procfit;
+   $('#rom-cab').innerHTML = `<h2><span>Romaneio <strong>${H(c.romaneio)}</strong> · ${H(c.volumes)} volume(s)</span> ${pill(txt,cor)}${edicao ? ' '+pill('Corrigindo Diverg.','red') : ''}${c.finalizar_pedido_em && c.situacao !== 'finalizando' ? ' '+pill('Finalização pedida','amber') : ''}</h2>
     <p class="footer-hint">${c.situacao==='fila' ? `Na fila: o programa do PC abre este romaneio no Procfit quando terminar${anterior ? ` o romaneio <strong>${H(anterior)}</strong>` : ' o atual'}. Pode bipar os itens agora.`
-     : c.procfit_conferencia?`Conferência no Procfit: <strong>${H(c.procfit_conferencia)}</strong>`:'Aguardando o programa do PC dar Ctrl+I e preencher o romaneio.'}
+     : c.procfit_conferencia?`Conferência no Procfit: <strong>${H(c.procfit_conferencia)}</strong>`
+     : edicao ? `Aguardando o programa do PC abrir a conferência <strong>${H(c.editar_procfit)}</strong> no Procfit (Registro… e lápis amarelo).`
+     : 'Aguardando o programa do PC dar Ctrl+I e preencher o romaneio.'}
+    ${edicao ? ' Bipe o que faltou; item a mais: toque em <strong>Apagar</strong> e bipe de novo. Depois Finalize: o programa lê o Diverg. e grava (Ctrl+G) como numa conferência nova.' : ''}
     ${c.finalizar_pedido_em && c.situacao !== 'finalizando' ? ' Depois de abrir e lançar os itens, o programa finaliza (Ctrl+G) sozinho.' : ''}
     ${dados.agente?.online?'':' <strong>O programa do PC está offline: os itens ficam na fila até ele voltar.</strong>'}</p>
     ${c.situacao==='erro'?`<div class="notice warn"><strong>O programa parou.</strong> ${H(c.mensagem||'')} ${(c.itens||[]).some(i=>i.situacao==='erro')
@@ -176,12 +195,17 @@ export function telaRomaneios(ctx, ...args) {
      : 'Toque em Retomar: o programa fecha a mensagem do Procfit (Sair) e continua.'}</div>`:''}`;
    $('#rom-importado').innerHTML = Array.isArray(c.importado) && c.importado.length ? tabelaImportado(c.importado, c.itens, true) : '';
    const esperado = Array.isArray(c.esperado) ? c.esperado : [];
-   const unidades = (c.itens||[]).filter(i=>i.situacao!=='cancelado').reduce((s,i)=>s+Number(i.quantidade||0),0);
+   const unidades = (c.itens||[]).filter(i=>!['cancelado','apagado'].includes(i.situacao)).reduce((s,i)=>s+Number(i.quantidade||0),0);
+   const aMais = codigosAMais(c);
+   const ehAMais = i => i.modo === 'F2' && ['lancado','apagar'].includes(i.situacao) && aMais.has(codigoInterno(i.codigo_interno));
+   const podeApagar = i => i.modo === 'F2' && i.situacao === 'lancado' && !c.finalizar_pedido_em && c.situacao !== 'finalizando';
    $('#rom-esperado').innerHTML = esperado.length ? `<h3>Romaneio no Procfit ${c.esperado_em?`<small class="footer-hint">(lido ${dtBR(c.esperado_em)})</small>`:''}</h3>`+
     table(['Produto','Descrição','Conferido','Esperado'],esperado.map(e=>`<tr><td>${H(e.produto)}</td><td>${H(e.descricao)}</td><td>${H(e.conf)}</td><td>${H(e.qtde)} ${Number(e.conf)===Number(e.qtde)?pill('OK','green'):pill(Number(e.conf)>Number(e.qtde)?'Sobra':'Falta',Number(e.conf)>Number(e.qtde)?'amber':'red')}</td></tr>`)) : '';
    const itens = c.itens || [];
-   $('#rom-itens').innerHTML = `<h3>Itens bipados · ${unidades} unidade(s)</h3>`+table(['#','Código','Produto','Qtd','Lote','Situação','Ações'],
-    itens.slice().reverse().map(i=>{const [t,k]=ITEM[i.situacao]||[i.situacao,''];return `<tr><td>${H(i.seq)}</td><td>${H(i.codigo)} <small>${H(i.modo)}</small></td><td>${H(i.descricao||(i.modo==='F1'?'Etiqueta (Procfit preenche)':'Sem cadastro no site'))}</td><td>${H(i.quantidade)}</td><td>${H(i.lote||'—')}</td><td>${pill(t,k)}${i.mensagem&&i.situacao==='erro'?`<br><small>${H(i.mensagem)}</small>`:''}</td><td class="row-actions">${i.situacao==='erro'?`<button type="button" class="action-link" data-rom-reenviar="${H(i.id)}">Reenviar</button>`:''}${['pendente','erro'].includes(i.situacao)?`<button type="button" class="action-link danger-text" data-rom-retirar="${H(i.id)}"${i.situacao==='erro'?' data-rom-erro="1"':''}>${i.situacao==='erro'?'Excluir':'Retirar'}</button>`:''}</td></tr>`;}));
+   const qtdAMais = itens.filter(ehAMais).length;
+   $('#rom-itens').innerHTML = (qtdAMais ? `<div class="notice warn"><strong>Item a mais:</strong> ${qtdAMais} item(ns) de produto conferido acima do esperado (marcados abaixo). Toque em <strong>Apagar</strong> para o programa do PC apagar a linha no Procfit (botão "-" da aba F2) e bipe de novo a quantidade certa.</div>` : '')+
+    `<h3>Itens bipados · ${unidades} unidade(s)</h3>`+table(['#','Código','Produto','Qtd','Lote','Situação','Ações'],
+    itens.slice().reverse().map(i=>{const [t,k]=ITEM[i.situacao]||[i.situacao,''];return `<tr${ehAMais(i)?' class="rom-a-mais"':''}><td>${H(i.seq)}</td><td>${H(i.codigo)} <small>${H(i.modo)}</small></td><td>${H(i.descricao||(i.modo==='F1'?'Etiqueta (Procfit preenche)':'Sem cadastro no site'))}</td><td>${H(i.quantidade)}</td><td>${H(i.lote||'—')}</td><td>${pill(t,k)}${ehAMais(i)?' '+pill('A mais','amber'):''}${i.mensagem&&['erro','apagado','lancado'].includes(i.situacao)?`<br><small>${H(i.mensagem)}</small>`:''}</td><td class="row-actions">${i.situacao==='erro'?`<button type="button" class="action-link" data-rom-reenviar="${H(i.id)}">Reenviar</button>`:''}${['pendente','erro'].includes(i.situacao)?`<button type="button" class="action-link danger-text" data-rom-retirar="${H(i.id)}"${i.situacao==='erro'?' data-rom-erro="1"':''}>${i.situacao==='erro'?'Excluir':'Retirar'}</button>`:''}${podeApagar(i)?`<button type="button" class="action-link danger-text" data-rom-apagar="${H(i.id)}" data-rom-desc="${H(`${i.quantidade} x ${i.descricao||i.codigo} (lote ${i.lote||'—'})`)}">Apagar</button>`:''}</td></tr>`;}));
    $('#rom-finalizar').hidden = !recebeItens(c);
    $('#rom-retomar').hidden = c.situacao !== 'erro';
   }
@@ -215,7 +239,7 @@ export function telaRomaneios(ctx, ...args) {
    const { itens:pagina, pager } = paginar(lista, 'hist');
    $('#rom-lista').innerHTML = table(['','Romaneio','Volumes','Conferência Procfit','Unidades','Início','Fim','Situação','Itens'],pagina.map(c=>{const [t,k]=SITUACAO[c.situacao]||[c.situacao,''];
     const marca = podeNota(c) ? `<input type="checkbox" class="row-select" data-rom-sel="${H(c.id)}"${selecionados.has(c.id)?' checked':''} aria-label="Incluir o romaneio ${H(c.romaneio)} na nota">` : '';
-    return `<tr${selecionados.has(c.id)?' class="rom-sel"':''}><td>${marca}</td><td>${H(c.romaneio)}</td><td>${H(c.volumes)}</td><td>${H(c.procfit_conferencia||'—')}</td><td>${H(c.unidades)}</td><td>${dtBR(c.criado_em)}</td><td>${c.finalizado_em?dtBR(c.finalizado_em):'—'}</td><td>${pill(t,k)}${c.nota_id?' '+pill('Na nota','blue'):''}</td><td class="row-actions"><button type="button" class="action-link" data-rom-ver="${H(c.id)}">Ver itens</button></td></tr>`;})) + pager;
+    return `<tr${selecionados.has(c.id)?' class="rom-sel"':''}><td>${marca}</td><td>${H(c.romaneio)}</td><td>${H(c.volumes)}</td><td>${H(c.procfit_conferencia||'—')}</td><td>${H(c.unidades)}</td><td>${dtBR(c.criado_em)}</td><td>${c.finalizado_em?dtBR(c.finalizado_em):'—'}</td><td>${pill(t,k)}${c.nota_id?' '+pill('Na nota','blue'):''}${c.editado_em?` <small class="footer-hint">corrigido ${dtBR(c.editado_em)}</small>`:''}</td><td class="row-actions"><button type="button" class="action-link" data-rom-ver="${H(c.id)}">Ver itens</button>${c.situacao==='divergencia'&&!c.nota_id&&c.procfit_conferencia?`<button type="button" class="action-link" data-rom-editar="${H(c.id)}" data-romaneio="${H(c.romaneio)}" data-procfit="${H(c.procfit_conferencia)}">Editar</button>`:''}</td></tr>`;})) + pager;
   }
   function desenharBarraNota(){
    const disponiveis = (dados?.conferencias || []).filter(podeNota), bloqueada = !!notaAtiva();
@@ -287,7 +311,19 @@ export function telaRomaneios(ctx, ...args) {
       : '<p class="footer-hint">Nenhum item foi bipado neste romaneio.</p>');
    } catch (e) { if (detalheId === id) box.innerHTML = `<div class="notice warn">${H(e.message)}</div>`; }
   }
-  $('#rom-lista').addEventListener('click', e => { const b = e.target.closest('[data-rom-ver]'); if (b) verItens(b.dataset.romVer); });
+  $('#rom-lista').addEventListener('click', async e => {
+   const b = e.target.closest('[data-rom-ver]'); if (b) return verItens(b.dataset.romVer);
+   // V128: corrigir o Diverg. → o romaneio volta para a conferência (mesmos passos de uma conferência nova).
+   const ed = e.target.closest('[data-rom-editar]'); if (!ed || ed.disabled) return;
+   if (!await confirmDialog('Editar romaneio com Diverg.', `O romaneio ${ed.dataset.romaneio} volta para a conferência. O programa do PC abre no Procfit a conferência ${ed.dataset.procfit} (Registro… → número do romaneio → lápis amarelo) e daí é igual a uma conferência nova: bipe o que faltou, apague o item a mais e toque em Finalizar (lê o Diverg. e grava com Ctrl+G).`)) return;
+   ed.disabled = true;
+   try { const r = await request('/romaneios/editar',{method:'POST',body:{conferencia_id:ed.dataset.romEditar}});
+    selId = r?.conferencia?.id || null;
+    toast(r?.fila ? 'Romaneio na fila para correção: já pode bipar. O programa do PC abre quando o atual terminar.' : 'O programa do PC vai abrir a conferência no Procfit para correção.');
+    window.scrollTo({ top:0, behavior:'smooth' }); }
+   catch (err) { toast(err.message,true); ed.disabled = false; }
+   ocupado = false; await carregar();
+  });
 
   // ------------------------------------------------ V106: romaneios importados (pendentes)
   /** Lista importada × itens bipados (soma por código interno).
@@ -295,7 +331,7 @@ export function telaRomaneios(ctx, ...args) {
   function tabelaImportado(importado, itens, ocultavel = false){
    const soma = { lancado:new Map(), pendente:new Map(), erro:new Map() };
    for (const i of itens || []){
-    const m = soma[i.situacao]; if (!m || !i.codigo_interno) continue;
+    const m = soma[i.situacao === 'apagar' ? 'lancado' : i.situacao]; if (!m || !i.codigo_interno) continue;
     const k = codigoInterno(i.codigo_interno); m.set(k, (m.get(k) || 0) + Number(i.quantidade || 0));
    }
    const temValidade = importado.some(x => x.validade);
@@ -468,12 +504,20 @@ export function telaRomaneios(ctx, ...args) {
     ocupado = false; return carregar();
    }
    if (ree) return acao('/romaneios/itens/reenviar',{id:ree.dataset.romReenviar},'Item reenviado ao Procfit.');
+   const apg = e.target.closest('[data-rom-apagar]');
+   if (apg){
+    if (!await confirmDialog('Apagar item no Procfit',`O programa do PC vai apagar no Procfit a linha de ${apg.dataset.romDesc}: seleciona a linha na aba F2, aperta o "-" (perto do + vermelho) e confirma o OK. Depois confere no Diverg. se saiu a quantidade certa. Em seguida bipe de novo a quantidade certa. Continuar?`)) return;
+    apg.disabled = true;
+    return acao('/romaneios/itens/apagar',{id:apg.dataset.romApagar},'Pedido enviado: o programa do PC vai apagar a linha no Procfit.');
+   }
    // V104: o toque vale em qualquer parte do botão, ele mostra "Enviando…" e o erro fica escrito abaixo dos botões.
    const botao = e.target.closest('#rom-finalizar,#rom-retomar,#rom-cancelar');
    if (!c || !botao || botao.disabled) return;
    const perguntas = {
     'rom-finalizar':['Finalizar no Procfit',`O programa do PC vai ler o Diverg. e gravar (Ctrl+G) o romaneio ${c.romaneio}${c.situacao !== 'aberta' ? ' assim que abrir no Procfit e lançar os itens' : ''}. Se houver divergência, ele grava do mesmo jeito e o romaneio fica com o selo "Diverg.". Depois disso ele não recebe mais itens.`],
-    'rom-cancelar':['Cancelar conferência', c.situacao === 'fila'
+    'rom-cancelar':['Cancelar conferência', c.editar_procfit
+     ? `Cancelar a correção do romaneio ${c.romaneio}? Ele volta para "Com divergência".${c.situacao === 'fila' ? '' : ' O programa do PC aperta o X (Cancelar) no Procfit, que descarta o que não foi gravado na edição. Confira a conferência no Procfit.'}`
+     : c.situacao === 'fila'
      ? `Tirar o romaneio ${c.romaneio} da fila? Ele ainda não foi ao Procfit; os itens bipados são descartados e ele volta para os Romaneios pendentes.`
      : `Cancelar a conferência do romaneio ${c.romaneio}? O programa do PC aperta o X (Cancelar) no Procfit e o romaneio volta para os Romaneios pendentes, para ser bipado de novo do zero.`]
    };
@@ -485,7 +529,7 @@ export function telaRomaneios(ctx, ...args) {
     if (!ok) return;
    }
    const [rota, sucesso] = { 'rom-finalizar':['/romaneios/finalizar','Finalização pedida: o programa do PC vai ler o Diverg. e gravar.'],
-    'rom-retomar':['/romaneios/retomar','Retomado.'], 'rom-cancelar':['/romaneios/cancelar','Conferência cancelada: o romaneio voltou para os pendentes.'] }[botao.id];
+    'rom-retomar':['/romaneios/retomar','Retomado.'], 'rom-cancelar':['/romaneios/cancelar', c.editar_procfit ? 'Correção cancelada: o romaneio voltou para "Com divergência".' : 'Conferência cancelada: o romaneio voltou para os pendentes.'] }[botao.id];
    const texto = botao.textContent; botao.disabled = true; botao.textContent = 'Enviando…'; avisar('');
    try { await request(rota,{method:'POST',body:{conferencia_id:c.id}}); toast(sucesso); }
    catch (err) { avisar(err.message); toast(err.message,true); }
@@ -556,9 +600,9 @@ export function telaRomaneios(ctx, ...args) {
      table(['Data','Depósito Faturamento','Destino','Romaneios','Volumes','Situação','Ações'], lista.map(n => `<tr>
       <td>${dtBR(n.concluida_em || n.lancada_em || n.criado_em)}</td><td>${H(n.deposito_faturamento || '—')}</td>
       <td>${H(n.destino || '—')}${n.destino_nome ? `<br><small>${H(n.destino_nome)}</small>` : ''}</td><td>${H(n.romaneios)}</td><td>${H(n.volumes)}</td>
-      <td>${n.situacao === 'concluida' ? pill('Concluída','green') : pill('Lançada: finalize no Procfit','amber')}</td>
-      <td class="row-actions"><button type="button" class="btn-outline" data-rom-imprimir="${H(n.id)}" data-icon-keep-label${n.minha ? '' : ' disabled aria-disabled="true"'}>Imprimir retirada</button>
-       ${n.minha ? '' : '<br><small class="footer-hint">Só quem gerou a nota</small>'}</td></tr>`));
+      <td>${n.situacao === 'concluida' ? pill('Concluída','green') : `${pill('Lançada','amber')}<small class="ret-sit-dica">finalize no Procfit</small>`}</td>
+      <td><div class="ret-acoes"><button type="button" class="btn-outline ret-btn-imprimir" data-rom-imprimir="${H(n.id)}" data-icon-keep-label${n.minha ? '' : ' disabled aria-disabled="true" title="Só quem gerou a nota pode imprimir"'}>Imprimir retirada</button>
+       ${n.minha ? '' : '<small class="ret-acoes-dica">Só quem gerou a nota</small>'}</div></td></tr>`));
    } catch (err) { box.innerHTML = `<div class="notice warn">${H(err.message)}</div>`; }
   }
   function imprimirRetirada(r){
@@ -574,7 +618,7 @@ export function telaRomaneios(ctx, ...args) {
      ${r.linhas.map(l => `<tr><td>${H(l.romaneio)}</td><td>${H(r.destino || '')}</td><td>Caixa</td><td>${H(l.volumes)}</td></tr>`).join('')}
      ${'<tr><td>&nbsp;</td><td></td><td></td><td></td></tr>'.repeat(vazias)}</tbody>
      <tfoot><tr><th colspan="3">TOTAL DE VOLUMES:</th><th>${H(r.total)}</th></tr></tfoot></table>
-    <div class="ret-assin"><div><span></span>Responsável pela Liberação - Lj</div><div><span></span>Assinatura do Motorista</div></div></div>`;
+    <div class="ret-assin"><div><span></span>Responsável pela Liberação - Lj</div><div class="ret-carimbo" aria-label="Espaço para o carimbo da loja"></div><div><span></span>Assinatura do Motorista</div></div></div>`;
    document.querySelector('#rom-print')?.remove();
    const el = document.createElement('div'); el.id = 'rom-print';
    // V124: o estilo da folha vai junto com o formulário (um app.css antigo no cache do navegador não muda a impressão).
