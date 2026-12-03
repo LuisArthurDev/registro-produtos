@@ -23,8 +23,8 @@ function ambiente({perfil='admin',ativa=null,itens=[],agente=true,nota=null}={})
   if(table==='romaneio_conferencias'){
    if(method==='GET'){const s=q.get('situacao');   // respeita o filtro de situação (eq./in./neq.)
     const bate=!ativa?false:!s?true:s.startsWith('eq.')?ativa.situacao===s.slice(3):s.startsWith('neq.')?ativa.situacao!==s.slice(4):s.startsWith('in.(')?s.slice(4,-1).split(',').includes(ativa.situacao):true;
-    const rom=q.get('romaneio');   // V118: respeita o filtro por número de romaneio (eq.)
-    data=bate&&(!rom||!rom.startsWith('eq.')||rom===`eq.${ativa.romaneio}`)?[ativa]:[];}
+    const rom=q.get('romaneio'),aj=q.get('ajuste_situacao');   // V118: filtro por romaneio; V128: filtro da alteração
+    data=bate&&(!aj||aj===`eq.${ativa.ajuste_situacao}`)&&(!rom||!rom.startsWith('eq.')||rom===`eq.${ativa.romaneio}`)?[ativa]:[];}
    else if(method==='POST')data=[{id:CONF,situacao:'abrindo',...body}];
    else data=ativa?[{...ativa,...body}]:[];
   }

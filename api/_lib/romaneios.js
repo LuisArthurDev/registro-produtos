@@ -297,7 +297,8 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   const buscar = select => rows('romaneio_conferencias', { loja_id:`eq.${loja}`, limpo_em:'is.null', order:'criado_em.desc', select }, 1000, 2);
   const [lista, agente, notas] = await Promise.all([
    // V128: editar_procfit/editado_em vêm da SQL 057; sem ela a aba continua funcionando (sem o Editar).
-   buscar(cols + ',editar_procfit,editado_em').catch(e => { if (e.status !== 400) throw e; return buscar(cols); }),
+   buscar(cols + ',editar_procfit,editado_em,ajuste,ajuste_situacao,ajuste_mensagem,ajuste_pedido_em,ajuste_feito_em')
+    .catch(e => { if (e.status !== 400) throw e; return buscar(cols); }),
    agenteDaLoja(loja),
    notasDaLoja(loja)
   ]);
@@ -326,7 +327,11 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
     importado_em:c.importado_em, criado_em:c.criado_em, ...resumo(c) }))
     .sort((a, b) => (a.validade_mais_proxima ? 0 : 1) - (b.validade_mais_proxima ? 0 : 1)
      || String(a.validade_mais_proxima || '').localeCompare(String(b.validade_mais_proxima || ''))),
-   conferencias:feitas.map(c => ({ ...c, esperado:undefined, importado:undefined, ...resumo(c), unidades:contagem[c.id] || 0 })) };
+   conferencias:feitas.map(c => ({ ...c, esperado:undefined, importado:undefined, ...resumo(c), unidades:contagem[c.id] || 0 })),
+   // V128: alterações de romaneio em andamento (aparecem num quadro próprio, como a nota).
+   ajustes:lista.filter(c => ['pendente','alterando','alterado','erro'].includes(c.ajuste_situacao))
+    .map(c => ({ id:c.id, romaneio:c.romaneio, situacao:c.ajuste_situacao, itens:c.ajuste || [], mensagem:c.ajuste_mensagem || null,
+     pedido_em:c.ajuste_pedido_em, feito_em:c.ajuste_feito_em })) };
  }
 
  if (pathname === '/romaneios/notas' && req.method === 'POST') return notaGerar(actor, loja, body);
@@ -476,7 +481,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
  }
 
  // V128: corrigir um romaneio com Diverg. → volta a ser conferido. O programa do PC abre a conferência que já existe
- // no Procfit (Registro... → romaneio → lápis amarelo → 6 TABs) e daí em diante é igual a uma conferência nova.
+ // no Procfit (lupa → Consulta pelo romaneio → dois cliques → lápis amarelo → 6 TABs) e daí em diante é igual a uma conferência nova.
  if (pathname === '/romaneios/editar' && req.method === 'POST'){
   const c = await conferencia(loja, body.conferencia_id);
   if (c.situacao !== 'divergencia') throw bad('Só dá para editar um romaneio com Diverg.', 409);
@@ -497,6 +502,32 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   if (!r) r = await editar(FILA);
   await audit(actor, 'romaneio_editar_divergencia', { romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia, fila:r.situacao === FILA });
   return { sucesso:true, conferencia:r, fila:r.situacao === FILA };
+ }
+
+ // V128: alterar o romaneio (Diverg. de item sem estoque ou quantidade errada) na "Transferencia de Produtos entre Estoque".
+ if (pathname === '/romaneios/ajustar' && req.method === 'POST'){
+  const c = await conferencia(loja, body.conferencia_id);
+  if (c.situacao !== 'divergencia') throw bad('Só dá para alterar o romaneio de uma conferência com Diverg.', 409);
+  if (['pendente','alterando'].includes(c.ajuste_situacao)) throw bad('Já há uma alteração deste romaneio em andamento.', 409);
+  const itens = itensAjuste(body.itens);
+  let r;
+  try { r = await mudar(loja, c.id, ['divergencia'], { ajuste:itens, ajuste_situacao:'pendente', ajuste_mensagem:null, ajuste_pedido_em:agora(), ajuste_feito_em:null }); }
+  catch (e) { if (e.status === 400) throw bad('Rode a SQL 057 no Supabase para alterar romaneios.', 409); throw e; }
+  await audit(actor, 'romaneio_ajuste_pedir', { romaneio:c.romaneio, itens:itens.length });
+  return { sucesso:true, conferencia:r };
+ }
+ if (pathname === '/romaneios/ajustar/acao' && req.method === 'POST'){
+  const c = await conferencia(loja, body.conferencia_id), tipo = norm(body.tipo);
+  const regras = { cancelar:[['pendente','erro','alterado'], 'cancelado'], retomar:[['erro'], 'pendente'], concluir:[['alterado'], 'gravado'] }[tipo];
+  if (!regras) throw bad('Ação inválida.', 422);
+  if (!regras[0].includes(c.ajuste_situacao)) throw bad('A alteração deste romaneio mudou de situação. Atualize a tela.', 409);
+  const r = await db('romaneio_conferencias', { method:'PATCH', prefer:'return=representation',
+   params:{ id:`eq.${c.id}`, loja_id:`eq.${loja}`, ajuste_situacao:`eq.${c.ajuste_situacao}` },
+   body:{ ajuste_situacao:regras[1], ...(tipo === 'retomar' ? { ajuste_mensagem:null, ajuste_pedido_em:agora() } : {}),
+    ...(tipo === 'concluir' ? { ajuste_feito_em:agora() } : {}), atualizado_em:agora() } });
+  if (!r?.length) throw bad('A alteração deste romaneio mudou de situação. Atualize a tela.', 409);
+  await audit(actor, 'romaneio_ajuste_' + tipo, { romaneio:c.romaneio });
+  return { sucesso:true };
  }
 
  // V128: item a mais → o programa do PC apaga a linha dele no Procfit (botão "-" da aba F2 → OK). Depois é só bipar de novo.
@@ -562,7 +593,9 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   const c = await conferencia(loja, typeof query?.get === 'function' ? query.get('conferencia_id') : query?.conferencia_id);
   return { sucesso:true, conferencia:{ id:c.id, romaneio:c.romaneio, volumes:c.volumes, situacao:c.situacao,
    procfit_conferencia:c.procfit_conferencia, mensagem:c.mensagem, criado_em:c.criado_em, finalizado_em:c.finalizado_em,
-   importado:await comEans(c.importado), importado_em:c.importado_em || null, importado_arquivo:c.importado_arquivo || null }, itens:await itensDe(c.id) };
+   importado:await comEans(c.importado), importado_em:c.importado_em || null, importado_arquivo:c.importado_arquivo || null,
+   esperado:c.esperado || null, esperado_em:c.esperado_em || null, nota_id:c.nota_id || null,
+   ajuste:c.ajuste || null, ajuste_situacao:c.ajuste_situacao || null }, itens:await itensDe(c.id) };
  }
 
  if (pathname === '/romaneios/limpar' && req.method === 'POST'){
@@ -616,6 +649,23 @@ async function autenticarAgente(req){
  return a.loja_id;
 }
 
+/** V128: lista da alteração do romaneio. Cada produto (código do Procfit) uma vez; qtde_nova 0 = excluir a linha. */
+export function itensAjuste(lista){
+ if (!Array.isArray(lista) || !lista.length) throw bad('Escolha pelo menos um produto para alterar.', 422);
+ if (lista.length > 300) throw bad('Produtos demais numa alteração (máx. 300).', 422);
+ const vistos = new Set();
+ return lista.map(x => {
+  const produto = codigoInterno(x?.produto);
+  if (!produto) throw bad(`Código de produto inválido: ${String(x?.produto ?? '').slice(0, 30)}.`, 422);
+  if (vistos.has(produto)) throw bad(`O produto ${produto} aparece duas vezes.`, 422);
+  vistos.add(produto);
+  const qtde_nova = Number(x?.qtde_nova), qtde_atual = Number(x?.qtde_atual);
+  if (!Number.isInteger(qtde_nova) || qtde_nova < 0 || qtde_nova > 999999) throw bad(`Quantidade certa inválida no produto ${produto} (0 a 999999).`, 422);
+  if (Number.isFinite(qtde_atual) && qtde_nova === qtde_atual) throw bad(`O produto ${produto} já está com ${qtde_nova} no romaneio.`, 422);
+  return { produto, descricao:norm(x?.descricao).slice(0, 200), qtde_atual:Number.isFinite(qtde_atual) ? qtde_atual : null, qtde_nova };
+ });
+}
+
 /** Linha (1 = primeira) do item na grade F2 do Procfit: os itens F2 que estão lá, na ordem em que foram lançados. */
 export function linhaNaGrade(itens, itemId){
  const naGrade = itens.filter(i => i.modo === 'F2' && ['lancado','apagar'].includes(i.situacao)).sort((a, b) => a.seq - b.seq);
@@ -627,7 +677,7 @@ export function linhaNaGrade(itens, itemId){
 export function proximaAcao(conf, itens){
  if (!conf || !['abrindo','aberta','finalizando'].includes(conf.situacao)) return { acao:'nada' };
  const c = { id:conf.id, romaneio:conf.romaneio, volumes:conf.volumes, procfit_conferencia:conf.procfit_conferencia };
- // V128: correção de um Diverg.: abre a conferência que já existe no Procfit (Registro... + lápis) em vez de uma nova.
+ // V128: correção de um Diverg.: abre a conferência que já existe no Procfit (lupa/Consulta + lápis) em vez de uma nova.
  if (conf.situacao === 'abrindo') return { acao:'abrir', conferencia:{ ...c, ...(conf.editar_procfit ? { editar:true, editar_procfit:conf.editar_procfit } : {}) } };
  // V128: item a mais → apaga a linha dele na grade F2 antes de lançar os próximos.
  const apagar = itens.filter(i => i.situacao === 'apagar').sort((a, b) => a.seq - b.seq)[0];
@@ -667,6 +717,11 @@ export async function romaneiosAgente(req, pathname, body){
   }
   // V103: "ativa" diz ao programa se ainda há conferência em andamento (ele bloqueia o PC enquanto houver).
   if (!conf){
+   // V128: sem conferência no Procfit, a alteração de romaneio pedida vai para a "Transferencia de Produtos entre Estoque".
+   let aj = null;
+   try { aj = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, ajuste_situacao:'eq.pendente', order:'ajuste_pedido_em.asc', select:'id,romaneio,ajuste' }); }
+   catch (e) { if (e.status !== 400) throw e; }                    // antes da SQL 057
+   if (aj) return { sucesso:true, acao:'ajuste', ativa:false, ajuste:{ id:aj.id, romaneio:aj.romaneio, itens:aj.ajuste || [] } };
    // V108: sem conferência em andamento, a nota na fila vai para a tela de Geração de Notas.
    const nota = await one('romaneio_notas', { loja_id:`eq.${loja}`, situacao:'eq.pendente', order:'criado_em.asc', select:'id,romaneios' });
    if (nota) return { sucesso:true, acao:'nota', ativa:false, nota };
@@ -708,6 +763,19 @@ export async function romaneiosAgente(req, pathname, body){
   await db(tabela, { method:'PATCH', params:{ id:`eq.${id(body.id, 'Identificador')}`, loja_id:`eq.${loja}`,
    situacao:alvo === 'nota' ? 'eq.cancelada' : 'in.(cancelada,divergencia)', mensagem:`eq.${FECHAR_MSG}` },
    body:{ mensagem:texto, atualizado_em:agora() } });
+  return { sucesso:true };
+ }
+ if (pathname === '/agente/romaneios/ajuste' && req.method === 'POST'){   // V128: etapa = inicio | fim
+  const etapa = norm(body.etapa), mensagem = norm(body.mensagem).slice(0, 1000) || null, confId = id(body.id, 'Romaneio');
+  const de = etapa === 'inicio' ? ['pendente'] : etapa === 'fim' ? ['alterando','pendente'] : null;
+  if (!de) throw bad('Etapa inválida.', 422);
+  const para = etapa === 'inicio' ? { ajuste_situacao:'alterando', ajuste_mensagem:null }
+   : body.sucesso === true ? { ajuste_situacao:body.gravado === true ? 'gravado' : 'alterado', ajuste_feito_em:agora(),
+     ajuste_mensagem:mensagem || (body.gravado === true ? 'Romaneio alterado e gravado no Procfit.' : 'Romaneio alterado no Procfit: confira e grave (✓).') }
+   : { ajuste_situacao:'erro', ajuste_mensagem:mensagem || 'O programa parou sem detalhar o motivo.' };
+  const r = await db('romaneio_conferencias', { method:'PATCH', prefer:'return=representation',
+   params:{ id:`eq.${confId}`, loja_id:`eq.${loja}`, ajuste_situacao:`in.(${de.join(',')})` }, body:{ ...para, atualizado_em:agora() } });
+  if (!r?.length) throw bad('A alteração mudou de situação (cancelada no site?).', 409);
   return { sucesso:true };
  }
  if (pathname === '/agente/romaneios/nota' && req.method === 'POST'){     // V108: etapa = inicio | fim

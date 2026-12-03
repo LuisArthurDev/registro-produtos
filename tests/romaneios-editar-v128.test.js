@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import handler from '../api/index.js';
-import {proximaAcao, linhaNaGrade} from '../api/_lib/romaneios.js';
-import {codigosAMais} from '../public/assets/telas/romaneios.js';
+import {proximaAcao, linhaNaGrade, itensAjuste} from '../api/_lib/romaneios.js';
+import {codigosAMais, sugestaoAjuste} from '../public/assets/telas/romaneios.js';
 
 const ADM='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',CONF='cccccccc-cccc-4ccc-8ccc-cccccccccccc',ITEM='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const token='7'.repeat(64),hash=createHash('sha256').update(token).digest('hex');
@@ -22,7 +22,8 @@ function ambiente({ativa=null,itens=[]}={}){
   if(table==='romaneio_agentes')data=method==='GET'?(!q.get('token_hash')||q.get('token_hash')===`eq.${hashAgente}`?[{loja_id:'151',ultimo_contato:null}]:[]):null;
   if(table==='romaneio_conferencias'){
    const s=q.get('situacao');
-   const bate=!ativa?false:!s?true:s.startsWith('eq.')?ativa.situacao===s.slice(3):s.startsWith('in.(')?s.slice(4,-1).split(',').includes(ativa.situacao):true;
+   const filtro=(f,v)=>!f?true:f.startsWith('eq.')?v===f.slice(3):f.startsWith('in.(')?f.slice(4,-1).split(',').includes(v):true;
+   const bate=!!ativa&&filtro(s,ativa.situacao)&&filtro(q.get('ajuste_situacao'),ativa.ajuste_situacao)&&filtro(q.get('mensagem'),ativa.mensagem??null);
    data=method==='GET'?(bate?[ativa]:[]):method==='PATCH'?(bate?[{...ativa,...body}]:[]):[{id:CONF,...body}];
   }
   if(table==='romaneio_itens')data=method==='GET'?itens:[{id:ITEM,...body}];
@@ -136,4 +137,41 @@ test('V128: tela tem Editar no Diverg., Apagar no item e a SQL 057',()=>{
  assert.match(tela,/data-rom-editar/);assert.match(tela,/data-rom-apagar/);assert.match(tela,/\/romaneios\/itens\/apagar/);
  const sql=readFileSync(new URL('../supabase/057_editar_divergencia_v128.sql',import.meta.url),'utf8');
  assert.match(sql,/editar_procfit/);assert.match(sql,/'apagar','apagado'/);
+});
+
+// ------------------------------------------------ V128: alterar o romaneio na Transferencia de Produtos entre Estoque
+test('V128 ajuste: sugestão vem do Diverg. e a lista é validada',()=>{
+ const s=sugestaoAjuste([{produto:'0078724',descricao:'LIFTACTIV',qtde:1,conf:0},{produto:'89161',qtde:1,conf:1},{produto:'5',qtde:1,conf:2}]);
+ assert.deepEqual(s.map(x=>[x.produto,x.qtde_atual,x.qtde_nova]),[['78724',1,0],['5',1,2]]);
+ assert.deepEqual(itensAjuste([{produto:'078724',qtde_atual:1,qtde_nova:0}]),[{produto:'78724',descricao:'',qtde_atual:1,qtde_nova:0}]);
+ assert.throws(()=>itensAjuste([]),/pelo menos um/);
+ assert.throws(()=>itensAjuste([{produto:'1',qtde_nova:-1}]),/inválida/);
+ assert.throws(()=>itensAjuste([{produto:'1',qtde_nova:2},{produto:'01',qtde_nova:3}]),/duas vezes/);
+ assert.throws(()=>itensAjuste([{produto:'1',qtde_atual:2,qtde_nova:2}]),/já está/);
+});
+test('V128 ajuste: pedir, o PC pega quando não há conferência, e informa o fim',async()=>{
+ let e=ambiente({ativa:conf('divergencia')});try{
+  const r=await e.call('romaneios/ajustar','POST',{conferencia_id:CONF,itens:[{produto:'78724',qtde_atual:1,qtde_nova:0}]});
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  const p=e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').at(-1);
+  assert.equal(p.body.ajuste_situacao,'pendente');assert.equal(p.body.ajuste[0].qtde_nova,0);
+ }finally{e.close();}
+ e=ambiente({ativa:conf('aberta')});try{
+  assert.equal((await e.call('romaneios/ajustar','POST',{conferencia_id:CONF,itens:[{produto:'1',qtde_nova:1}]})).statusCode,409,'só com Diverg.');
+ }finally{e.close();}
+ e=ambiente({ativa:conf('divergencia',{ajuste_situacao:'pendente',ajuste:[{produto:'78724',qtde_nova:2}]})});try{
+  const p=await e.call('agente/romaneios/proximo','GET',{},H);
+  assert.equal(p.data.acao,'ajuste',JSON.stringify(p.data));assert.equal(p.data.ajuste.romaneio,'23049429');assert.equal(p.data.ajuste.itens[0].qtde_nova,2);
+  const i=await e.call('agente/romaneios/ajuste','POST',{id:CONF,etapa:'inicio'},H);assert.equal(i.statusCode,200,i.data?.mensagem);
+  assert.equal(e.chamadas.at(-1).body?.ajuste_situacao??e.chamadas.filter(c=>c.method==='PATCH').at(-1).body.ajuste_situacao,'alterando');
+ }finally{e.close();}
+ e=ambiente({ativa:conf('divergencia',{ajuste_situacao:'alterando'})});try{
+  const f=await e.call('agente/romaneios/ajuste','POST',{id:CONF,etapa:'fim',sucesso:true},H);assert.equal(f.statusCode,200,f.data?.mensagem);
+  assert.equal(e.chamadas.filter(c=>c.method==='PATCH').at(-1).body.ajuste_situacao,'alterado','sem gravar: o usuário grava no Procfit');
+  assert.equal((await e.call('romaneios/ajustar/acao','POST',{conferencia_id:CONF,tipo:'cancelar'})).statusCode,409,'não cancela no meio');
+ }finally{e.close();}
+});
+test('V128 ajuste: SQL 057 cria as colunas da alteração',()=>{
+ const s=readFileSync(new URL('../supabase/057_editar_divergencia_v128.sql',import.meta.url),'utf8');
+ assert.match(s,/ajuste jsonb/);assert.match(s,/'pendente','alterando','alterado','gravado','erro','cancelado'/);
 });

@@ -11,6 +11,14 @@ const SITUACAO = {
  erro:['Parado: conferir no PC','red'], finalizada:['Finalizado','green'], divergencia:['Diverg.','red'], cancelada:['Cancelado','']
 };
 const NOTA_ATIVA = ['pendente','gerando','erro'];
+/** V128: alteração do romaneio na "Transferencia de Produtos entre Estoque". */
+const AJUSTE_SIT = { pendente:['Alteração na fila do PC','amber'], alterando:['Alterando no Procfit…','amber'], alterado:['Alterado: grave no Procfit','blue'],
+ gravado:['Romaneio alterado','green'], erro:['Alteração parada','red'], cancelado:['Alteração cancelada',''] };
+/** V128: produtos do Diverg. com diferença (Conferido ≠ No romaneio): a quantidade certa sugerida é a conferida. */
+export function sugestaoAjuste(esperado){
+ return (Array.isArray(esperado) ? esperado : []).filter(e => Number(e.conf) !== Number(e.qtde))
+  .map(e => ({ produto:codigoInterno(e.produto) || String(e.produto || ''), descricao:e.descricao || '', qtde_atual:Number(e.qtde), qtde_nova:Math.max(0, Math.round(Number(e.conf) || 0)) }));
+}
 /** V124: folha "Retirada de Loja" — uma via por A4, assinaturas no pé da folha, "Retirado por" largo. */
 /** V125: linhas da tabela numa via (preenche a folha A4 até as assinaturas). */
 export const LINHAS_RETIRADA = 32;
@@ -87,7 +95,7 @@ export function telaRomaneios(ctx, ...args) {
    <div class="rom-head"><div><h2>Histórico</h2><p id="rom-total" class="footer-hint"></p></div>
     <div class="rom-head-actions"><button id="rom-limpar-cancelados" class="btn-outline" type="button">Limpar cancelados</button>
      <button id="rom-limpar" class="btn-outline danger" type="button">Limpar romaneios feitos</button></div></div>
-   <div id="rom-nota"></div>
+   <div id="rom-nota"></div><div id="rom-ajustes"></div>
    <div class="page-subnav rom-tabs" role="tablist">
     <button class="btn-outline" type="button" data-rom-aba="finalizada" aria-pressed="true">Finalizados</button>
     <button class="btn-outline" type="button" data-rom-aba="divergencia" aria-pressed="false">Com divergência</button>
@@ -185,7 +193,7 @@ export function telaRomaneios(ctx, ...args) {
    $('#rom-cab').innerHTML = `<h2><span>Romaneio <strong>${H(c.romaneio)}</strong> · ${H(c.volumes)} volume(s)</span> ${pill(txt,cor)}${edicao ? ' '+pill('Corrigindo Diverg.','red') : ''}${c.finalizar_pedido_em && c.situacao !== 'finalizando' ? ' '+pill('Finalização pedida','amber') : ''}</h2>
     <p class="footer-hint">${c.situacao==='fila' ? `Na fila: o programa do PC abre este romaneio no Procfit quando terminar${anterior ? ` o romaneio <strong>${H(anterior)}</strong>` : ' o atual'}. Pode bipar os itens agora.`
      : c.procfit_conferencia?`Conferência no Procfit: <strong>${H(c.procfit_conferencia)}</strong>`
-     : edicao ? `Aguardando o programa do PC abrir a conferência <strong>${H(c.editar_procfit)}</strong> no Procfit (Registro… e lápis amarelo).`
+     : edicao ? `Aguardando o programa do PC abrir a conferência <strong>${H(c.editar_procfit)}</strong> no Procfit (lupa, Consulta pelo romaneio e lápis amarelo).`
      : 'Aguardando o programa do PC dar Ctrl+I e preencher o romaneio.'}
     ${edicao ? ' Bipe o que faltou; item a mais: toque em <strong>Apagar</strong> e bipe de novo. Depois Finalize: o programa lê o Diverg. e grava (Ctrl+G) como numa conferência nova.' : ''}
     ${c.finalizar_pedido_em && c.situacao !== 'finalizando' ? ' Depois de abrir e lançar os itens, o programa finaliza (Ctrl+G) sozinho.' : ''}
@@ -231,7 +239,7 @@ export function telaRomaneios(ctx, ...args) {
    const todas = dados?.conferencias || [];
    const lista = aba==='todos' ? todas : todas.filter(c=>c.situacao===aba);
    for (const x of [...selecionados]) if (!todas.some(c => c.id === x && podeNota(c))) selecionados.delete(x);
-   const assinatura = JSON.stringify([lista.map(c => [c.id, c.situacao, c.unidades, c.nota_id, c.finalizado_em]), aba, detalheId, [...selecionados], paginas.hist]);
+   const assinatura = JSON.stringify([lista.map(c => [c.id, c.situacao, c.unidades, c.nota_id, c.finalizado_em, c.ajuste_situacao]), aba, detalheId, [...selecionados], paginas.hist]);
    desenharBarraNota();
    if (!forcar && assinatura === assinaturaHist) return;   // sem mudança: não redesenha (mantém página e marcações)
    assinaturaHist = assinatura;
@@ -239,7 +247,7 @@ export function telaRomaneios(ctx, ...args) {
    const { itens:pagina, pager } = paginar(lista, 'hist');
    $('#rom-lista').innerHTML = table(['','Romaneio','Volumes','Conferência Procfit','Unidades','Início','Fim','Situação','Itens'],pagina.map(c=>{const [t,k]=SITUACAO[c.situacao]||[c.situacao,''];
     const marca = podeNota(c) ? `<input type="checkbox" class="row-select" data-rom-sel="${H(c.id)}"${selecionados.has(c.id)?' checked':''} aria-label="Incluir o romaneio ${H(c.romaneio)} na nota">` : '';
-    return `<tr${selecionados.has(c.id)?' class="rom-sel"':''}><td>${marca}</td><td>${H(c.romaneio)}</td><td>${H(c.volumes)}</td><td>${H(c.procfit_conferencia||'—')}</td><td>${H(c.unidades)}</td><td>${dtBR(c.criado_em)}</td><td>${c.finalizado_em?dtBR(c.finalizado_em):'—'}</td><td>${pill(t,k)}${c.nota_id?' '+pill('Na nota','blue'):''}${c.editado_em?` <small class="footer-hint">corrigido ${dtBR(c.editado_em)}</small>`:''}</td><td class="row-actions"><button type="button" class="action-link" data-rom-ver="${H(c.id)}">Ver itens</button>${c.situacao==='divergencia'&&!c.nota_id&&c.procfit_conferencia?`<button type="button" class="action-link" data-rom-editar="${H(c.id)}" data-romaneio="${H(c.romaneio)}" data-procfit="${H(c.procfit_conferencia)}">Editar</button>`:''}</td></tr>`;})) + pager;
+    return `<tr${selecionados.has(c.id)?' class="rom-sel"':''}><td>${marca}</td><td>${H(c.romaneio)}</td><td>${H(c.volumes)}</td><td>${H(c.procfit_conferencia||'—')}</td><td>${H(c.unidades)}</td><td>${dtBR(c.criado_em)}</td><td>${c.finalizado_em?dtBR(c.finalizado_em):'—'}</td><td>${pill(t,k)}${c.nota_id?' '+pill('Na nota','blue'):''}${c.editado_em?` <small class="footer-hint">corrigido ${dtBR(c.editado_em)}</small>`:''}</td><td class="row-actions"><button type="button" class="action-link" data-rom-ver="${H(c.id)}">Ver itens</button>${c.situacao==='divergencia'&&!c.nota_id&&c.procfit_conferencia?`<button type="button" class="action-link" data-rom-editar="${H(c.id)}" data-romaneio="${H(c.romaneio)}" data-procfit="${H(c.procfit_conferencia)}">Editar</button>`:''}${c.situacao==='divergencia'&&!c.nota_id&&!['pendente','alterando'].includes(c.ajuste_situacao)?`<button type="button" class="action-link" data-rom-ajustar="${H(c.id)}">Alterar romaneio</button>`:''}${c.ajuste_situacao?' '+pill(AJUSTE_SIT[c.ajuste_situacao]?.[0]||c.ajuste_situacao, AJUSTE_SIT[c.ajuste_situacao]?.[1]||''):''}</td></tr>`;})) + pager;
   }
   function desenharBarraNota(){
    const disponiveis = (dados?.conferencias || []).filter(podeNota), bloqueada = !!notaAtiva();
@@ -313,15 +321,70 @@ export function telaRomaneios(ctx, ...args) {
   }
   $('#rom-lista').addEventListener('click', async e => {
    const b = e.target.closest('[data-rom-ver]'); if (b) return verItens(b.dataset.romVer);
+   const aj = e.target.closest('[data-rom-ajustar]'); if (aj) return abrirAjuste(aj.dataset.romAjustar);
    // V128: corrigir o Diverg. → o romaneio volta para a conferência (mesmos passos de uma conferência nova).
    const ed = e.target.closest('[data-rom-editar]'); if (!ed || ed.disabled) return;
-   if (!await confirmDialog('Editar romaneio com Diverg.', `O romaneio ${ed.dataset.romaneio} volta para a conferência. O programa do PC abre no Procfit a conferência ${ed.dataset.procfit} (Registro… → número do romaneio → lápis amarelo) e daí é igual a uma conferência nova: bipe o que faltou, apague o item a mais e toque em Finalizar (lê o Diverg. e grava com Ctrl+G).`)) return;
+   if (!await confirmDialog('Editar romaneio com Diverg.', `O romaneio ${ed.dataset.romaneio} volta para a conferência. O programa do PC abre no Procfit a conferência ${ed.dataset.procfit} (lupa → Consulta pelo romaneio → dois cliques → lápis amarelo) e daí é igual a uma conferência nova: bipe o que faltou, apague o item a mais e toque em Finalizar (lê o Diverg. e grava com Ctrl+G).`)) return;
    ed.disabled = true;
    try { const r = await request('/romaneios/editar',{method:'POST',body:{conferencia_id:ed.dataset.romEditar}});
     selId = r?.conferencia?.id || null;
     toast(r?.fila ? 'Romaneio na fila para correção: já pode bipar. O programa do PC abre quando o atual terminar.' : 'O programa do PC vai abrir a conferência no Procfit para correção.');
     window.scrollTo({ top:0, behavior:'smooth' }); }
    catch (err) { toast(err.message,true); ed.disabled = false; }
+   ocupado = false; await carregar();
+  });
+
+  // ------------------------------------------------ V128: alterar o romaneio (Transferencia de Produtos entre Estoque)
+  async function abrirAjuste(id){
+   const { d, corpo:box } = abrirModal('Alterar romaneio', null);
+   try {
+    const r = await request(`/romaneios/itens?conferencia_id=${encodeURIComponent(id)}`);
+    if (!d.open) return;
+    const c = r.conferencia, linhas = sugestaoAjuste(c.esperado);
+    d.querySelector('#rom-modal-titulo').innerHTML = `Alterar o romaneio ${H(c.romaneio)} ${pill('Diverg.','red')}`;
+    if (!linhas.length){ box.innerHTML = '<div class="notice">O Diverg. deste romaneio não tem produto com diferença (ou não foi lido). Nada para alterar.</div>'; return; }
+    box.innerHTML = `<p class="footer-hint">O programa do PC abre a tela <strong>Transferencia de Produtos entre Estoque</strong>, abre o romaneio pelo Registro…, aperta o lápis, acha cada produto na grade e coloca a quantidade certa. <strong>Quantidade certa 0</strong> = tira o produto do romaneio (botão "-"). A sugestão é a quantidade conferida.</p>
+     <form id="rom-ajuste-form">${table(['Alterar','Produto','Descrição','No romaneio','Conferido','Quantidade certa'], linhas.map((l, i) => {
+      const e = c.esperado.find(x => codigoInterno(x.produto) === l.produto) || {};
+      return `<tr><td><input type="checkbox" name="usar" value="${i}" checked aria-label="Alterar o produto ${H(l.produto)}"></td><td>${H(l.produto)}</td><td>${H(l.descricao)}</td><td>${H(l.qtde_atual)}</td><td>${H(e.conf)}</td>
+       <td><input name="qtd${i}" type="number" inputmode="numeric" min="0" max="999999" step="1" value="${H(l.qtde_nova)}" required style="max-width:7rem" aria-label="Quantidade certa do produto ${H(l.produto)}"></td></tr>`; }))}
+      <div class="form-actions"><button class="primary" type="submit">Alterar no Procfit</button></div></form>`;
+    const f = box.querySelector('#rom-ajuste-form');
+    f.onsubmit = async ev => {
+     ev.preventDefault(); if (!f.reportValidity()) return;
+     const itens = [...f.querySelectorAll('[name=usar]:checked')].map(x => { const l = linhas[Number(x.value)]; return { ...l, qtde_nova:Number(f.elements['qtd' + x.value].value) }; });
+     if (!itens.length) return toast('Marque pelo menos um produto.', true);
+     const resumo = itens.map(x => `${x.produto}: ${x.qtde_atual} → ${x.qtde_nova === 0 ? 'tirar do romaneio' : x.qtde_nova}`).join('; ');
+     if (!await confirmDialog('Alterar romaneio', `Romaneio ${c.romaneio}: ${resumo}. O programa do PC faz a alteração na Transferencia de Produtos entre Estoque. Continuar?`)) return;
+     const btn = f.querySelector('[type=submit]'); btn.disabled = true;
+     try { await request('/romaneios/ajustar',{method:'POST',body:{conferencia_id:c.id, itens}}); toast('Alteração pedida: o programa do PC vai alterar o romaneio no Procfit.'); d.close(); }
+     catch (err) { toast(err.message, true); btn.disabled = false; }
+     ocupado = false; await carregar();
+    };
+   } catch (err) { box.innerHTML = `<div class="notice warn">${H(err.message)}</div>`; }
+  }
+  function desenharAjustes(){
+   const lista = dados?.ajustes || [], box = $('#rom-ajustes');
+   const html = lista.map(a => { const [t, k] = AJUSTE_SIT[a.situacao] || [a.situacao, ''];
+    return `<div class="rom-nota rom-nota-${H(a.situacao)}"><div class="rom-nota-topo"><strong>Alterar romaneio ${H(a.romaneio)}</strong> ${pill(t,k)}
+     <small class="footer-hint">pedida ${dtBR(a.pedido_em)}</small></div>
+     <p class="rom-nota-lista">${a.itens.map(x => `<span>${H(x.produto)}: ${H(x.qtde_atual ?? '?')} → ${x.qtde_nova === 0 ? 'tirar' : H(x.qtde_nova)}</span>`).join('')}</p>
+     ${a.mensagem ? `<div class="notice${a.situacao === 'erro' ? ' warn' : ''}">${H(a.mensagem)}</div>` : ''}
+     <div class="rom-acoes">${a.situacao === 'alterado' ? `<button class="primary" type="button" data-rom-ajuste="concluir" data-id="${H(a.id)}">Já gravei no Procfit</button>` : ''}
+      ${a.situacao === 'erro' ? `<button class="btn-outline" type="button" data-rom-ajuste="retomar" data-id="${H(a.id)}">Tentar de novo</button>` : ''}
+      ${a.situacao !== 'alterando' ? `<button class="btn-outline danger" type="button" data-rom-ajuste="cancelar" data-id="${H(a.id)}">Cancelar</button>` : ''}</div></div>`; }).join('');
+   if (box.dataset.html !== html){ box.innerHTML = html; box.dataset.html = html; }
+  }
+  $('#rom-ajustes').addEventListener('click', async e => {
+   const b = e.target.closest('[data-rom-ajuste]'); if (!b || b.disabled) return;
+   const tipo = b.dataset.romAjuste;
+   const msg = { cancelar:'Cancelar esta alteração no site? Se o programa do PC já alterou a tela no Procfit, aperte o X lá para descartar.',
+    retomar:'O programa do PC vai fazer a alteração de novo do começo (aperta o X no que ficou pela metade). Continuar?',
+    concluir:'Confirma que conferiu e gravou (✓) a alteração do romaneio no Procfit?' }[tipo];
+   if (!await confirmDialog('Alterar romaneio', msg)) return;
+   b.disabled = true;
+   try { await request('/romaneios/ajustar/acao',{method:'POST',body:{conferencia_id:b.dataset.id, tipo}}); toast({cancelar:'Alteração cancelada.', retomar:'Alteração de volta à fila.', concluir:'Alteração registrada como gravada.'}[tipo]); }
+   catch (err) { toast(err.message, true); b.disabled = false; }
    ocupado = false; await carregar();
   });
 
@@ -452,7 +515,7 @@ export function telaRomaneios(ctx, ...args) {
   async function carregar(){
    if (ocupado) return;
    ocupado = true;
-   try { dados = await request('/romaneios'); desenharAgente(); desenharLogin(); desenharAtiva(); desenharPendentes(); desenharNota(); desenharLista(); }
+   try { dados = await request('/romaneios'); desenharAgente(); desenharLogin(); desenharAtiva(); desenharPendentes(); desenharNota(); desenharAjustes(); desenharLista(); }
    catch (e) { toast(e.message, true); }
    finally { ocupado = false; }
   }
