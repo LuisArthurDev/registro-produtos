@@ -19,7 +19,16 @@ export function telaRomaneios(ctx, ...args) {
   if (window.__romaneiosTimer) clearInterval(window.__romaneiosTimer);
   let dados = null, aba = 'finalizada', chaveForm = '', ocupado = false, assinaturaPend = '', detalhePend = null, previa = null;
   $('#content').innerHTML = header('Conferência de Romaneio','Bipe os itens; o programa do PC lança no Procfit (Rom. Transf. Checkout) e finaliza com Ctrl+G.','<span id="rom-agente"></span>')+
-  `<div id="rom-root" class="rom-root"><section class="card card-pad rom-card rom-login-card" id="rom-login" hidden></section>
+  `<div id="rom-root" class="rom-root">
+  <div class="page-subnav rom-tabs rom-secoes" role="tablist">
+   <button class="btn-outline" type="button" data-rom-secao="conferencia" aria-pressed="true">Conferência</button>
+   <button class="btn-outline" type="button" data-rom-secao="retiradas" aria-pressed="false">Retiradas</button></div>
+  <section class="card card-pad rom-card rom-retiradas" id="rom-retiradas" hidden>
+   <div class="rom-head"><div><h2>Retirada de Loja</h2>
+    <p class="footer-hint">Formulário de retirada de cada nota gerada (romaneios, destino e volumes). Só quem gerou a nota pode imprimir.</p></div>
+    <div class="rom-head-actions"><button id="rom-retiradas-atualizar" class="btn-outline" type="button">Atualizar</button></div></div>
+   <div id="rom-retiradas-lista"></div></section>
+  <section class="card card-pad rom-card rom-login-card" id="rom-login" hidden></section>
   <section class="card card-pad rom-card" id="rom-ativa"></section>
   <section class="card card-pad rom-card" id="rom-pend-card">
    <div class="rom-head"><div><h2>Romaneios pendentes</h2>
@@ -201,6 +210,7 @@ export function telaRomaneios(ctx, ...args) {
      <small class="footer-hint">${n.romaneios.length} romaneio(s) · pedida ${dtBR(n.criado_em)}</small></div>
     <p class="rom-nota-lista">${n.romaneios.map(r => `<span>${H(r)}</span>`).join('')}</p>
     ${n.situacao === 'lancada' ? `<div class="notice">${H(n.mensagem || 'Romaneios lançados. Finalize a nota manualmente no Procfit.')}</div>` : ''}
+    ${n.deposito_faturamento || n.destino ? `<p class="footer-hint">${n.deposito_faturamento ? `Depósito Faturamento <strong>${H(n.deposito_faturamento)}</strong>` : ''}${n.destino ? ` · Destino <strong>${H(n.destino)}</strong> ${H(n.destino_nome || '')}` : ''}</p>` : ''}
     ${n.situacao === 'erro' ? `<div class="notice warn"><strong>O programa parou.</strong> ${H(n.mensagem || '')}</div>` : ''}
     ${n.situacao === 'gerando' ? '<p class="footer-hint">O programa do PC está digitando na tela "Geração de Notas do Faturamento do Depósito". Não use o PC.</p>' : ''}
     ${n.situacao === 'pendente' && !dados?.agente?.online ? '<p class="footer-hint"><strong>O programa do PC está offline: a nota começa quando ele voltar.</strong></p>' : ''}
@@ -482,7 +492,7 @@ export function telaRomaneios(ctx, ...args) {
    const btn = ev.currentTarget, todas = dados?.conferencias || [];
    const escolhidos = todas.filter(c => selecionados.has(c.id));   // na ordem da lista
    if (!escolhidos.length) return;
-   if (!await confirmDialog('Gerar nota', `O programa do PC vai abrir no Procfit a tela "Geração de Notas do Faturamento do Depósito", criar um registro novo (Ctrl+I) e digitar ${escolhidos.length} romaneio(s): ${escolhidos.map(c => c.romaneio).join(', ')}. No fim, a nota é finalizada por você, manualmente.`)) return;
+   if (!await confirmDialog('Gerar nota', `O programa do PC vai abrir no Procfit a tela "Geração de Notas do Faturamento do Depósito", criar um registro novo (Ctrl+I) e digitar ${escolhidos.length} romaneio(s): ${escolhidos.map(c => c.romaneio).join(', ')}. No fim ele marca "Processar S/N" e grava a nota (Ctrl+G). O formulário de retirada fica na aba Retiradas. Romaneio com Diverg. não entra na nota.`)) return;
    btn.disabled = true; btn.textContent = 'Enviando…';
    try { await request('/romaneios/notas',{method:'POST',body:{conferencias:escolhidos.map(c => c.id)}}); selecionados.clear(); toast('Nota pedida. O programa do PC vai lançar os romaneios.'); }
    catch (err) { toast(err.message,true); }
@@ -493,12 +503,76 @@ export function telaRomaneios(ctx, ...args) {
    const tipo = b.dataset.romNota;
    if (tipo === 'cancelar' && !await confirmDialog('Cancelar nota','Cancelar esta nota no site? Os romaneios voltam a poder entrar em outra nota e o programa do PC aperta o X (Cancelar) na Geração de Notas do Procfit.')) return;
    if (tipo === 'retomar' && !await confirmDialog('Tentar de novo','O programa vai fazer tudo de novo (Ctrl+I e todos os romaneios). Antes, descarte no Procfit o registro que ficou pela metade. Continuar?')) return;
+   // V122: o PC não conseguiu ler o Depósito Faturamento → pede aqui (vai no formulário de retirada).
+   let deposito;
+   if (tipo === 'concluir' && !(dados?.notas || []).find(x => x.id === b.dataset.id)?.deposito_faturamento){
+    const v = window.prompt('Número do Depósito Faturamento desta nota (aparece no topo da Geração de Notas no Procfit). Deixe em branco se não souber.', '');
+    if (v === null) return;
+    deposito = v.replace(/\D/g, '') || undefined;
+   }
    b.disabled = true;
-   try { await request(`/romaneios/notas/${tipo}`,{method:'POST',body:{id:b.dataset.id}});
-    toast({concluir:'Nota marcada como concluída.', retomar:'Nota de volta à fila.', cancelar:'Nota cancelada.'}[tipo]); }
+   try { await request(`/romaneios/notas/${tipo}`,{method:'POST',body:{id:b.dataset.id, ...(deposito ? {deposito_faturamento:deposito} : {})}});
+    toast({concluir:'Nota concluída. O formulário de retirada está na aba Retiradas.', retomar:'Nota de volta à fila.', cancelar:'Nota cancelada.'}[tipo]); }
    catch (err) { toast(err.message,true); b.disabled = false; }
    ocupado = false; await carregar();
   });
+  // V122: aba Retiradas (formulário "Retirada de Loja" de cada nota).
+  async function carregarRetiradas(){
+   const box = $('#rom-retiradas-lista');
+   try {
+    const r = await request('/romaneios/retiradas');
+    const lista = r.retiradas || [];
+    box.innerHTML = !lista.length ? '<div class="notice">Nenhuma nota lançada nos últimos 60 dias.</div>' :
+     table(['Data','Depósito Faturamento','Destino','Romaneios','Volumes','Situação','Ações'], lista.map(n => `<tr>
+      <td>${dtBR(n.concluida_em || n.lancada_em || n.criado_em)}</td><td>${H(n.deposito_faturamento || '—')}</td>
+      <td>${H(n.destino || '—')}${n.destino_nome ? `<br><small>${H(n.destino_nome)}</small>` : ''}</td><td>${H(n.romaneios)}</td><td>${H(n.volumes)}</td>
+      <td>${n.situacao === 'concluida' ? pill('Concluída','green') : pill('Lançada: finalize no Procfit','amber')}</td>
+      <td class="row-actions"><button type="button" class="btn-outline" data-rom-imprimir="${H(n.id)}" data-icon-keep-label${n.minha ? '' : ' disabled aria-disabled="true"'}>Imprimir retirada</button>
+       ${n.minha ? '' : '<br><small class="footer-hint">Só quem gerou a nota</small>'}</td></tr>`));
+   } catch (err) { box.innerHTML = `<div class="notice warn">${H(err.message)}</div>`; }
+  }
+  function imprimirRetirada(r){
+   const data = r.data ? new Date(r.data).toLocaleDateString('pt-BR', { timeZone:'America/Sao_Paulo' }) : '';
+   // Até 14 romaneios: as 2 vias cabem numa folha A4; mais que isso, uma folha por via.
+   const longa = r.linhas.length > 14, vazias = longa ? 0 : Math.max(0, Math.min(6, 14 - r.linhas.length));
+   const via = nome => `<div class="ret-via">
+    <div class="ret-topo"><img src="/assets/logo-retirada.jpg" alt=""><div class="ret-titulo"><strong>RETIRADA DE LOJA</strong><small>${H(nome)}</small>
+     ${r.deposito_faturamento ? `<span>Depósito Faturamento: <strong>${H(r.deposito_faturamento)}</strong></span>` : ''}</div></div>
+    <table class="ret-cab"><tr><th>DATA:</th><td>${H(data)}</td><th>RETIRADO POR:</th><td class="ret-branco"></td></tr>
+     <tr><th>LOJA:</th><td>${H(r.loja)}</td><th>PLACA:</th><td class="ret-branco"></td></tr></table>
+    <table class="ret-itens"><thead><tr><th>Produto – Lacre</th><th>DESTINO</th><th>TIPO DE VOL.</th><th>VOLUME</th></tr></thead><tbody>
+     ${r.linhas.map(l => `<tr><td>${H(l.romaneio)}</td><td>${H(r.destino || '')}</td><td>Caixa</td><td>${H(l.volumes)}</td></tr>`).join('')}
+     ${'<tr><td>&nbsp;</td><td></td><td></td><td></td></tr>'.repeat(vazias)}</tbody>
+     <tfoot><tr><th colspan="3">TOTAL DE VOLUMES:</th><th>${H(r.total)}</th></tr></tfoot></table>
+    <div class="ret-assin"><div><span></span>Responsável pela Liberação - Lj</div><div class="ret-carimbo">Carimbo Loja</div><div><span></span>Assinatura do Motorista</div></div></div>`;
+   document.querySelector('#rom-print')?.remove();
+   const el = document.createElement('div'); el.id = 'rom-print';
+   el.innerHTML = `<div class="${longa ? 'ret-longa' : ''}">${via('1ª via')}<div class="ret-corte"></div>${via('2ª via')}</div>`;
+   document.body.appendChild(el); document.body.classList.add('rom-imprimindo');
+   const fim = () => { document.body.classList.remove('rom-imprimindo'); el.remove(); window.removeEventListener('afterprint', fim); };
+   window.addEventListener('afterprint', fim);
+   const img = el.querySelector('img');
+   const ir = () => setTimeout(() => window.print(), 50);
+   if (img.complete) ir(); else { img.onload = ir; img.onerror = ir; }
+  }
+  $('#rom-retiradas').addEventListener('click', async e => {
+   const b = e.target.closest('[data-rom-imprimir]'); if (!b || b.disabled) return;
+   b.disabled = true;
+   try { const r = await request(`/romaneios/retirada?id=${encodeURIComponent(b.dataset.romImprimir)}`); imprimirRetirada(r.retirada); }
+   catch (err) { toast(err.message,true); }
+   b.disabled = false;
+  });
+  $('#rom-retiradas-atualizar').onclick = carregarRetiradas;
+  for (const b of document.querySelectorAll('[data-rom-secao]')) b.onclick = () => {
+   const ret = b.dataset.romSecao === 'retiradas';
+   document.querySelectorAll('[data-rom-secao]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+   document.querySelectorAll('#rom-root > section, #rom-root > details').forEach(s => {
+    if (s.id === 'rom-retiradas') s.hidden = !ret;
+    else if (s.id !== 'rom-login') s.hidden = ret;      // o quadro de login continua decidindo sozinho
+   });
+   $('#rom-root').classList.toggle('rom-modo-retiradas', ret);
+   if (ret) carregarRetiradas();
+  };
   for (const b of document.querySelectorAll('[data-rom-aba]')) b.onclick = () => { aba=b.dataset.romAba;
    document.querySelectorAll('[data-rom-aba]').forEach(x=>x.setAttribute('aria-pressed',String(x===b))); paginas.hist.p = 0; desenharLista(); };
   $('#rom-limpar').onclick = async () => {

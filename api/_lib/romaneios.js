@@ -254,6 +254,32 @@ async function notaGerar(actor, loja, body){
  return { sucesso:true, nota };
 }
 
+// ---------------------------------------------------------------- V122: Retirada de Loja (formulário impresso da nota)
+const NOTA_COLS = 'id,situacao,romaneios,mensagem,criado_em,lancada_em,concluida_em,criado_por';
+const NOTA_COLS_RETIRADA = NOTA_COLS + ',deposito_faturamento,destino,destino_nome';
+/** Campos da retirada vindos do PC ou do usuário, só os válidos. */
+export function dadosRetirada(b){
+ const out = {}, dep = norm(b?.deposito_faturamento), dest = norm(b?.destino);
+ if (/^\d{1,15}$/.test(dep)) out.deposito_faturamento = dep;
+ if (/^\d{1,10}$/.test(dest)){ out.destino = dest; out.destino_nome = norm(b?.destino_nome).slice(0, 120) || null; }
+ return out;
+}
+/** Notas da loja; sem a SQL 055 (colunas novas) cai para a consulta antiga. */
+async function notasDaLoja(loja, extra = {}, limite = 10){
+ // As mais recentes, até `limite` (rows() com 1 página dava 413 quando a loja chegava a `limite` notas).
+ const buscar = select => db('romaneio_notas', { params:{ loja_id:`eq.${loja}`, order:'criado_em.desc', select, ...extra, limit:limite } });
+ let r;
+ try { r = await buscar(NOTA_COLS_RETIRADA); }
+ catch (e) { if (e.status !== 400) throw e; r = await buscar(NOTA_COLS); }
+ return Array.isArray(r) ? r : [];
+}
+/** Romaneios da nota com os volumes da conferência finalizada de cada um. */
+async function volumesDaNota(loja, nota){
+ const confs = await rows('romaneio_conferencias', { loja_id:`eq.${loja}`, nota_id:`eq.${nota.id}`, select:'romaneio,volumes' }, 500, 2);
+ const vol = new Map(confs.map(c => [String(c.romaneio), Number(c.volumes || 0)]));
+ return (nota.romaneios || []).map(r => ({ romaneio:String(r), volumes:vol.get(String(r)) || 0 }));
+}
+
 async function notaMudar(loja, notaId, de, para){
  const r = await db('romaneio_notas', { method:'PATCH', params:{ id:`eq.${id(notaId,'Nota')}`, loja_id:`eq.${loja}`, situacao:`in.(${de.join(',')})` },
   body:{ ...para, atualizado_em:agora() }, prefer:'return=representation' });
@@ -271,7 +297,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
    rows('romaneio_conferencias', { loja_id:`eq.${loja}`, limpo_em:'is.null', order:'criado_em.desc',
     select:'id,romaneio,volumes,situacao,procfit_conferencia,mensagem,esperado,esperado_em,criado_em,finalizar_pedido_em,finalizado_em,importado,importado_em,importado_arquivo,nota_id' }, 1000, 2),
    agenteDaLoja(loja),
-   rows('romaneio_notas', { loja_id:`eq.${loja}`, order:'criado_em.desc', select:'id,situacao,romaneios,mensagem,criado_em,lancada_em,concluida_em' }, 10, 1)
+   notasDaLoja(loja)
   ]);
   const ativa = lista.find(c => ATIVAS.includes(c.situacao)) || null;
   const [itens, importadoAtiva] = ativa ? await Promise.all([itensDe(ativa.id), comEans(ativa.importado)]) : [[], null];
@@ -303,9 +329,40 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
 
  if (pathname === '/romaneios/notas' && req.method === 'POST') return notaGerar(actor, loja, body);
  if (pathname === '/romaneios/notas/concluir' && req.method === 'POST'){   // finalizada à mão no Procfit
-  await notaMudar(loja, body.id, ['lancada'], { situacao:'concluida', concluida_em:agora() });
-  await audit(actor, 'romaneio_nota_concluir', {});
+  const n = await notaMudar(loja, body.id, ['lancada'], { situacao:'concluida', concluida_em:agora() });
+  // V122: o Depósito Faturamento digitado aqui (quando o PC não conseguiu ler) também vale para a retirada.
+  const dep = dadosRetirada({ deposito_faturamento:body.deposito_faturamento }).deposito_faturamento;
+  if (dep){
+   try { await db('romaneio_notas', { method:'PATCH', params:{ id:`eq.${n.id}`, loja_id:`eq.${loja}` }, body:{ deposito_faturamento:dep } }); }
+   catch (e) { if (e.status !== 400) throw e; throw bad('Rode a SQL 055 no Supabase para guardar o Depósito Faturamento.', 409); }
+  }
+  await audit(actor, 'romaneio_nota_concluir', dep ? { deposito_faturamento:dep } : {});
   return { sucesso:true };
+ }
+
+ // V122: aba Retiradas — notas lançadas/concluídas dos últimos 60 dias; imprimir só quem gerou a nota.
+ if (pathname === '/romaneios/retiradas' && req.method === 'GET'){
+  const desde = new Date(Date.now() - 60 * 86400000).toISOString();
+  const notas = await notasDaLoja(loja, { situacao:'in.(lancada,concluida)', criado_em:`gte.${desde}` }, 100);
+  const lista = await Promise.all(notas.map(async n => {
+   const linhas = await volumesDaNota(loja, n);
+   return { id:n.id, situacao:n.situacao, criado_em:n.criado_em, lancada_em:n.lancada_em, concluida_em:n.concluida_em,
+    deposito_faturamento:n.deposito_faturamento || null, destino:n.destino || null, destino_nome:n.destino_nome || null,
+    romaneios:linhas.length, volumes:linhas.reduce((s, l) => s + l.volumes, 0), minha:n.criado_por === actor.id };
+  }));
+  return { sucesso:true, retiradas:lista };
+ }
+ if (pathname === '/romaneios/retirada' && req.method === 'GET'){
+  const notaId = id(query?.get?.('id') ?? query?.id, 'Nota');
+  const [n] = await notasDaLoja(loja, { id:`eq.${notaId}` }, 1);
+  if (!n) throw bad('Nota não encontrada nesta loja.', 404);
+  if (n.criado_por !== actor.id) throw bad('Só quem gerou a nota pode imprimir a retirada.', 403);
+  if (!['lancada','concluida'].includes(n.situacao)) throw bad('A nota ainda não foi lançada na Geração de Notas.', 409);
+  const linhas = await volumesDaNota(loja, n);
+  await audit(actor, 'romaneio_retirada_imprimir', { romaneios:linhas.length });
+  return { sucesso:true, retirada:{ loja, data:n.concluida_em || n.lancada_em || n.criado_em,
+   deposito_faturamento:n.deposito_faturamento || null, destino:n.destino || null, destino_nome:n.destino_nome || null,
+   linhas, total:linhas.reduce((s, l) => s + l.volumes, 0) } };
  }
  if (pathname === '/romaneios/notas/retomar' && req.method === 'POST'){
   await notaMudar(loja, body.id, ['erro','gerando'], { situacao:'pendente', mensagem:null });
@@ -590,8 +647,18 @@ export async function romaneiosAgente(req, pathname, body){
   const etapa = norm(body.etapa), mensagem = norm(body.mensagem).slice(0, 1000) || null;
   if (etapa === 'inicio'){ await notaMudar(loja, body.nota_id, ['pendente'], { situacao:'gerando', mensagem:null }); return { sucesso:true }; }
   if (etapa !== 'fim') throw bad('Etapa inválida.', 422);
-  if (body.sucesso === true) await notaMudar(loja, body.nota_id, ['gerando'], { situacao:'lancada', lancada_em:agora(),
-   mensagem:mensagem || 'Romaneios lançados na Geração de Notas. Finalize a nota manualmente no Procfit.' });
+  if (body.sucesso === true){
+   // V122: o programa v8.16 marca "Processar S/N" e grava (Ctrl+G) sozinho → a nota já fica Concluída.
+   const gravada = body.gravada === true;
+   await notaMudar(loja, body.nota_id, ['gerando'], { situacao:gravada ? 'concluida' : 'lancada', lancada_em:agora(), ...(gravada ? { concluida_em:agora() } : {}),
+    mensagem:mensagem || (gravada ? 'Nota gravada no Procfit (Ctrl+G).' : 'Romaneios lançados na Geração de Notas. Finalize a nota manualmente no Procfit.') });
+   // V122: Depósito Faturamento e Empresa Destino lidos no Procfit (para a Retirada de Loja). Sem a SQL 055, só não grava.
+   const extra = dadosRetirada(body);
+   if (Object.keys(extra).length){
+    try { await db('romaneio_notas', { method:'PATCH', params:{ id:`eq.${id(body.nota_id,'Nota')}`, loja_id:`eq.${loja}` }, body:extra }); }
+    catch (e) { console.warn('[Retirada] não gravei o depósito/destino da nota:', String(e?.message).slice(0, 140)); }
+   }
+  }
   else await notaMudar(loja, body.nota_id, ['gerando','pendente'], { situacao:'erro', mensagem:mensagem || 'O programa parou sem detalhar o motivo.' });
   return { sucesso:true };
  }
