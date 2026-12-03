@@ -11,6 +11,33 @@ const SITUACAO = {
  erro:['Parado: conferir no PC','red'], finalizada:['Finalizado','green'], divergencia:['Diverg.','red'], cancelada:['Cancelado','']
 };
 const NOTA_ATIVA = ['pendente','gerando','erro'];
+/** V124: folha "Retirada de Loja" — uma via por A4, assinaturas no pé da folha, "Retirado por" largo. */
+export const ESTILO_RETIRADA = `
+@media screen{#rom-print{display:none!important}}
+@media print{
+ @page{size:A4 portrait;margin:8mm}
+ html,body.rom-imprimindo{background:#fff!important;margin:0!important;padding:0!important;min-width:0!important;width:auto!important;height:auto!important;overflow:visible!important;display:block!important}
+ body.rom-imprimindo>*:not(#rom-print){display:none!important}
+ body.rom-imprimindo #rom-print{display:block!important;color:#000;background:#fff;font:12px Arial,Helvetica,sans-serif}
+ #rom-print .ret-via{display:flex;flex-direction:column;gap:5px;box-sizing:border-box;min-height:278mm;height:auto;overflow:visible}
+ #rom-print .ret-corte{break-after:page;height:0;border:0;margin:0}
+ #rom-print .ret-topo{display:flex;align-items:center;gap:14px}
+ #rom-print .ret-topo img{height:17mm}
+ #rom-print .ret-titulo{display:flex;flex-direction:column;font-size:13px}
+ #rom-print .ret-titulo strong{font-size:17px}
+ #rom-print table{width:100%;border-collapse:collapse;table-layout:fixed}
+ #rom-print th,#rom-print td{border:1px solid #000!important;padding:2px 6px!important;height:auto!important;line-height:1.4!important;font-size:12px!important;letter-spacing:0!important;text-transform:none!important;color:#000!important;text-align:center;min-width:0!important;background:#fff}
+ #rom-print .ret-cab th,#rom-print .ret-cab td{height:9mm!important;font-size:13px!important}
+ #rom-print .ret-cab th{text-align:left;font-weight:700!important;background:#e6e6e6!important;white-space:nowrap}
+ #rom-print .ret-itens thead{display:table-header-group}
+ #rom-print .ret-itens tr{break-inside:avoid}
+ #rom-print .ret-itens thead th,#rom-print .ret-itens tfoot th{font-weight:700!important;background:#e6e6e6!important}
+ #rom-print .ret-itens tfoot th:first-child{text-align:right}
+ #rom-print .ret-assin{margin-top:auto;padding-top:12mm;display:flex;justify-content:space-between;align-items:flex-end;gap:12px;font-size:11px;text-align:center;break-inside:avoid}
+ #rom-print .ret-assin>div{flex:1;display:flex;flex-direction:column;gap:3px}
+ #rom-print .ret-assin span{border-top:1px solid #000;height:10mm}
+ #rom-print .ret-carimbo{border:1px solid #000;height:22mm;justify-content:flex-end;padding-bottom:3px}
+}`;
 const ITEM = { pendente:['Enviando…','amber'], lancado:['No Procfit','green'], erro:['Erro','red'], cancelado:['Retirado',''] };
 
 export function telaRomaneios(ctx, ...args) {
@@ -538,7 +565,8 @@ export function telaRomaneios(ctx, ...args) {
    const via = nome => `<div class="ret-via">
     <div class="ret-topo"><img src="/assets/logo-retirada.jpg" alt=""><div class="ret-titulo"><strong>RETIRADA DE LOJA</strong><small>${H(nome)}</small>
      ${r.deposito_faturamento ? `<span>Depósito Faturamento: <strong>${H(r.deposito_faturamento)}</strong></span>` : ''}</div></div>
-    <table class="ret-cab"><tr><th>DATA:</th><td>${H(data)}</td><th>RETIRADO POR:</th><td class="ret-branco"></td></tr>
+    <table class="ret-cab"><colgroup><col style="width:11%"><col style="width:17%"><col style="width:15%"><col style="width:57%"></colgroup>
+     <tr><th>DATA:</th><td>${H(data)}</td><th>RETIRADO POR:</th><td class="ret-branco"></td></tr>
      <tr><th>LOJA:</th><td>${H(r.loja)}</td><th>PLACA:</th><td class="ret-branco"></td></tr></table>
     <table class="ret-itens"><thead><tr><th>Produto – Lacre</th><th>DESTINO</th><th>TIPO DE VOL.</th><th>VOLUME</th></tr></thead><tbody>
      ${r.linhas.map(l => `<tr><td>${H(l.romaneio)}</td><td>${H(r.destino || '')}</td><td>Caixa</td><td>${H(l.volumes)}</td></tr>`).join('')}
@@ -547,7 +575,8 @@ export function telaRomaneios(ctx, ...args) {
     <div class="ret-assin"><div><span></span>Responsável pela Liberação - Lj</div><div class="ret-carimbo">Carimbo Loja</div><div><span></span>Assinatura do Motorista</div></div></div>`;
    document.querySelector('#rom-print')?.remove();
    const el = document.createElement('div'); el.id = 'rom-print';
-   el.innerHTML = `<div class="${longa ? 'ret-longa' : ''}">${via('1ª via')}<div class="ret-corte"></div>${via('2ª via')}</div>`;
+   // V124: o estilo da folha vai junto com o formulário (um app.css antigo no cache do navegador não muda a impressão).
+   el.innerHTML = `<style>${ESTILO_RETIRADA}</style><div class="${longa ? 'ret-longa' : ''}">${via('1ª via')}<div class="ret-corte"></div>${via('2ª via')}</div>`;
    document.body.appendChild(el); document.body.classList.add('rom-imprimindo');
    const fim = () => { document.body.classList.remove('rom-imprimindo'); el.remove(); window.removeEventListener('afterprint', fim); };
    window.addEventListener('afterprint', fim);
