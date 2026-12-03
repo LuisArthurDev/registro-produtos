@@ -1232,3 +1232,10 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
  #rom-print .ret-longa .ret-via{height:auto;overflow:visible}
  #rom-print .ret-longa .ret-corte{break-after:page;border:0;margin:0}
 }
+@media print{
+ /* V123: uma via por folha; assinaturas no pé da folha */
+ #rom-print .ret-longa .ret-via{min-height:276mm;height:auto;overflow:visible}
+ #rom-print .ret-longa .ret-itens thead{display:table-header-group}
+ #rom-print .ret-longa .ret-itens tr{break-inside:avoid}
+ #rom-print .ret-longa .ret-assin{break-inside:avoid;padding-top:8mm}
+}

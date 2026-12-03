@@ -1,7 +1,8 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V122** (dezembro/2026).
+Versão atual: **V123** (dezembro/2026).
+- **V123:** a Retirada de Loja imprime uma via por folha A4 (cerca de 40 romaneios por folha; mais que isso, a via continua na folha seguinte), com total e assinaturas no pé da página.
 - **V122:** Romaneios ganhou a aba **Retiradas**: o formulário "Retirada de Loja" de cada nota (logo, data, loja, Depósito Faturamento, romaneios com destino e volumes, total e assinaturas; 2 vias por folha, ou uma folha por via com mais de 14 romaneios), impresso pelo navegador e só por quem gerou a nota. O Conector v8.16 lê o Depósito Faturamento e a Empresa Destino, marca "Processar S/N" e grava a nota com Ctrl+G (a nota já fica Concluída). Corrige o erro 413 da aba Romaneios com 10 notas ou mais. Inclui a SQL 055.
 - **V121:** o botão "Mostrar conferidos" mostra o ícone de olho (estava com ⋯). Aviso das 8h: aparelho cuja inscrição no OneSignal não tem mais destinatário é desativado (volta quando a pessoa reativar as notificações) e não faz mais o Action falhar.
 - **V120:** o botão "Mostrar conferidos (N)" da Lista importada aparece sempre; fica desabilitado (apagado) enquanto nenhum produto foi conferido.

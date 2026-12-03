@@ -533,8 +533,8 @@ export function telaRomaneios(ctx, ...args) {
   }
   function imprimirRetirada(r){
    const data = r.data ? new Date(r.data).toLocaleDateString('pt-BR', { timeZone:'America/Sao_Paulo' }) : '';
-   // Até 14 romaneios: as 2 vias cabem numa folha A4; mais que isso, uma folha por via.
-   const longa = r.linhas.length > 14, vazias = longa ? 0 : Math.max(0, Math.min(6, 14 - r.linhas.length));
+   // V123: uma folha A4 por via (cabem ~40 romaneios por folha); mais que isso, a via continua na folha seguinte.
+   const longa = true, vazias = Math.max(0, 15 - r.linhas.length);
    const via = nome => `<div class="ret-via">
     <div class="ret-topo"><img src="/assets/logo-retirada.jpg" alt=""><div class="ret-titulo"><strong>RETIRADA DE LOJA</strong><small>${H(nome)}</small>
      ${r.deposito_faturamento ? `<span>Depósito Faturamento: <strong>${H(r.deposito_faturamento)}</strong></span>` : ''}</div></div>
