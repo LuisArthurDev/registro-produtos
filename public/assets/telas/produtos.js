@@ -19,13 +19,17 @@ async function produtos(){
  };
  const render=a=>{
   apresentados=a;
-  $('#product-list').innerHTML=table([...(isAdmin()?['Selecionar']:[]),'EAN','Cód. interno','Descrição','Seção','Grupo','Fórmulas Especiais',...(isAdmin()?['Ações']:[])],a.map(r=>`<tr>${isAdmin()?`<td><input type="checkbox" class="row-select" data-select-product="${H(r.ean)}" ${selecionados.has(r.ean)?'checked':''} aria-label="Selecionar EAN ${H(r.ean)}"></td>`:''}<td>${H(r.ean)}</td><td>${H(r.codigo_interno||'—')}</td><td>${H(r.descricao)}</td><td>${H(r.secao||'—')}</td><td>${H(r.grupo||'—')}</td><td>${r.formula_especial?'<span class="pill amber">Sim · Queima/Procfit bloqueados</span>':'Não'}</td>${isAdmin()?`<td><button class="action-link" type="button" title="Editar produto ${H(r.ean)}" aria-label="Editar produto ${H(r.ean)}" data-edit-product="${H(r.id)}">Editar</button><button class="action-link" type="button" data-product-formula="${H(r.ean)}" data-formula-value="${r.formula_especial?'false':'true'}">${r.formula_especial?'Desativar Fórmula Especial':'Ativar Fórmula Especial'}</button></td>`:''}</tr>`));
+  // V127: um Código Interno pode ter vários EANs; mostra os outros EANs do mesmo código.
+  const outrosEans=r=>{const o=(r.eans_do_codigo||[]).filter(e=>e!==r.ean);return o.length?`<button class="action-link" type="button" data-search-code="${H(r.codigo_interno)}" title="Ver todos os EANs do código ${H(r.codigo_interno)}">${o.length} outro(s): ${H(o.slice(0,3).join(', '))}${o.length>3?'…':''}</button>`:'—';};
+  $('#product-list').innerHTML=table([...(isAdmin()?['Selecionar']:[]),'EAN','Cód. interno','Outros EANs do código','Descrição','Seção','Grupo','Fórmulas Especiais',...(isAdmin()?['Ações']:[])],a.map(r=>`<tr>${isAdmin()?`<td><input type="checkbox" class="row-select" data-select-product="${H(r.ean)}" ${selecionados.has(r.ean)?'checked':''} aria-label="Selecionar EAN ${H(r.ean)}"></td>`:''}<td>${H(r.ean)}</td><td>${H(r.codigo_interno||'—')}</td><td>${r.codigo_interno?outrosEans(r):'—'}</td><td>${H(r.descricao)}</td><td>${H(r.secao||'—')}</td><td>${H(r.grupo||'—')}</td><td>${r.formula_especial?'<span class="pill amber">Sim · Queima/Procfit bloqueados</span>':'Não'}</td>${isAdmin()?`<td><button class="action-link" type="button" title="Editar produto ${H(r.ean)}" aria-label="Editar produto ${H(r.ean)}" data-edit-product="${H(r.id)}">Editar</button>${r.codigo_interno?`<button class="action-link" type="button" title="Cadastrar outro EAN para o código ${H(r.codigo_interno)}" data-add-ean="${H(r.id)}">+ EAN</button>`:''}<button class="action-link" type="button" data-product-formula="${H(r.ean)}" data-formula-value="${r.formula_especial?'false':'true'}">${r.formula_especial?'Desativar Fórmula Especial':'Ativar Fórmula Especial'}</button></td>`:''}</tr>`));
   atualizarSelecao();
   $('#product-list').querySelectorAll('[data-select-product]').forEach(cb=>cb.addEventListener('change',()=>{
     if(cb.checked)selecionados.add(cb.dataset.selectProduct);else selecionados.delete(cb.dataset.selectProduct);
     atualizarSelecao();
   }));
   $('#product-list').querySelectorAll('[data-edit-product]').forEach(btn=>btn.addEventListener('click',()=>abrirProduto(a.find(x=>x.id===btn.dataset.editProduct))));
+  $('#product-list').querySelectorAll('[data-add-ean]').forEach(btn=>btn.addEventListener('click',()=>{const base=a.find(x=>x.id===btn.dataset.addEan);if(base)abrirProduto(null,base);}));
+  $('#product-list').querySelectorAll('[data-search-code]').forEach(btn=>btn.addEventListener('click',()=>{$('#product-search').value=btn.dataset.searchCode;search();}));
   $('#product-list').querySelectorAll('[data-product-formula]').forEach(btn=>btn.addEventListener('click',async()=>{
     const valor=btn.dataset.formulaValue==='true',ean=btn.dataset.productFormula;
     if(!await confirmDialog('Fórmulas Especiais',`${valor?'Ativar':'Desativar'} Fórmula Especial para o EAN ${ean}?`))return;
@@ -60,13 +64,31 @@ async function produtos(){
   select.innerHTML='<option value="">Selecione uma seção</option>'+opcoes.map(x=>`<option value="${H(x)}">${H(x)}</option>`).join('');
   select.value=secaoAtual||'';
  }
- async function abrirProduto(produto=null){
+ // V127: aviso de EANs já cadastrados para o mesmo Código Interno (o código pode ter vários EANs).
+ let aviso=$('#product-modal-eans');
+ if(!aviso){aviso=document.createElement('p');aviso.id='product-modal-eans';aviso.className='muted';aviso.hidden=true;$('#product-modal-error').before(aviso);}
+ let consultaCodigo=0;
+ async function mostrarEansDoCodigo(){
+   const codigo=String(form.elements.codigo_interno?.value||'').trim(),eanAtual=String(form.elements.ean?.value||'').trim(),n=++consultaCodigo;
+   if(!/^\d{1,40}$/.test(codigo)){aviso.hidden=true;return;}
+   try{
+     const r=await request('/produtos?q='+encodeURIComponent(codigo)+'&limite=50');if(n!==consultaCodigo)return;
+     const sz=v=>String(v||'').replace(/^0+(?=\d)/,'');
+     const eans=[...new Set((r.produtos||[]).filter(p=>sz(p.codigo_interno)===sz(codigo)).flatMap(p=>p.eans_do_codigo||[p.ean]))].filter(e=>e!==eanAtual);
+     aviso.textContent=eans.length?`Este Código Interno já tem ${eans.length} EAN(s): ${eans.join(', ')}. O EAN deste cadastro fica como mais um EAN do mesmo produto.`:'';
+     aviso.hidden=!eans.length;
+   }catch{aviso.hidden=true;}
+ }
+ async function abrirProduto(produto=null,base=null){
    form.reset();form.dataset.editId=produto?.id||'';
-   $('#product-modal-error').hidden=true;
-   const titulo=dialog.querySelector('h3');if(titulo)titulo.textContent=produto?'Editar produto EAN':'Adicionar produto EAN';
-   try{await carregarSecoes(produto?.secao||'');}catch(e){toast('Não foi possível consultar todas as seções: '+e.message,true);form.elements.secao.innerHTML='<option value="">Selecione uma seção</option>';}
-   for(const key of ['ean','codigo_interno','descricao','grupo'])if(form.elements[key])form.elements[key].value=produto?.[key]||'';
-   if(form.elements.formula_especial)form.elements.formula_especial.checked=produto?.formula_especial===true;
+   $('#product-modal-error').hidden=true;aviso.hidden=true;
+   const titulo=dialog.querySelector('h3');if(titulo)titulo.textContent=produto?'Editar produto EAN':base?`Adicionar outro EAN ao código ${base.codigo_interno}`:'Adicionar produto EAN';
+   const origem=produto||base;
+   try{await carregarSecoes(origem?.secao||'');}catch(e){toast('Não foi possível consultar todas as seções: '+e.message,true);form.elements.secao.innerHTML='<option value="">Selecione uma seção</option>';}
+   for(const key of ['ean','codigo_interno','descricao','grupo'])if(form.elements[key])form.elements[key].value=key==='ean'&&!produto?'':origem?.[key]||'';
+   if(form.elements.formula_especial)form.elements.formula_especial.checked=origem?.formula_especial===true;
+   if(form.elements.codigo_interno)form.elements.codigo_interno.onchange=()=>void mostrarEansDoCodigo();
+   if(origem?.codigo_interno)void mostrarEansDoCodigo();
    $('#product-modal-cancel').onclick=()=>dialog.close();
    form.onsubmit=async e=>{e.preventDefault();const body=Object.fromEntries(new FormData(form)),btn=form.querySelector('[type="submit"]');body.formula_especial=form.elements.formula_especial.checked;btn.disabled=true;
      try{

@@ -25,8 +25,18 @@ export function dataProcfit(valor) {
  * @param {{corrigido?: boolean}} options A interface usa somente os saldos corrigidos na conferência.
  * @returns {{texto:string,total:number,ignorados:{zerados:number,semSaldo:number,invalidos:number}}}
  */
+/** Chave de duplicidade (V127): mesmo produto + lote + validade entra UMA vez na Queima.
+ *  O produto é o Código Interno (sem zeros à esquerda): EANs diferentes do mesmo código são o
+ *  mesmo produto no Procfit. Sem código, usa EAN + descrição. Lote ou validade diferentes = item novo. */
+const semAcento = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+export function chaveDuplicidadeProcfit({codigo, ean, descricao, lote, validade}) {
+  const cod = textoCelula(codigo).replace(/^0+(?=\d)/, '');
+  const produto = cod ? `cod:${cod}` : `ean:${textoCelula(ean)}|${semAcento(textoCelula(descricao)).toUpperCase().replace(/\s+/g, ' ')}`;
+  return `${produto}|${textoCelula(lote).toUpperCase()}|${validade}`;
+}
+
 export function montarListaProcfit(registros, {corrigido = false} = {}) {
-  const linhas = [], ignorados = {zerados: 0, semSaldo: 0, invalidos: 0, formulasEspeciais: 0};
+  const linhas = [], vistos = new Set(), duplicadosLista = [], ignorados = {zerados: 0, semSaldo: 0, invalidos: 0, formulasEspeciais: 0, duplicados: 0};
   for (const r of registros || []) {
     if (r.formulaEspecial === true || r.formula_especial === true) { ignorados.formulasEspeciais++; continue; }
     const codigo = textoCelula(r.codigoInterno ?? r.codigo_interno);
@@ -47,12 +57,20 @@ export function montarListaProcfit(registros, {corrigido = false} = {}) {
       ignorados.zerados++;
       continue;
     }
+    const chave = chaveDuplicidadeProcfit({codigo, ean, descricao: r.descricao, lote, validade});
+    if (vistos.has(chave)) {
+      ignorados.duplicados++;
+      duplicadosLista.push({codigo, ean, descricao: textoCelula(r.descricao), lote, validade, quantidade: qtd});
+      continue;
+    }
+    vistos.add(chave);
     linhas.push([codigo, ean, lote, validade, String(qtd)].join('\t'));
   }
   return {
     texto: [CABECALHO_PROCFIT.join('\t'), ...linhas].join('\r\n'),
     total: linhas.length,
-    ignorados
+    ignorados,
+    duplicados: duplicadosLista
   };
 }
 

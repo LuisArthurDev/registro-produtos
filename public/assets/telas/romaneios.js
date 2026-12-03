@@ -566,8 +566,7 @@ export function telaRomaneios(ctx, ...args) {
    // V123: uma folha A4 por via (cabem ~40 romaneios por folha); mais que isso, a via continua na folha seguinte.
    const longa = true, vazias = Math.max(0, LINHAS_RETIRADA - r.linhas.length);
    const via = nome => `<div class="ret-via">
-    <div class="ret-topo"><img src="/assets/logo-retirada.jpg" alt=""><div class="ret-titulo"><strong>RETIRADA DE LOJA</strong><small>${H(nome)}</small>
-     ${r.deposito_faturamento ? `<span>Depósito Faturamento: <strong>${H(r.deposito_faturamento)}</strong></span>` : ''}</div></div>
+    <div class="ret-topo"><img src="/assets/logo-retirada.jpg" alt=""><div class="ret-titulo"><strong>RETIRADA DE LOJA</strong><small>${H(nome)}</small></div></div>
     <table class="ret-cab"><colgroup><col style="width:11%"><col style="width:17%"><col style="width:15%"><col style="width:57%"></colgroup>
      <tr><th>DATA:</th><td>${H(data)}</td><th>RETIRADO POR:</th><td class="ret-branco"></td></tr>
      <tr><th>LOJA:</th><td>${H(r.loja)}</td><th>PLACA:</th><td class="ret-branco"></td></tr></table>
@@ -575,7 +574,7 @@ export function telaRomaneios(ctx, ...args) {
      ${r.linhas.map(l => `<tr><td>${H(l.romaneio)}</td><td>${H(r.destino || '')}</td><td>Caixa</td><td>${H(l.volumes)}</td></tr>`).join('')}
      ${'<tr><td>&nbsp;</td><td></td><td></td><td></td></tr>'.repeat(vazias)}</tbody>
      <tfoot><tr><th colspan="3">TOTAL DE VOLUMES:</th><th>${H(r.total)}</th></tr></tfoot></table>
-    <div class="ret-assin"><div><span></span>Responsável pela Liberação - Lj</div><div class="ret-carimbo">Carimbo Loja</div><div><span></span>Assinatura do Motorista</div></div></div>`;
+    <div class="ret-assin"><div><span></span>Responsável pela Liberação - Lj</div><div><span></span>Assinatura do Motorista</div></div></div>`;
    document.querySelector('#rom-print')?.remove();
    const el = document.createElement('div'); el.id = 'rom-print';
    // V124: o estilo da folha vai junto com o formulário (um app.css antigo no cache do navegador não muda a impressão).

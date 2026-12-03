@@ -67,7 +67,7 @@ export function prepararItensProcfitTxt(registros, { corrigido = false, motivo =
     if (campos.some(c => c.includes('"') || codificarCp1252(c) === null)) { caracteres.push({ codigo, ean, lote }); continue; }
     itens.push(campos);
   }
-  return { itens, limite: fmt(limite), ignorados: { ...base.ignorados, abasEspeciais, foraDoPrazo: foraDoPrazo.length, caracteres: caracteres.length }, foraDoPrazo, caracteres };
+  return { itens, limite: fmt(limite), ignorados: { ...base.ignorados, abasEspeciais, foraDoPrazo: foraDoPrazo.length, caracteres: caracteres.length }, foraDoPrazo, caracteres, duplicados: base.duplicados };
 }
 
 export function montarTxtProcfit(itens) {

@@ -98,8 +98,10 @@ async function produtos(req,actor,pathname,body,query){
  if(req.method==='GET'&&pathname==='/produtos/formulas'){
    admin(actor);
    // Reconsulta o banco antes da cópia para não depender de marcações em cache.
-   const produtos=await rows('produtos',{formula_especial:'eq.true',select:'ean',order:'ean.asc'},500,100);
-   return {sucesso:true,eans:produtos.map(p=>p.ean)};
+   const produtos=await rows('produtos',{formula_especial:'eq.true',select:'ean,codigo_interno',order:'ean.asc'},500,100);
+   // V127: o mesmo Código Interno pode ter vários EANs; a Fórmula Especial vale para o código inteiro.
+   const codigos=[...new Set(produtos.map(p=>norm(p.codigo_interno).replace(/^0+(?=\d)/,'')).filter(Boolean))];
+   return {sucesso:true,eans:produtos.map(p=>p.ean),codigos};
  }
  if(req.method==='GET'&&pathname==='/produtos/secoes'){
    const sec=await db('rpc/listar_secoes_catalogo',{method:'POST',body:{}});
@@ -109,7 +111,8 @@ async function produtos(req,actor,pathname,body,query){
  if(req.method==='GET'){
    const filtro=norm(query.get('q'));if(filtro.length>100)throw bad('Pesquisa muito longa.');
    let params={select:'id,ean,codigo_interno,descricao,secao,grupo,formula_especial',order:'descricao.asc'};
-   if(filtro)params.or=`(ean.eq.${filtro.replace(/[^\d]/g,'')||'000'},codigo_interno.eq.${filtro.replace(/[^\d]/g,'')||'000'},descricao.ilike.*${filtro.replace(/[%,()]/g,'')}*,grupo.ilike.*${filtro.replace(/[%,()]/g,'')}*)`;
+   const digitos=filtro.replace(/[^\d]/g,''),semZeros=digitos.replace(/^0+(?=\d)/,'');
+   if(filtro)params.or=`(ean.eq.${digitos||'000'},codigo_interno.eq.${digitos||'000'},codigo_interno.eq.${semZeros||'000'},descricao.ilike.*${filtro.replace(/[%,()]/g,'')}*,grupo.ilike.*${filtro.replace(/[%,()]/g,'')}*)`;
    const exclusoes=await exclusoesDaLoja(actor.loja_id);
    const limite=Math.max(1,Math.min(Number(query.get('limite'))||80,200));
    const encontrados=[];
@@ -119,7 +122,15 @@ async function produtos(req,actor,pathname,body,query){
      encontrados.push(...lote.filter(p=>!produtoOculto(p,exclusoes)));
      if(lote.length<250)break;
    }
-   return {sucesso:true,produtos:encontrados.slice(0,limite)};
+   const produtos=encontrados.slice(0,limite);
+   // V127: lista todos os EANs do mesmo Código Interno (um código pode ter vários EANs no catálogo).
+   const codigos=[...new Set(produtos.map(p=>norm(p.codigo_interno)).filter(c=>/^\d{1,40}$/.test(c)))],porCodigo=new Map();
+   for(let i=0;i<codigos.length;i+=65){
+     for(const p of await rows('produtos',{codigo_interno:`in.(${codigos.slice(i,i+65).join(',')})`,select:'ean,codigo_interno',order:'ean.asc'},500,4)){
+       const c=norm(p.codigo_interno);if(!porCodigo.has(c))porCodigo.set(c,[]);porCodigo.get(c).push(p.ean);
+     }
+   }
+   return {sucesso:true,produtos:produtos.map(p=>({...p,eans_do_codigo:porCodigo.get(norm(p.codigo_interno))||[p.ean]}))};
  }
  admin(actor);
  if(pathname==='/produtos/formulas-lote'){

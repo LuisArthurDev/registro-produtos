@@ -1,7 +1,9 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V125** (dezembro/2026).
+Versão atual: **V127** (dezembro/2026).
+- **V127:** (1) a folha da Retirada de Loja não tem mais o campo "Carimbo Loja". (2) TXT da Queima e cópia para o Conector: o mesmo produto (Código Interno, ou EAN + descrição quando não há código) com o mesmo lote e a mesma validade entra uma vez só; com lote ou validade diferente, entra. EANs diferentes do mesmo Código Interno contam como o mesmo produto. A mensagem mostra quantos duplicados ficaram de fora (a lista vai para o console). (3) Produtos EAN: coluna "Outros EANs do código", botão "+ EAN" para cadastrar outro EAN no mesmo código, aviso no cadastro quando o código já tem EANs, e busca por código com ou sem zeros à esquerda. (4) Fórmula Especial marcada em um EAN passa a bloquear todos os EANs do mesmo Código Interno no TXT e na cópia.
+- **V126:** a folha impressa da Retirada de Loja não mostra mais o Depósito Faturamento (ele continua na aba Retiradas do site).
 - **V125:** a Retirada de Loja preenche a folha com 32 linhas (romaneios + linhas em branco) até as assinaturas; a coluna passou a se chamar só "Produto".
 - **V124:** a Retirada de Loja ocupa a folha inteira (assinaturas no pé da página) e o campo "Retirado por" ficou largo para caber um nome. O estilo da impressão vai junto com o formulário, então um app.css antigo no cache do navegador não muda mais a folha.
 - **V123:** a Retirada de Loja imprime uma via por folha A4 (cerca de 40 romaneios por folha; mais que isso, a via continua na folha seguinte), com total e assinaturas no pé da página.

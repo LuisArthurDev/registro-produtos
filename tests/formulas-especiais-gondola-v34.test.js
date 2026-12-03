@@ -78,7 +78,7 @@ test('Antes da cópia, a API retorna a lista atual de Fórmulas Especiais',async
   assert.equal(r.statusCode,200);assert.deepEqual(r.data.eans,[EAN]);
   const app=fonteApp();
   assert.match(app,/await request\('\/produtos\/formulas'/);
-  assert.match(app,/bloqueados\.has\(String\(r\.ean\)\)/);
+  assert.match(app,/bloqueados=formulasBloqueadas\(atual\)/);assert.match(app,/eans\.has\(String\(r\.ean\)\)/);
  }finally{env.restore();}
 });
 test('Funcionário não altera Fórmulas Especiais e booleans em formato string são rejeitados',async()=>{

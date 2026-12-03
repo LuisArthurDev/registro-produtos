@@ -1,6 +1,12 @@
 /* Tela "mapas" — separada de app.js na V93, com o código da tela INALTERADO.
  * As dependências chegam do app.js por parâmetro (mesmo padrão de organizacao-secoes.js e visualizacao.js).
  * Lista gerada por análise de escopo: só constantes e funções do app.js, nunca variáveis mutáveis. */
+// V127: Fórmula Especial bloqueia pelo EAN e por QUALQUER EAN do mesmo Código Interno.
+export function formulasBloqueadas(atual){
+  const eans=new Set((atual?.eans||[]).map(String)),codigos=new Set((atual?.codigos||[]).map(String));
+  const semZeros=v=>String(v??'').trim().replace(/^0+(?=\d)/,'');
+  return r=>eans.has(String(r.ean))||(!!semZeros(r.codigoInterno??r.codigo_interno)&&codigos.has(semZeros(r.codigoInterno??r.codigo_interno)));
+}
 export function telaMapas(ctx, ...args) {
   const { $, H, ITENS_POR_PARTE_PADRAO, abrirNovoLancamento, baixarArquivoBinario, carregarTodasPaginas, conciliarMapaComEstoque, confirmDialog, copiarListaProcfit, dataBR, dtBR, exportCsv, filtrarMapasParaConferencia, gerarTxtProcfit, getMaps, header, isAdmin, mapsTable, mesReferenciaMapa, montarListaProcfit, newId, nomesMapasComFuncionariosAtivos, nowBrISO, opcoesMesesMapa, openMapEdit, prazoInsuficienteParaQueima, printableTable, renderRoute, request, solicitarRegistroQueima, special, staffList, state, statusVal, table, toast, urlWithLoja } = ctx;
 async function mapas(forced=''){
@@ -192,11 +198,11 @@ async function mapas(forced=''){
     // Revalidar antes de copiar. Se outro administrador acabou de marcar
     // Fórmula Especial, nenhuma linha com o EAN pode escapar via cache.
     const atual=await request('/produtos/formulas',{retries:0,timeout:60000});
-    bloqueados=new Set(atual.eans||[]);
+    bloqueados=formulasBloqueadas(atual);
   }catch(err){
     toast('Não foi possível confirmar as Fórmulas Especiais no catálogo. Cópia bloqueada por segurança: '+err.message,true);return;
   }
-  const listaAtual=registros.map(r=>({...r,formulaEspecial:r.formulaEspecial===true||bloqueados.has(String(r.ean))}));
+  const listaAtual=registros.map(r=>({...r,formulaEspecial:r.formulaEspecial===true||bloqueados(r)}));
   const resultado=montarListaProcfit(listaAtual,{corrigido:true});
   const modal=$('#procfit-copy-dialog'),campo=$('#procfit-copy-text'),estado=$('#procfit-copy-status');
   if(!resultado.total){toast('Nenhum item com saldo positivo e dados válidos para o Procfit. Verifique a conferência.',true);return;}
@@ -204,7 +210,8 @@ async function mapas(forced=''){
   campo.value=resultado.texto;
   const i=resultado.ignorados;
   const paginas=Math.max(1,Math.ceil(registros.length/(Number($('#compare-size')?.value)||25)));
-  $('#procfit-copy-count').textContent=`Conferência completa: ${registros.length} registro(s) em ${paginas} página(s) · ${resultado.total} copiado(s) · ${i.zerados} com saldo zero ignorado(s) · ${i.formulasEspeciais||0} Fórmula(s) Especial(is) ignorada(s) · ${i.invalidos} inválido(s)`;
+  $('#procfit-copy-count').textContent=`Conferência completa: ${registros.length} registro(s) em ${paginas} página(s) · ${resultado.total} copiado(s) · ${i.zerados} com saldo zero ignorado(s) · ${i.formulasEspeciais||0} Fórmula(s) Especial(is) ignorada(s) · ${i.invalidos} inválido(s) · ${i.duplicados||0} duplicado(s) ignorado(s) (mesmo código, lote e validade)`;
+  if(resultado.duplicados?.length)console.warn('Duplicados fora da lista (mesmo código, lote e validade):',resultado.duplicados);
   estado.textContent='Preparando cópia para a área de transferência…';
   modal.showModal();
   const manual=()=>{campo.focus();campo.select();campo.setSelectionRange(0,campo.value.length);};
@@ -231,12 +238,13 @@ async function mapas(forced=''){
   if(botao)botao.disabled=true;
   try{
    let bloqueados;
-   try{const atual=await request('/produtos/formulas',{retries:0,timeout:60000});bloqueados=new Set((atual.eans||[]).map(String));}
+   try{const atual=await request('/produtos/formulas',{retries:0,timeout:60000});bloqueados=formulasBloqueadas(atual);}
    catch(err){toast('Não foi possível confirmar as Fórmulas Especiais no catálogo. TXT bloqueado por segurança: '+err.message,true);return;}
-   const lista=registros.map(r=>({...r,formulaEspecial:r.formulaEspecial===true||bloqueados.has(String(r.ean))}));
+   const lista=registros.map(r=>({...r,formulaEspecial:r.formulaEspecial===true||bloqueados(r)}));
    const r=gerarTxtProcfit(lista,{corrigido,arquivoUnico:unico,itensPorParte:ITENS_POR_PARTE_PADRAO,loja:state.user?.loja||state.loja,data:nowBrISO()});
    const i=r.ignorados;
-   const fora=`Fora do TXT: ${i.formulasEspeciais||0} Fórmula(s) Especial(is), ${i.abasEspeciais} de abas especiais (Termolábil/Psicotrópicos/Antibióticos), ${i.foraDoPrazo} com validade após ${r.limite}, ${i.zerados} sem saldo, ${i.invalidos+(i.semSaldo||0)} inválido(s) e ${i.caracteres} com caractere não aceito pelo Procfit.`;
+   const fora=`Fora do TXT: ${i.formulasEspeciais||0} Fórmula(s) Especial(is), ${i.abasEspeciais} de abas especiais (Termolábil/Psicotrópicos/Antibióticos), ${i.foraDoPrazo} com validade após ${r.limite}, ${i.zerados} sem saldo, ${i.duplicados||0} duplicado(s) (mesmo código, lote e validade), ${i.invalidos+(i.semSaldo||0)} inválido(s) e ${i.caracteres} com caractere não aceito pelo Procfit.`;
+   if(r.duplicados?.length)console.warn('Duplicados fora do TXT (mesmo código, lote e validade):',r.duplicados);
    if(!r.total){toast('Nenhum item para o Procfit. '+fora,true);return;}
    if(r.caracteres.length)console.warn('Itens fora do TXT por caracteres não aceitos (aspas ou fora do ANSI):',r.caracteres);
    baixarArquivoBinario(r.bytes,r.nome);
