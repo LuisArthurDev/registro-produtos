@@ -151,7 +151,7 @@ async function importarRomaneios(actor, loja, body){
     body:{ importado:itens, importado_em:quando, importado_arquivo:arquivo, atualizado_em:quando } });
    atualizados++; continue;
   }
-  if (ja.length){ ignorados.push({ romaneio, motivo:ATIVAS.includes(ja[0].situacao) ? 'conferência em andamento' : 'já conferido (limpe a lista para importar de novo)' }); continue; }
+  if (ja.length){ ignorados.push({ romaneio, motivo:EM_ANDAMENTO.includes(ja[0].situacao) ? (ja[0].situacao === FILA ? 'na fila de conferência' : 'conferência em andamento') : 'já conferido (limpe a lista para importar de novo)' }); continue; }
   novos.push({ loja_id:loja, romaneio, volumes:1, situacao:'pendente', criado_por:actor.id, importado:itens, importado_em:quando, importado_arquivo:arquivo });
  }
  for (let i = 0; i < novos.length; i += 200)
@@ -160,17 +160,34 @@ async function importarRomaneios(actor, loja, body){
  return { sucesso:true, criados:novos.length, atualizados, ignorados };
 }
 
-/** V106: pendente importado → "abrindo" (o programa do PC abre no Procfit), com os volumes informados. */
+/* V118: fila de romaneios. Com uma conferência no Procfit (ATIVAS), o próximo entra como "fila": o celular já bipa
+ * os itens dele e o programa do PC o abre sozinho quando a atual terminar (o mais antigo primeiro). */
+export const FILA = 'fila';
+const EM_ANDAMENTO = [FILA, ...ATIVAS];
+export const ITEM_TENTATIVAS = 10;
+const conflitoUnico = e => e?.status === 409 && !/mudou de situação/.test(e.message || '');
+async function jaEmAndamento(loja, romaneio, exceto){
+ const r = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, romaneio:`eq.${romaneio}`, situacao:`in.(${EM_ANDAMENTO.join(',')})`,
+  ...(exceto ? { id:`neq.${exceto}` } : {}), select:'situacao' });
+ if (r) throw bad(`O romaneio ${romaneio} já está ${r.situacao === FILA ? 'na fila' : 'em andamento'}.`, 409);
+}
+
+/** V106: pendente importado → "abrindo" (o programa do PC abre no Procfit), com os volumes informados.
+ * V118: com outra conferência em andamento, entra na fila em vez de ser recusado. */
 async function iniciarPendente(actor, loja, c, volumesInformados){
  const volumes = Number(volumesInformados);
  if (!Number.isInteger(volumes) || volumes < 1 || volumes > 9999) throw bad('Volumes: informe de 1 a 9999.', 422);
+ await jaEmAndamento(loja, c.romaneio, c.id);
  const ativa = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${ATIVAS.join(',')})`, select:'romaneio' });
- if (ativa) throw bad(`Já existe uma conferência em andamento (romaneio ${ativa.romaneio}). Finalize ou cancele antes.`, 409);
- let r;
- try { r = await mudar(loja, c.id, ['pendente'], { situacao:'abrindo', volumes, mensagem:null, criado_em:agora(), criado_por:actor.id }); }
- catch (e) { if (e.status === 409 && !/mudou de situação/.test(e.message)) throw bad('Já existe uma conferência em andamento nesta loja.', 409); throw e; }
- await audit(actor, 'romaneio_iniciar', { romaneio:c.romaneio, volumes, importado:true });
- return { sucesso:true, conferencia:r };
+ const dados = { volumes, mensagem:null, criado_em:agora(), criado_por:actor.id };
+ let r = null;
+ if (!ativa){
+  try { r = await mudar(loja, c.id, ['pendente'], { ...dados, situacao:'abrindo' }); }
+  catch (e) { if (!conflitoUnico(e)) throw e; }      // outro celular abriu uma no mesmo instante: vai para a fila
+ }
+ if (!r) r = await mudar(loja, c.id, ['pendente'], { ...dados, situacao:FILA });
+ await audit(actor, 'romaneio_iniciar', { romaneio:c.romaneio, volumes, importado:true, fila:r.situacao === FILA });
+ return { sucesso:true, conferencia:r, fila:r.situacao === FILA };
 }
 
 // ---------------------------------------------------------------- V108: Gerar nota (Geração de Notas do Faturamento do Depósito)
@@ -218,7 +235,10 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   ]);
   const ativa = lista.find(c => ATIVAS.includes(c.situacao)) || null;
   const [itens, importadoAtiva] = ativa ? await Promise.all([itensDe(ativa.id), comEans(ativa.importado)]) : [[], null];
-  const feitas = lista.filter(c => !ATIVAS.includes(c.situacao) && c.situacao !== 'pendente');
+  // V118: romaneios na fila (mais antigo primeiro), cada um com seus itens já bipados.
+  const fila = await Promise.all(lista.filter(c => c.situacao === FILA).sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)))
+   .map(async c => ({ ...c, importado:await comEans(c.importado), itens:await itensDe(c.id) })));
+  const feitas = lista.filter(c => !EM_ANDAMENTO.includes(c.situacao) && c.situacao !== 'pendente');
   const contagem = await (async () => {
    const ids = feitas.map(c => c.id);
    if (!ids.length) return {};
@@ -232,7 +252,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   const resumo = c => ({ importado_itens:Array.isArray(c.importado) ? c.importado.length : 0,
    com_validade:validades(c).length, validade_mais_proxima:validades(c)[0] || null,
    importado_unidades:Array.isArray(c.importado) ? c.importado.reduce((s, x) => s + Number(x.quantidade || 0), 0) : 0 });
-  return { sucesso:true, agente:estadoAgente(agente), ativa:ativa ? { ...ativa, importado:importadoAtiva, itens } : null,
+  return { sucesso:true, agente:estadoAgente(agente), ativa:ativa ? { ...ativa, importado:importadoAtiva, itens } : null, fila,
    notas:notas.filter(n => NOTA_ATIVAS.includes(n.situacao) || n.situacao === 'lancada' || Date.now() - Date.parse(n.criado_em) < 86400000),
    pendentes:lista.filter(c => c.situacao === 'pendente').map(c => ({ id:c.id, romaneio:c.romaneio, situacao:c.situacao,
     importado_em:c.importado_em, criado_em:c.criado_em, ...resumo(c) }))
@@ -274,21 +294,32 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   const romaneio = norm(body.romaneio), volumes = Number(body.volumes);
   if (!/^\d{1,20}$/.test(romaneio)) throw bad('Informe o número do romaneio (somente números).', 422);
   if (!Number.isInteger(volumes) || volumes < 1 || volumes > 9999) throw bad('Volumes: informe de 1 a 9999.', 422);
-  const ativa = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${ATIVAS.join(',')})`, select:'romaneio' });
-  if (ativa) throw bad(`Já existe uma conferência em andamento (romaneio ${ativa.romaneio}). Finalize ou cancele antes.`, 409);
   // Digitou o número de um romaneio importado: usa a lista dele (confere o código interno ao bipar).
   const pendente = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, romaneio:`eq.${romaneio}`, situacao:'eq.pendente', limpo_em:'is.null' });
   if (pendente) return iniciarPendente(actor, loja, pendente, volumes);
-  let criada;
-  try { criada = await db('romaneio_conferencias', { method:'POST', body:{ loja_id:loja, romaneio, volumes, criado_por:actor.id }, prefer:'return=representation' }); }
-  catch (e) { if (e.status === 409) throw bad('Já existe uma conferência em andamento nesta loja.', 409); throw e; }
-  await audit(actor, 'romaneio_iniciar', { romaneio, volumes });
-  return { sucesso:true, conferencia:criada[0] };
+  await jaEmAndamento(loja, romaneio);
+  // V118: com uma conferência no Procfit, o novo romaneio entra na fila (antes era recusado).
+  const ativa = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${ATIVAS.join(',')})`, select:'romaneio' });
+  const criar = situacao => db('romaneio_conferencias', { method:'POST', prefer:'return=representation',
+   body:{ loja_id:loja, romaneio, volumes, criado_por:actor.id, situacao, criado_em:agora() } });
+  let criada = null;
+  if (!ativa){
+   try { criada = await criar('abrindo'); }
+   catch (e) { if (!conflitoUnico(e)) throw e; }      // outro celular abriu uma no mesmo instante: vai para a fila
+  }
+  if (!criada){
+   try { criada = await criar(FILA); }
+   catch (e) { if (conflitoUnico(e)) throw bad(`O romaneio ${romaneio} já está na fila ou em andamento.`, 409); throw e; }
+  }
+  const naFila = criada[0].situacao === FILA;
+  await audit(actor, 'romaneio_iniciar', { romaneio, volumes, fila:naFila });
+  return { sucesso:true, conferencia:criada[0], fila:naFila };
  }
 
  if (pathname === '/romaneios/itens' && req.method === 'POST'){
   const c = await conferencia(loja, body.conferencia_id);
-  if (!['abrindo','aberta'].includes(c.situacao)) throw bad('Esta conferência não recebe mais itens.', 409);
+  if (![FILA,'abrindo','aberta'].includes(c.situacao)) throw bad('Esta conferência não recebe mais itens.', 409);
+  if (c.finalizar_pedido_em) throw bad('A finalização deste romaneio já foi pedida: ele não recebe mais itens.', 409);
   const { modo, codigo } = modoDoCodigo(body.codigo);
   const quantidade = Number(body.quantidade);
   if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > 999999) throw bad('Quantidade: informe um número inteiro de 1 a 999999.', 422);
@@ -315,21 +346,28 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
     codigo_interno = certo.codigo_interno; descricao = certo.descricao || lista.get(codigoInterno(certo.codigo_interno))?.descricao || descricao;
    }
   }
-  for (let tentativa = 0; tentativa < 3; tentativa++){
+  // V118: vários celulares bipando juntos disputam o próximo número (seq). Tenta até 10 vezes, com uma espera
+  // curta e aleatória entre as tentativas (antes eram 3 e o erro técnico "duplicate" chegava ao celular).
+  for (let tentativa = 0; tentativa < ITEM_TENTATIVAS; tentativa++){
    const ultimo = await one('romaneio_itens', { conferencia_id:`eq.${c.id}`, select:'seq', order:'seq.desc' });
    try {
     const r = await db('romaneio_itens', { method:'POST', prefer:'return=representation', body:{
      conferencia_id:c.id, loja_id:loja, seq:(ultimo?.seq || 0) + 1, modo, codigo, quantidade, lote, validade, codigo_interno, descricao, criado_por:actor.id } });
     return { sucesso:true, item:r[0], semCadastro:modo === 'F2' && !descricao };
-   } catch (e) { if (e.status !== 409 || tentativa === 2) throw e; }   // dois celulares ao mesmo tempo: tenta o próximo número
+   } catch (e) {
+    if (e.status !== 409) throw e;
+    await new Promise(ok => setTimeout(ok, 20 + Math.random() * (40 + tentativa * 40)));
+   }
   }
+  throw bad('Muitos itens chegaram ao mesmo tempo e este não foi gravado. Bipe de novo.', 409);
  }
 
  if (pathname === '/romaneios/itens' && req.method === 'DELETE'){
   const itemId = id(body.id, 'Item');
-  const r = await db('romaneio_itens', { method:'PATCH', params:{ id:`eq.${itemId}`, loja_id:`eq.${loja}`, situacao:'eq.pendente' },
+  // V118: item com erro também sai (para ser bipado de novo); item já lançado no Procfit não.
+  const r = await db('romaneio_itens', { method:'PATCH', params:{ id:`eq.${itemId}`, loja_id:`eq.${loja}`, situacao:'in.(pendente,erro)' },
    body:{ situacao:'cancelado', processado_em:agora() }, prefer:'return=representation' });
-  if (!r?.length) throw bad('Só dá para retirar um item que ainda não foi lançado no Procfit.', 409);
+  if (!r?.length) throw bad('Só dá para retirar um item que ainda não foi lançado no Procfit (Enviando ou Erro).', 409);
   return { sucesso:true };
  }
 
@@ -343,13 +381,16 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
 
  if (pathname === '/romaneios/finalizar' && req.method === 'POST'){
   const c = await conferencia(loja, body.conferencia_id);
-  if (c.situacao !== 'aberta') throw bad(c.situacao === 'abrindo' ? 'Aguarde o Procfit abrir a conferência.' : 'A conferência não está aberta.', 409);
+  // V118: na fila ou abrindo, a finalização fica pedida: o programa finaliza logo depois de abrir e lançar os itens.
+  if (![FILA,'abrindo','aberta'].includes(c.situacao)) throw bad('A conferência não está aberta.', 409);
+  if (c.finalizar_pedido_em) throw bad('A finalização deste romaneio já foi pedida.', 409);
   const itens = await itensDe(c.id);
   if (itens.some(i => i.situacao === 'erro')) throw bad('Há item com erro. Reenvie ou retire o item antes de finalizar.', 409);
   if (!itens.some(i => ['pendente','lancado'].includes(i.situacao))) throw bad('Registre pelo menos um item antes de finalizar.', 422);
-  await mudar(loja, c.id, ['aberta'], { situacao:'finalizando', finalizar_pedido_em:agora() });
-  await audit(actor, 'romaneio_finalizar_pedido', { romaneio:c.romaneio });
-  return { sucesso:true };
+  const quando = agora();
+  await mudar(loja, c.id, [c.situacao], c.situacao === 'aberta' ? { situacao:'finalizando', finalizar_pedido_em:quando } : { finalizar_pedido_em:quando });
+  await audit(actor, 'romaneio_finalizar_pedido', { romaneio:c.romaneio, antecipado:c.situacao !== 'aberta' });
+  return { sucesso:true, antecipado:c.situacao !== 'aberta' };
  }
 
  if (pathname === '/romaneios/retomar' && req.method === 'POST'){
@@ -367,11 +408,13 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
    await audit(actor, 'romaneio_cancelar_pendente', { romaneio:c.romaneio });
    return { sucesso:true };
   }
-  if (!ATIVAS.includes(c.situacao)) throw bad('Esta conferência já terminou.', 409);
+  if (!EM_ANDAMENTO.includes(c.situacao)) throw bad('Esta conferência já terminou.', 409);
   // V115: cancelar não deixa o romaneio "Cancelado": ele volta para os pendentes (com a lista importada, se houver,
   // e sem os itens bipados) para ser conferido de novo. A conferência antiga some do histórico, mas ainda pede o X no Procfit.
-  await mudar(loja, c.id, ATIVAS, { situacao:'cancelada', mensagem:FECHAR_MSG, limpo_em:agora() });
-  await db('romaneio_itens', { method:'PATCH', params:{ conferencia_id:`eq.${c.id}`, situacao:'eq.pendente' }, body:{ situacao:'cancelado' } });
+  // V118: um romaneio na fila nunca foi ao Procfit: não pede o X.
+  const naFila = c.situacao === FILA;
+  await mudar(loja, c.id, [c.situacao], { situacao:'cancelada', mensagem:naFila ? 'Cancelado na fila (não foi ao Procfit).' : FECHAR_MSG, limpo_em:agora() });
+  await db('romaneio_itens', { method:'PATCH', params:{ conferencia_id:`eq.${c.id}`, situacao:'in.(pendente,erro)' }, body:{ situacao:'cancelado' } });
   let voltouPendente = true;
   try {
    await db('romaneio_conferencias', { method:'POST', prefer:'return=minimal', body:{ loja_id:loja, romaneio:c.romaneio, volumes:c.volumes || 1,
@@ -467,7 +510,15 @@ export async function romaneiosAgente(req, pathname, body){
   const fNota = await one('romaneio_notas', { loja_id:`eq.${loja}`, situacao:'eq.cancelada', mensagem:`eq.${FECHAR_MSG}`,
    atualizado_em:`gte.${desde()}`, order:'atualizado_em.asc', select:'id' });
   if (fNota) return { sucesso:true, acao:'fechar', ativa:false, fechar:{ alvo:'nota', id:fNota.id } };
-  const conf = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${ATIVAS.join(',')})`, order:'criado_em.asc' });
+  let conf = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${ATIVAS.join(',')})`, order:'criado_em.asc' });
+  if (!conf){
+   // V118: nada no Procfit → o mais antigo da fila passa a "abrindo" (antes da nota: romaneio tem prioridade).
+   const prox = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`eq.${FILA}`, order:'criado_em.asc' });
+   if (prox){
+    try { conf = await mudar(loja, prox.id, [FILA], { situacao:'abrindo', mensagem:null }); }
+    catch (e) { if (e.status !== 409) throw e; return { sucesso:true, acao:'nada', ativa:true }; }   // outra consulta já abriu
+   }
+  }
   // V103: "ativa" diz ao programa se ainda há conferência em andamento (ele bloqueia o PC enquanto houver).
   if (!conf){
    // V108: sem conferência em andamento, a nota na fila vai para a tela de Geração de Notas.
@@ -543,7 +594,8 @@ export async function romaneiosAgente(req, pathname, body){
   if (acao === 'abrir'){
    const numero = norm(body.procfit_conferencia);
    if (!/^\d{1,20}$/.test(numero)) throw bad('Número da conferência do Procfit inválido.', 422);
-   await mudar(loja, conf.id, ['abrindo'], { situacao:'aberta', procfit_conferencia:numero, mensagem:null, ...extra });
+   // V118: finalização pedida enquanto estava na fila/abrindo → já fica "finalizando" (itens pendentes saem antes).
+   await mudar(loja, conf.id, ['abrindo'], { situacao:conf.finalizar_pedido_em ? 'finalizando' : 'aberta', procfit_conferencia:numero, mensagem:null, ...extra });
    return { sucesso:true };
   }
   if (acao === 'item'){

@@ -1194,3 +1194,8 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 .rom-login-card[hidden]{display:none!important}
 .rom-login-card{border:2px solid #f59e0b;background:#fffbeb}
 .rom-login-card .rom-form{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+/* V118: fila de romaneios e lista importada sem os conferidos */
+.rom-trocar{margin:0 0 10px;flex-wrap:wrap}
+.rom-proximo{margin-top:14px;border-top:1px dashed #cbd5e1;padding-top:10px}
+.rom-proximo>summary{cursor:pointer;padding:6px 0}
+.rom-conferidos{margin-left:10px;font-size:.85em;padding:4px 10px;vertical-align:middle}

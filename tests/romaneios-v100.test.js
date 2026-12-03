@@ -23,8 +23,9 @@ function ambiente({perfil='admin',ativa=null,itens=[],agente=true,nota=null}={})
   if(table==='romaneio_conferencias'){
    if(method==='GET'){const s=q.get('situacao');   // respeita o filtro de situação (eq./in./neq.)
     const bate=!ativa?false:!s?true:s.startsWith('eq.')?ativa.situacao===s.slice(3):s.startsWith('neq.')?ativa.situacao!==s.slice(4):s.startsWith('in.(')?s.slice(4,-1).split(',').includes(ativa.situacao):true;
-    data=bate?[ativa]:[];}
-   else if(method==='POST')data=[{id:CONF,...body,situacao:'abrindo'}];
+    const rom=q.get('romaneio');   // V118: respeita o filtro por número de romaneio (eq.)
+    data=bate&&(!rom||!rom.startsWith('eq.')||rom===`eq.${ativa.romaneio}`)?[ativa]:[];}
+   else if(method==='POST')data=[{id:CONF,situacao:'abrindo',...body}];
    else data=ativa?[{...ativa,...body}]:[];
   }
   if(table==='romaneio_itens'){
@@ -72,7 +73,7 @@ test('V100: só o conferente (admin) usa a tela; funcionário recebe 403',async(
  const e=ambiente({perfil:'funcionario'});try{const r=await e.call('romaneios');assert.equal(r.statusCode,403);}finally{e.close();}
 });
 
-test('V100: iniciar conferência valida romaneio/volumes e recusa uma segunda em andamento',async()=>{
+test('V100/V118: iniciar conferência valida romaneio/volumes; com outra em andamento a nova entra na fila',async()=>{
  let e=ambiente();try{
   assert.equal((await e.call('romaneios','POST',{romaneio:'22A',volumes:1})).statusCode,422);
   assert.equal((await e.call('romaneios','POST',{romaneio:'22966802',volumes:0})).statusCode,422);
@@ -82,7 +83,11 @@ test('V100: iniciar conferência valida romaneio/volumes e recusa uma segunda em
   assert.deepEqual({romaneio:ins.body.romaneio,volumes:ins.body.volumes,loja_id:ins.body.loja_id},{romaneio:'22966802',volumes:1,loja_id:'151'});
  }finally{e.close();}
  e=ambiente({ativa:conf('aberta')});try{
-  const r=await e.call('romaneios','POST',{romaneio:'1',volumes:1});assert.equal(r.statusCode,409);assert.match(r.data.mensagem,/22966802/);
+  const r=await e.call('romaneios','POST',{romaneio:'1',volumes:1});
+  assert.equal(r.statusCode,200,r.data?.mensagem);assert.equal(r.data.fila,true);
+  assert.equal(e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='POST').at(-1).body.situacao,'fila');
+  const dup=await e.call('romaneios','POST',{romaneio:'22966802',volumes:1});
+  assert.equal(dup.statusCode,409);assert.match(dup.data.mensagem,/22966802 já está em andamento/);
  }finally{e.close();}
 });
 
