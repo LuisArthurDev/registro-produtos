@@ -45,6 +45,16 @@ test('V127: Fórmula Especial bloqueia qualquer EAN do mesmo Código Interno', (
   assert.equal(b({ ean:'7890000000000', codigoInterno:'111' }), false);
 });
 
+test('V127: duplicados já lançados no Queima — EANs do mesmo código e EAN com/sem zeros são o mesmo item', async () => {
+  const { agruparDuplicadosQueima } = await import('../api/index.js');
+  const R = (id, extra) => ({ id, estado:'pendente', criado_em:id, lote:'L1', validade:'2027-01-10', ...extra });
+  const porCodigo = agruparDuplicadosQueima([R('1', { codigo_interno:'97362', ean:'7891111111111' }), R('2', { codigo_interno:'097362', ean:'7892222222222' })]);
+  assert.equal(porCodigo.length, 1);
+  const porEan = agruparDuplicadosQueima([R('1', { codigo_interno:null, ean:'07891111111111' }), R('2', { codigo_interno:null, ean:'7891111111111' })]);
+  assert.equal(porEan.length, 1);
+  assert.equal(agruparDuplicadosQueima([R('1', { codigo_interno:'97362' }), R('2', { codigo_interno:'97362', lote:'L2' })]).length, 0);
+});
+
 test('V127: impressão da Retirada de Loja sem o campo Carimbo Loja', () => {
   const fonte = readFileSync(new URL('../public/assets/telas/romaneios.js', import.meta.url), 'utf8');
   assert.doesNotMatch(fonte, /Carimbo Loja/);

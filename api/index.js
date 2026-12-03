@@ -1201,7 +1201,8 @@ export function agruparDuplicadosQueima(registros,codigoPorEan=new Map()){
   const lote=String(r.lote??'').trim().toUpperCase();
   if(!lote||!r.validade||!['pendente','aprovado'].includes(r.estado))continue;
   const codigo=semZeros(r.codigo_interno)||semZeros(codigoPorEan.get(r.ean));
-  const produto=codigo?'cod:'+codigo:(r.ean?'ean:'+r.ean:'');
+  // V127: sem código, o EAN é comparado sem zeros à esquerda (07891… = 7891…).
+  const produto=codigo?'cod:'+codigo:(semZeros(r.ean)?'ean:'+semZeros(r.ean):'');
   if(!produto)continue;
   const chave=[produto,lote,r.validade].join('|');
   if(!grupos.has(chave))grupos.set(chave,[]);
