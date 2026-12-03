@@ -502,7 +502,7 @@ export function telaRomaneios(ctx, ...args) {
    const b = e.target.closest('[data-rom-nota]'); if (!b || b.disabled) return;
    const tipo = b.dataset.romNota;
    if (tipo === 'cancelar' && !await confirmDialog('Cancelar nota','Cancelar esta nota no site? Os romaneios voltam a poder entrar em outra nota e o programa do PC aperta o X (Cancelar) na Geração de Notas do Procfit.')) return;
-   if (tipo === 'retomar' && !await confirmDialog('Tentar de novo','O programa vai fazer tudo de novo (Ctrl+I e todos os romaneios). Antes, descarte no Procfit o registro que ficou pela metade. Continuar?')) return;
+   if (tipo === 'retomar' && !await confirmDialog('Tentar de novo','O programa vai fazer tudo de novo: aperta o X (Cancelar) no registro que ficou pela metade, depois Ctrl+I e todos os romaneios. Se a nota já foi gravada no Procfit, cancele aqui em vez de tentar de novo. Continuar?')) return;
    // V122: o PC não conseguiu ler o Depósito Faturamento → pede aqui (vai no formulário de retirada).
    let deposito;
    if (tipo === 'concluir' && !(dados?.notas || []).find(x => x.id === b.dataset.id)?.deposito_faturamento){
