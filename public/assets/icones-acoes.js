@@ -54,6 +54,7 @@ export function detectarAcao(label,button){
  if(has('procfit'))return 'barcode';
  if(has('ocultar','esconder','hide'))return 'eye-off';
  if(has('restaurar','reexibir','mostrar secao','mostrar seção'))return 'repeat';
+ if(t.startsWith('mostrar'))return 'eye';                 // V120: "Mostrar conferidos (N)"
  if(has('gerenciar'))return 'board';
  if(has('excluir','exclusao','delet','remover','remove','apagar','delete','inativar'))return 'delete';
  if(has('editar','edit','corrigir','alterar nome','rename'))return 'edit';

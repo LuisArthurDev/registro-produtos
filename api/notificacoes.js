@@ -51,7 +51,10 @@ async function enviarOneSignal(payload){
       res.status===429?'Limite de envios atingido, tente novamente mais tarde.':'Consulte o status do serviço OneSignal.';
     throw falha(`OneSignal HTTP ${res.status}. ${orientacao}`,res.status===429?503:502);
   }
-  if(!body.id||body.recipients===0)throw falha('Assinatura sem destinatário ativo no OneSignal. O aparelho deve reativar as notificações.',422);
+  if(!body.id||body.recipients===0){
+    const e=falha('Assinatura sem destinatário ativo no OneSignal. O aparelho deve reativar as notificações.',422);
+    e.semDestinatario=true;throw e;      // V120: inscrição morta (permissão retirada, dados do navegador apagados…)
+  }
   return body.id;
 }
 
@@ -103,7 +106,7 @@ export async function tratarNotificacoes(req,{pathname,body,query,db,rows,one,au
       totalPorLoja.set(loja,(totalPorLoja.get(loja)||0)+1);
       geralTotal++;
     }
-    let enviados=0,pulados=0,falhas=0;
+    let enviados=0,pulados=0,falhas=0,desativados=0;
     const falhasDetalhadas=[];
     const registrarFalha=(indice,etapa,err)=>{
       falhas++;
@@ -133,7 +136,14 @@ export async function tratarNotificacoes(req,{pathname,body,query,db,rows,one,au
           headings:{pt:titulo,en:titulo},contents:{pt:mensagem,en:mensagem}});
         enviados++;
       }catch(err){
-        registrarFalha(indice,'onesignal',err);
+        // V120: inscrição morta no OneSignal não é falha do envio: o aparelho é desativado aqui e deixa de ser
+        // tentado todo dia. Volta sozinho quando a pessoa reativar as notificações no app (o cadastro põe ativo=true).
+        if(err?.semDestinatario){
+          desativados++;
+          console.warn(`[Aviso 8h] aparelho #${indice}: inscrição sem destinatário no OneSignal; desativado até reativar as notificações.`);
+          try{await db('push_dispositivos',{method:'PATCH',params:{id:`eq.${dev.id}`},body:{ativo:false,atualizado_em:new Date().toISOString()}});}
+          catch(erroDb){registrarFalha(indice,'desativar_aparelho',erroDb);}
+        }else registrarFalha(indice,'onesignal',err);
         try{await db('notificacao_envios',{method:'PATCH',params:{id:`eq.${reservation}`},
           body:{situacao:'falhou',erro_resumo:String(err?.message||'Falha de envio').slice(0,200),atualizado_em:new Date().toISOString()}});}
         catch(erroDb){console.error('[Aviso 8h] não foi possível registrar falha:',String(erroDb?.message).slice(0,140));}
@@ -152,7 +162,7 @@ export async function tratarNotificacoes(req,{pathname,body,query,db,rows,one,au
       if(!gravado)console.error(`[Aviso 8h] aparelho #${indice}: OneSignal aceitou o envio, mas o histórico de envio não pôde ser confirmado.`);
     };
     for(let i=0;i<approved.length;i+=5)await Promise.all(approved.slice(i,i+5).map((dev,j)=>processar(dev,i+j+1)));
-    return {sucesso:falhas===0,janela,aparelhos:approved.length,enviados,pulados,falhas,falhasDetalhadas};
+    return {sucesso:falhas===0,janela,aparelhos:approved.length,enviados,pulados,falhas,desativados,falhasDetalhadas};
   }
 
   const {actor,sessao}=await authenticate(req);
