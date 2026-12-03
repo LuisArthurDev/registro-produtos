@@ -1199,3 +1199,4 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 .rom-proximo{margin-top:14px;border-top:1px dashed #cbd5e1;padding-top:10px}
 .rom-proximo>summary{cursor:pointer;padding:6px 0}
 .rom-conferidos{margin-left:10px;font-size:.85em;padding:4px 10px;vertical-align:middle}
+.rom-conferidos:disabled{opacity:.45;cursor:not-allowed}

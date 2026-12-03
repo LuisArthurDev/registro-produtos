@@ -1,7 +1,8 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V118** (dezembro/2026).
+Versão atual: **V120** (dezembro/2026).
+- **V120:** o botão "Mostrar conferidos (N)" da Lista importada aparece sempre; fica desabilitado (apagado) enquanto nenhum produto foi conferido.
 - **V118:** fila de romaneios. Com uma conferência em andamento, "Conferir"/"Iniciar" coloca o próximo romaneio **na fila**: o celular já bipa os itens dele (e pode pedir a finalização), e o programa do PC o abre sozinho quando a conferência atual termina. Dois logins iniciando ao mesmo tempo não são mais recusados. Bipes em rajada não falham mais ("duplicate seq"). Item com erro pode ser **excluído** para bipar de novo. Na conferência, a Lista importada esconde os produtos já bipados (botão "Mostrar conferidos"). Inclui a SQL 054.
 - **V117:** login do Procfit pelo site. Quando o Conector v8.13 abre o Procfit e cai na tela de login, a aba Romaneios mostra o quadro "O Procfit pediu login" (usuário e senha). A senha fica cifrada (AES-256-GCM) no máximo 3 minutos e é apagada assim que o programa do PC a busca. Inclui a SQL 053. O conector também abre sozinho, pela aba Funções, a "Conferencia de Rom. Transf (Checkout)" e a "Geracao de Notas" que faltarem.
 - **V112:** em Romaneios, "Ver itens" (Pendentes e Histórico) abre um modal na tela em vez de um quadro embaixo da tabela.

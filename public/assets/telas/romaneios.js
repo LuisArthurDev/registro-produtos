@@ -275,7 +275,7 @@ export function telaRomaneios(ctx, ...args) {
    const visiveis = linhas.filter(Boolean);
    const conferidos = ocultavel ? importado.filter(x => { const k = codigoInterno(x.codigo_interno), q = Number(x.quantidade || 0);
     return !soma.erro.get(k) && q > 0 && (soma.lancado.get(k) || 0) + (soma.pendente.get(k) || 0) === q; }).length : 0;
-   const botao = ocultavel && conferidos ? ` <button type="button" class="btn-outline rom-conferidos" data-rom-conferidos>${mostrarConferidos ? 'Ocultar conferidos' : `Mostrar conferidos (${conferidos})`}</button>` : '';
+   const botao = ocultavel ?` <button type="button" class="btn-outline rom-conferidos" data-rom-conferidos${conferidos ? '' : ' disabled title="Nenhum produto conferido ainda"'}>${mostrarConferidos ? 'Ocultar conferidos' : `Mostrar conferidos (${conferidos})`}</button>` : '';
    return `<h3>Lista importada · ${bipado} de ${total} unidade(s) conferida(s) no Procfit${botao}</h3>` +
     (ocultos && !visiveis.length ? '<div class="notice">Todos os produtos da lista já foram bipados. ✔</div>'
      : table(['Cód. interno','EAN','Descrição', ...(temValidade ? ['Validade'] : []), 'Quantidade','No Procfit','Situação'], visiveis));
