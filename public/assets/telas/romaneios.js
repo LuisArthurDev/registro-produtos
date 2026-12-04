@@ -181,7 +181,7 @@ export function telaRomaneios(ctx, ...args) {
   const formItem = () => `<form id="rom-item" class="rom-form rom-form-item" autocomplete="off">
    <label class="rom-field rom-qtd">Quantidade<input name="quantidade" type="number" inputmode="numeric" min="1" max="999999" step="1" value="1" required></label>
    <label class="rom-field rom-codigo">Código (EAN, cód. interno ou etiqueta L…)<span class="input-with-button"><input name="codigo" inputmode="text" maxlength="20" required placeholder="Bipe aqui"><button type="button" class="btn-outline" id="rom-scan" title="Ler pela câmera" aria-label="Ler pela câmera">📷</button></span></label>
-   <label class="rom-field rom-lote" data-rom-f2>Lote<input name="lote" maxlength="100"></label>
+   <label class="rom-field rom-lote" data-rom-f2>Lote <small class="footer-hint">(opcional)</small><input name="lote" maxlength="100"></label>
    <button class="primary rom-submit" type="submit">Adicionar item</button>
    <p id="rom-produto" class="footer-hint rom-full"></p></form>`;
 
@@ -565,7 +565,7 @@ export function telaRomaneios(ctx, ...args) {
    if (!item) return;
    const codigo = item.elements.codigo, f2 = [...item.querySelectorAll('[data-rom-f2]')];
    const ajustar = () => { const etiqueta = modoDoCodigo(codigo.value)==='F1';
-    f2.forEach(l=>{l.hidden=etiqueta;l.querySelector('input').required=!etiqueta;});
+    f2.forEach(l=>{l.hidden=etiqueta;l.querySelector('input').required=false;});   // V136: lote opcional
     $('#rom-produto').textContent = etiqueta ? 'Etiqueta: o Procfit preenche produto e lote (F1).' : ''; $('#rom-produto').classList.remove('danger-text'); };
    codigo.addEventListener('input', ajustar);
    // Leitor de mão: o ENTER do bipe vai para o lote (EAN) ou envia direto (etiqueta).

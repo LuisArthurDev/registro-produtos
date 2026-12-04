@@ -193,9 +193,10 @@ async function validarItem(c, body){
  if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > 999999) throw bad('Quantidade: informe um número inteiro de 1 a 999999.', 422);
  let lote = null, validade = null, codigo_interno = null, descricao = null;
  if (modo === 'F2'){
-  lote = norm(body.lote); validade = norm(body.validade) || null;
-  if (!lote || lote.length > 100) throw bad('Informe o lote (até 100 caracteres).', 422);
-  if (/[\t\r\n]/.test(lote)) throw bad('Lote não pode ter TAB ou quebra de linha.', 422);
+  // V136: lote opcional (produto sem lote: o programa do PC deixa a célula Lote vazia).
+  lote = norm(body.lote) || null; validade = norm(body.validade) || null;
+  if (lote && lote.length > 100) throw bad('Lote: até 100 caracteres.', 422);
+  if (lote && /[\t\r\n]/.test(lote)) throw bad('Lote não pode ter TAB ou quebra de linha.', 422);
   // Opcional: o Procfit costuma completar a validade pelo lote. Se vier, o programa digita ddmmaaaa.
   if (validade && !dataValida(validade)) throw bad('Validade inválida.', 422);
   if (interno){

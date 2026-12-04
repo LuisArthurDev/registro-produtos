@@ -91,9 +91,9 @@ test('V100/V118: iniciar conferência valida romaneio/volumes; com outra em anda
  }finally{e.close();}
 });
 
-test('V100: item F2 exige lote (validade opcional) e puxa o produto do catálogo; etiqueta F1 vai sem lote',async()=>{
+test('V100/V136: item F2 com lote opcional (validade opcional) e puxa o produto do catálogo; etiqueta F1 vai sem lote',async()=>{
  const e=ambiente({ativa:conf('aberta')});try{
-  assert.equal((await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'3401399373237',quantidade:1})).statusCode,422,'sem lote');
+  { const s=await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'3401399373237',quantidade:1}); assert.equal(s.statusCode,200,'V136: sem lote é aceito'); assert.equal(e.chamadas.filter(c=>c.table==='romaneio_itens'&&c.method==='POST').at(-1).body.lote,null); }
   assert.equal((await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'3401399373237',quantidade:1,lote:'X',validade:'2027-02-30'})).statusCode,422,'validade inválida');
   const semValidade=await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'3401399373237',quantidade:1,lote:'42192br'});
   assert.equal(semValidade.statusCode,200,semValidade.data?.mensagem);
