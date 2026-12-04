@@ -1019,7 +1019,26 @@ async function proximoAgente(loja){
   }
   if (conf.situacao === 'erro') return { sucesso:true, acao:'nada', ativa:true, pausado:true, mensagem:conf.mensagem };
   const itens = conf.situacao === 'abrindo' ? [] : await itensDe(conf.id);
-  return { sucesso:true, ativa:true, ...proximaAcao(conf, itens) };
+  // V138: conferencia_ativa — o PC precisa saber qual conferência está aberta mesmo sem item (bloquear e sincronizar).
+  return { sucesso:true, ativa:true, ...proximaAcao(conf, itens), conferencia_ativa:{ id:conf.id, romaneio:conf.romaneio,
+   procfit_conferencia:conf.procfit_conferencia || null, situacao:conf.situacao } };
+}
+
+/** V138: itens lançados direto no Procfit (com "Conferir no PC"): o Diverg. lido no PC diz o conferido de cada produto;
+ * o que passar do que o site já lançou vira item "lançado no PC". Devolve { adicionados, a_menos }. */
+export function itensDoPc(esperado, itens){
+ const noSite = new Map();
+ for (const i of itens) if (['lancado','apagar'].includes(i.situacao) && i.codigo_interno){
+  const k = codigoInterno(i.codigo_interno); noSite.set(k, (noSite.get(k) || 0) + Number(i.quantidade || 0));
+ }
+ const adicionados = [], a_menos = [];
+ for (const e of esperado){
+  const k = codigoInterno(e.produto); if (!k) continue;
+  const dif = Math.round(Number(e.conf || 0) - (noSite.get(k) || 0));
+  if (dif > 0) adicionados.push({ codigo_interno:k, descricao:e.descricao || null, quantidade:dif });
+  else if (dif < 0) a_menos.push({ codigo_interno:k, quantidade:-dif });
+ }
+ return { adicionados, a_menos };
 }
 
 export async function romaneiosAgente(req, pathname, body){
@@ -1188,7 +1207,25 @@ export async function romaneiosAgente(req, pathname, body){
   const acao = norm(body.acao), ok = body.sucesso === true, mensagem = norm(body.mensagem).slice(0, 1000) || null;
   const esperado = esperadoValido(body.esperado);
   const extra = esperado ? { esperado, esperado_em:agora() } : {};
-  if (!['abrir','item','finalizar','esperado','apagar','conferencia'].includes(acao)) throw bad('Ação inválida.', 422);
+  if (!['abrir','item','finalizar','esperado','apagar','conferencia','sincronizar'].includes(acao)) throw bad('Ação inválida.', 422);
+  if (acao === 'sincronizar'){
+   // V138: depois de "Bloquear o PC de novo" o PC lê o Diverg.: o que foi lançado direto no Procfit entra no site.
+   if (!esperado) throw bad('Envie a lista do Diverg.', 422);
+   const { adicionados, a_menos } = itensDoPc(esperado, await itensDe(conf.id));
+   for (const a of adicionados){
+    for (let tentativa = 0; tentativa < ITEM_TENTATIVAS; tentativa++){
+     const ultimo = await one('romaneio_itens', { conferencia_id:`eq.${conf.id}`, select:'seq', order:'seq.desc' });
+     try {
+      await db('romaneio_itens', { method:'POST', prefer:'return=minimal', body:{ conferencia_id:conf.id, loja_id:loja,
+       seq:(ultimo?.seq || 0) + 1, modo:'F2', codigo:a.codigo_interno.padStart(8, '0'), quantidade:a.quantidade, lote:null,
+       codigo_interno:a.codigo_interno, descricao:a.descricao, situacao:'lancado', mensagem:'Lançado direto no PC (Procfit).', processado_em:agora() } });
+      break;
+     } catch (e) { if (e.status !== 409 || tentativa === ITEM_TENTATIVAS - 1) throw e; }
+    }
+   }
+   await db('romaneio_conferencias', { method:'PATCH', params:{ id:`eq.${conf.id}` }, body:{ ...extra, atualizado_em:agora() } });
+   return { sucesso:true, adicionados:adicionados.length, unidades:adicionados.reduce((s, a) => s + a.quantidade, 0), a_menos };
+  }
   if (acao === 'conferencia'){
    // V137: depois de um erro o Procfit abriu outra conferência do MESMO romaneio (o conector confere o romaneio na tela).
    const numero = norm(body.procfit_conferencia);
