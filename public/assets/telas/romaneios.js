@@ -79,7 +79,7 @@ export function telaRomaneios(ctx, ...args) {
   <section class="card card-pad rom-card rom-retiradas" id="rom-retiradas" hidden>
    <div class="rom-head"><div><h2>Retirada de Loja</h2>
     <p class="footer-hint">Marque os Depósitos de Faturamento. <strong>Imprimir retirada</strong>: um formulário com os romaneios de todos os marcados.
-     <strong>Imprimir documentos</strong>: Romaneio Inverso + NF-e de cada romaneio, na impressora do PC. Só entra Depósito com a NF-e "104-Lote processado"; os outros ficam em StandBy (nota não gerada).</p></div>
+     <strong>Imprimir documentos</strong>: o PC junta Romaneio Inverso + NF-e de cada romaneio num PDF; você visualiza e depois manda para a impressora do PC. Só entra Depósito com a NF-e "104-Lote processado"; os outros ficam em StandBy (nota não gerada).</p></div>
     <div class="rom-head-actions">
      <button id="rom-ret-todos" class="btn-outline" type="button">Marcar todos</button>
      <button id="rom-ret-imprimir" class="btn-outline" type="button" disabled>Imprimir retirada</button>
@@ -680,8 +680,11 @@ export function telaRomaneios(ctx, ...args) {
   // V122: aba Retiradas (formulário "Retirada de Loja" de cada nota).
   // V129: Depósitos de Faturamento marcados (Retirada de todos / Imprimir documentos de todos).
   const selRet = new Set(); let retDados = null, retTimer = null;
-  const IMP_SIT = { pendente:['Na fila do PC','amber'], imprimindo:['Imprimindo…','amber'], impressa:['Enviada à impressora','green'],
-   erro:['Parada com erro','red'], cancelada:['Cancelada',''] };
+  // V130: duas etapas — o PC junta os documentos num PDF (sem imprimir); a pessoa visualiza e só então manda imprimir.
+  const IMP_SIT = { pendente:['Na fila do PC','amber'], coletando:['Juntando documentos…','amber'], pronta:['Pronto: visualize e imprima','green'],
+   imprimir:['Na fila da impressora','amber'], imprimindo:['Imprimindo…','amber'], impressa:['Enviada à impressora','green'],
+   erro:['Parada com erro','red'], cancelada:['Descartada',''] };
+  const IMP_ANDANDO = ['pendente','coletando','imprimir','imprimindo'];
   function situacaoNfe(n){
    if (n.situacao !== 'concluida') return `${pill('Lançada','amber')}<small class="ret-sit-dica">finalize no Procfit</small>`;
    if (n.nfe_situacao === 'processada') return pill('NF-e processada','green') + (n.nfe_motivo ? `<small class="ret-sit-dica">${H(n.nfe_motivo)}</small>` : '');
@@ -691,13 +694,20 @@ export function telaRomaneios(ctx, ...args) {
   }
   function desenharImpressao(){
    const box = $('#rom-ret-impressao'), i = retDados?.impressao;
-   const recente = i && (['pendente','imprimindo','erro'].includes(i.situacao) || Date.now() - Date.parse(i.atualizado_em || i.criado_em) < 30 * 60000);
+   const recente = i && ([...IMP_ANDANDO, 'pronta', 'erro'].includes(i.situacao) || Date.now() - Date.parse(i.atualizado_em || i.criado_em) < 30 * 60000);
    if (!recente){ box.innerHTML = ''; return; }
    const [t, k] = IMP_SIT[i.situacao] || [i.situacao, ''];
-   box.innerHTML = `<div class="notice rom-aviso"><strong>Imprimir documentos</strong> — ${pill(t, k)} ${(i.notas || []).length} Depósito(s), impressora ${H(i.impressora)}
+   const imps = retDados?.impressoras || [], pronta = i.situacao === 'pronta';
+   const escolher = !pronta ? '' : imps.length
+    ? `<label class="ret-imp-escolha">Impressora<select data-ret-impressora>${imps.map(x => `<option${x === (i.impressora || retDados.impressora_padrao) ? ' selected' : ''}>${H(x)}</option>`).join('')}</select></label>`
+    : '<small>O programa do PC ainda não mandou a lista de impressoras: ligue o Conector e toque em Atualizar.</small>';
+   box.innerHTML = `<div class="notice rom-aviso"><strong>Documentos</strong> — ${pill(t, k)} ${(i.notas || []).length} Depósito(s)${i.paginas ? `, ${H(i.paginas)} página(s)` : ''}${i.impressora && !pronta ? `, impressora ${H(i.impressora)}` : ''}
     ${i.progresso ? `<br><small>${H(i.progresso)}</small>` : ''}${i.mensagem ? `<br><small>${H(i.mensagem)}</small>` : ''}
-    <div class="ret-acoes">${i.situacao === 'erro' ? `<button type="button" class="btn-outline" data-ret-imp="retomar" data-id="${H(i.id)}">Tentar de novo</button>` : ''}
-    ${['pendente','erro'].includes(i.situacao) ? `<button type="button" class="btn-outline" data-ret-imp="cancelar" data-id="${H(i.id)}">Cancelar</button>` : ''}</div></div>`;
+    ${escolher}
+    <div class="ret-acoes">${i.arquivo ? `<button type="button" class="btn-outline" data-ret-imp="ver" data-id="${H(i.id)}" data-icon-keep-label>Visualizar</button>` : ''}
+    ${pronta && imps.length ? `<button type="button" class="primary" data-ret-imp="imprimir" data-id="${H(i.id)}" data-icon-keep-label>Imprimir</button>` : ''}
+    ${i.situacao === 'erro' ? `<button type="button" class="btn-outline" data-ret-imp="retomar" data-id="${H(i.id)}">Tentar de novo</button>` : ''}
+    ${['pendente','pronta','erro'].includes(i.situacao) ? `<button type="button" class="btn-outline" data-ret-imp="cancelar" data-id="${H(i.id)}">Descartar</button>` : ''}</div></div>`;
   }
   function atualizarBotoesRet(){
    const prontos = (retDados?.retiradas || []).filter(n => n.pronta);
@@ -730,27 +740,26 @@ export function telaRomaneios(ctx, ...args) {
       </div></td></tr>`));
     desenharImpressao(); atualizarBotoesRet();
     // Enquanto o PC verifica uma NF-e ou imprime, a lista se atualiza sozinha.
-    const andando = lista.some(n => ['verificar','verificando'].includes(n.nfe_situacao)) || ['pendente','imprimindo'].includes(retDados.impressao?.situacao);
+    const andando = lista.some(n => ['verificar','verificando'].includes(n.nfe_situacao)) || IMP_ANDANDO.includes(retDados.impressao?.situacao);
     if (andando) retTimer = setTimeout(() => { if (!$('#rom-retiradas')?.hidden) carregarRetiradas(); }, 5000);
    } catch (err) { box.innerHTML = `<div class="notice warn">${H(err.message)}</div>`; }
   }
-  /** V129: escolhe a impressora do PC e pede os documentos dos Depósitos `ids` (Romaneio Inverso > NF-e de cada romaneio). */
+  /** V129/V130: pede ao PC que junte os documentos dos Depósitos `ids` (Romaneio Inverso > NF-e de cada romaneio) num PDF.
+   *  Nada vai para a impressora aqui: com o PDF pronto, a pessoa visualiza, escolhe a impressora e aperta Imprimir. */
   function pedirDocumentos(ids){
-   const imps = retDados?.impressoras || [];
    const { d, corpo } = abrirModal('Imprimir documentos', null);
-   if (!imps.length){ corpo.innerHTML = '<div class="notice warn">O programa do PC ainda não mandou a lista de impressoras. Ligue o Conector (versão nova) e toque em Atualizar.</div>'; return; }
    const deps = (retDados.retiradas || []).filter(n => ids.includes(n.id));
    const roms = deps.reduce((s, n) => s + Number(n.romaneios || 0), 0);
    corpo.innerHTML = `<form class="rom-form" id="ret-docs-form">
     <p>${deps.length} Depósito(s) de Faturamento, ${roms} romaneio(s): ${deps.map(n => H(n.deposito_faturamento || '—')).join(', ')}.</p>
-    <p class="footer-hint">O programa do PC abre no Procfit o Romaneio Inverso e a NF-e de cada romaneio, junta tudo na ordem
-     (Romaneio Inverso 1 › NF-e 1 › Romaneio Inverso 2 › NF-e 2…) e manda de uma vez para a impressora. O PC fica bloqueado enquanto isso (uns 20 s por romaneio).</p>
-    <label>Impressora<select name="impressora" required>${imps.map(x => `<option${x === retDados.impressora_padrao ? ' selected' : ''}>${H(x)}</option>`).join('')}</select></label>
-    <div class="ret-acoes"><button type="submit" class="primary">Imprimir</button></div></form>`;
+    <p class="footer-hint">1) O programa do PC abre no Procfit o Romaneio Inverso e a NF-e de cada romaneio e junta tudo num PDF só, na ordem
+     (Romaneio Inverso 1 › NF-e 1 › Romaneio Inverso 2 › NF-e 2…). O PC fica bloqueado enquanto isso (uns 20 s por romaneio).<br>
+     2) Com o PDF pronto aparece aqui <strong>Visualizar</strong>: confira, escolha a impressora e toque em <strong>Imprimir</strong>. Nada é impresso antes disso.</p>
+    <div class="ret-acoes"><button type="submit" class="primary">Juntar documentos</button></div></form>`;
    corpo.querySelector('#ret-docs-form').onsubmit = async e => {
     e.preventDefault(); const btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
-    try { await request('/romaneios/impressoes',{method:'POST',body:{notas:ids, impressora:e.target.impressora.value}});
-     toast('Impressão pedida: o programa do PC vai buscar os documentos no Procfit.'); d.close(); selRet.clear(); }
+    try { await request('/romaneios/impressoes',{method:'POST',body:{notas:ids}});
+     toast('Pedido enviado: o programa do PC vai juntar os documentos do Procfit. Depois é só visualizar e imprimir.'); d.close(); selRet.clear(); }
     catch (err) { toast(err.message,true); btn.disabled = false; return; }
     await carregarRetiradas();
    };
@@ -824,9 +833,26 @@ export function telaRomaneios(ctx, ...args) {
    const imp = e.target.closest('[data-ret-imp]');
    if (imp){
     const tipo = imp.dataset.retImp;
-    if (!await confirmDialog(tipo === 'cancelar' ? 'Cancelar impressão' : 'Tentar de novo',
-     tipo === 'cancelar' ? 'Cancelar esta impressão? Se o PC parou no meio, feche no Procfit a janela que ficou aberta.'
-      : 'O programa do PC vai buscar de novo todos os documentos e imprimir. Continuar?')) return;
+    if (tipo === 'ver'){
+     // Abre a aba já no clique (o navegador não bloqueia) e depois aponta para o link curto do PDF.
+     const w = window.open('', '_blank');
+     try { const r = await request(`/romaneios/impressoes/pdf?id=${encodeURIComponent(imp.dataset.id)}`);
+      if (w) w.location.href = r.url; else window.location.href = r.url; }
+     catch (err) { w?.close(); toast(err.message,true); }
+     return;
+    }
+    if (tipo === 'imprimir'){
+     const impressora = $('#rom-ret-impressao [data-ret-impressora]')?.value;
+     if (!impressora) return toast('Escolha a impressora.',true);
+     if (!await confirmDialog('Imprimir documentos', `Mandar o PDF juntado para a impressora ${impressora}?`)) return;
+     imp.disabled = true;
+     try { await request('/romaneios/impressoes/imprimir',{method:'POST',body:{id:imp.dataset.id, impressora}}); toast('Enviado ao programa do PC para imprimir.'); }
+     catch (err) { toast(err.message,true); }
+     return carregarRetiradas();
+    }
+    if (!await confirmDialog(tipo === 'cancelar' ? 'Descartar documentos' : 'Tentar de novo',
+     tipo === 'cancelar' ? 'Descartar estes documentos (o PDF juntado é apagado; nada é impresso)? Se o PC parou no meio, feche no Procfit a janela que ficou aberta.'
+      : 'O programa do PC vai continuar de onde parou (juntar de novo, ou voltar para você escolher a impressora). Continuar?')) return;
     imp.disabled = true;
     try { await request('/romaneios/impressoes/acao',{method:'POST',body:{id:imp.dataset.id, tipo}}); }
     catch (err) { toast(err.message,true); }

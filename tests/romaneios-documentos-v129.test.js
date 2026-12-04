@@ -34,8 +34,15 @@ function banco(){
   romaneio_impressoes:[]
  };
  const resp=(d,s=200)=>new Response(JSON.stringify(d),{status:s,headers:{'content-type':'application/json'}});
+ const storage=[];
  globalThis.fetch=async(url,opts={})=>{
   const p=new URL(url),t=p.pathname.split('/rest/v1/')[1],m=opts.method||'GET',body=opts.body?JSON.parse(opts.body):null,q=p.searchParams;
+  if(p.pathname.startsWith('/storage/v1/')){
+   const r=p.pathname.slice('/storage/v1/'.length);storage.push([m,r,body,opts.headers||{}]);
+   if(r.startsWith('object/upload/sign/'))return resp({url:'/'+r.replace('upload/sign/','upload/sign/')+'?token=up'});
+   if(r.startsWith('object/sign/'))return resp({signedURL:'/'+r+'?token=ver'});
+   return resp([]);
+  }
   if(t==='sessoes')return resp(q.get('token_hash')===`eq.${sha(TOK)}`?[{token_hash:sha(TOK),usuario_id:ANA,expira_em:'2099-01-01T00:00:00Z',ultima_atividade:new Date().toISOString(),manter_conectado:true,
    usuario:{id:ANA,nome:'ana',loja_id:'151',perfil:'admin',ativo:true}}]:[]);
   const tab=tabelas[t];
@@ -47,7 +54,7 @@ function banco(){
   }
   if(m==='PATCH'){achados.forEach(r=>Object.assign(r,body));return resp(achados);}
   if(m==='POST'){
-   if(t==='romaneio_impressoes'&&tab.some(r=>['pendente','imprimindo','erro'].includes(r.situacao)))return resp({message:'duplicate'},409);
+   if(t==='romaneio_impressoes'&&tab.some(r=>['pendente','coletando','pronta','imprimir','imprimindo','erro'].includes(r.situacao)))return resp({message:'duplicate'},409);
    const r={id:IMP,situacao:'pendente',criado_em:new Date().toISOString(),...body};tab.push(r);return resp([r]);
   }
   return resp(null);
@@ -58,7 +65,7 @@ function banco(){
   const [r,qs]=route.split('?');
   await handler({url:'/api/index.js?route='+r+(qs?'&'+qs:''),method,headers,body},res);return res;
  }
- return {tabelas,call,close(){globalThis.fetch=before;if(u===undefined)delete process.env.SUPABASE_URL;else process.env.SUPABASE_URL=u;if(k===undefined)delete process.env.SUPABASE_SECRET_KEY;else process.env.SUPABASE_SECRET_KEY=k;}};
+ return {tabelas,storage,call,close(){globalThis.fetch=before;if(u===undefined)delete process.env.SUPABASE_URL;else process.env.SUPABASE_URL=u;if(k===undefined)delete process.env.SUPABASE_SECRET_KEY;else process.env.SUPABASE_SECRET_KEY=k;}};
 }
 
 test('V129: Motivo 104 = processada; outro = StandBy',()=>{
@@ -102,32 +109,71 @@ test('V129: nota gravada pede a verificação; o PC lê o Motivo e o Depósito f
  }finally{b.close();}
 });
 
-test('V129: Imprimir documentos — impressoras do PC, fila, ordem dos Depósitos e StandBy no meio',async()=>{
+test('V130: Imprimir documentos — o PC junta tudo num PDF sem imprimir; só imprime depois de visualizar e apertar Imprimir',async()=>{
  const b=banco();try{
   const [n1,n2]=b.tabelas.romaneio_notas;n1.nfe_situacao='processada';n2.nfe_situacao='processada';
   assert.equal((await b.call('pc','agente/romaneios/impressoras','POST',{impressoras:['BALCAO (EPSON L6490 Series)','TESOURARIA'],padrao:'BALCAO (EPSON L6490 Series)'})).statusCode,200);
   const lista=(await b.call('ana','romaneios/retiradas')).data;
   assert.deepEqual(lista.impressoras,['BALCAO (EPSON L6490 Series)','TESOURARIA']);assert.equal(lista.impressora_padrao,'BALCAO (EPSON L6490 Series)');
-  assert.equal((await b.call('ana','romaneios/impressoes','POST',{notas:[N1],impressora:'OUTRA'})).statusCode,422);
-  const ok=await b.call('ana','romaneios/impressoes','POST',{notas:[N2,N1],impressora:'TESOURARIA'});
+  // 1ª etapa: pedir para juntar (sem impressora).
+  const ok=await b.call('ana','romaneios/impressoes','POST',{notas:[N2,N1]});
   assert.equal(ok.statusCode,200,ok.data?.mensagem);
-  assert.deepEqual(b.tabelas.romaneio_impressoes[0].notas,[N1,N2],'mais antigo primeiro');
-  assert.equal((await b.call('ana','romaneios/impressoes','POST',{notas:[N1],impressora:'TESOURARIA'})).statusCode,409,'uma por vez');
-  const p=(await b.call('pc','agente/romaneios/proximo')).data;
-  assert.equal(p.acao,'imprimir');assert.equal(p.impressao.impressora,'TESOURARIA');
+  const imp=b.tabelas.romaneio_impressoes[0];
+  assert.deepEqual(imp.notas,[N1,N2],'mais antigo primeiro');assert.equal(imp.impressora,undefined);
+  assert.equal((await b.call('ana','romaneios/impressoes','POST',{notas:[N1]})).statusCode,409,'uma por vez');
+  let p=(await b.call('pc','agente/romaneios/proximo')).data;
+  assert.equal(p.acao,'juntar_documentos');
   assert.deepEqual(p.impressao.depositos.map(d=>[d.deposito_faturamento,d.romaneios]),[['9477655',['22728662','22728696']],['9477700',['22966802']]]);
   await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'inicio'});
+  assert.equal(imp.situacao,'coletando');
   await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'progresso',progresso:'Romaneio 2 de 3'});
-  assert.equal(b.tabelas.romaneio_impressoes[0].progresso,'Romaneio 2 de 3');
-  // NF-e do 2º Depósito sem 104: a impressão para e o Depósito volta a StandBy.
+  assert.equal(imp.progresso,'Romaneio 2 de 3');
+  // PDF juntado: sobe para o Storage e fica "pronta" — nada vai para a impressora.
+  const up=await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'upload'});
+  assert.equal(up.statusCode,200,up.data?.mensagem);
+  assert.equal(up.data.url,`https://mock.supabase.co/storage/v1/object/upload/sign/romaneio-documentos/151/${IMP}.pdf?token=up`);
+  assert.equal(b.storage[0][3]['x-upsert'],'true');
+  await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'pronta',paginas:6});
+  assert.deepEqual([imp.situacao,imp.paginas,imp.arquivo],['pronta',6,`151/${IMP}.pdf`]);
+  assert.equal((await b.call('pc','agente/romaneios/proximo')).data.acao,'nada','pronta: o PC espera a pessoa');
+  // Visualizar: link curto do PDF.
+  const ver=await b.call('ana',`romaneios/impressoes/pdf?id=${IMP}`);
+  assert.equal(ver.statusCode,200,ver.data?.mensagem);assert.match(ver.data.url,/^https:\/\/mock\.supabase\.co\/storage\/v1\/object\/sign\/romaneio-documentos\/151\/.+\?token=ver$/);
+  // 2ª etapa: escolher a impressora (só as do PC) e mandar imprimir.
+  assert.equal((await b.call('ana','romaneios/impressoes/imprimir','POST',{id:IMP,impressora:'OUTRA'})).statusCode,422);
+  const ir=await b.call('ana','romaneios/impressoes/imprimir','POST',{id:IMP,impressora:'TESOURARIA'});
+  assert.equal(ir.statusCode,200,ir.data?.mensagem);assert.deepEqual([imp.situacao,imp.impressora],['imprimir','TESOURARIA']);
+  p=(await b.call('pc','agente/romaneios/proximo')).data;
+  assert.equal(p.acao,'imprimir_documentos');assert.equal(p.impressao.impressora,'TESOURARIA');assert.match(p.impressao.url_pdf,/token=ver/);
+  await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'imprimindo'});
+  assert.equal(imp.situacao,'imprimindo');
+  // Erro na impressora: "Tentar de novo" volta para escolher a impressora (o PDF continua lá).
+  await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'fim',sucesso:false,mensagem:'Impressora desligada'});
+  assert.equal(imp.situacao,'erro');
+  await b.call('ana','romaneios/impressoes/acao','POST',{id:IMP,tipo:'retomar'});
+  assert.equal(imp.situacao,'pronta');
+  await b.call('ana','romaneios/impressoes/imprimir','POST',{id:IMP,impressora:'TESOURARIA'});
+  await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'imprimindo'});
+  await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'fim',sucesso:true});
+  assert.equal(imp.situacao,'impressa');
+ }finally{b.close();}
+});
+
+test('V130: StandBy no meio da coleta cancela; Descartar apaga o PDF juntado',async()=>{
+ const b=banco();try{
+  const [n1,n2]=b.tabelas.romaneio_notas;n1.nfe_situacao='processada';n2.nfe_situacao='processada';
+  await b.call('ana','romaneios/impressoes','POST',{notas:[N1,N2]});
+  await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'inicio'});
   await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'fim',sucesso:false,mensagem:'NF-e sem 104',standby:{nota_id:N2,motivo:'204-Duplicidade'}});
   assert.equal(b.tabelas.romaneio_impressoes[0].situacao,'cancelada');assert.equal(n2.nfe_situacao,'standby');
-  // Agora dá para pedir outra; termina impressa.
   b.tabelas.romaneio_impressoes.length=0;
-  await b.call('ana','romaneios/impressoes','POST',{notas:[N1],impressora:'TESOURARIA'});
+  await b.call('ana','romaneios/impressoes','POST',{notas:[N1]});
   await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'inicio'});
-  await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'fim',sucesso:true});
-  assert.equal(b.tabelas.romaneio_impressoes[0].situacao,'impressa');
+  await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'pronta',paginas:4});
+  assert.equal((await b.call('ana','romaneios/notas/apagar','POST',{id:N1})).statusCode,409,'Depósito nos documentos prontos');
+  assert.equal((await b.call('ana','romaneios/impressoes/acao','POST',{id:IMP,tipo:'cancelar'})).statusCode,200);
+  assert.equal(b.tabelas.romaneio_impressoes[0].situacao,'cancelada');
+  assert.ok(b.storage.some(([m,r,body])=>m==='DELETE'&&r==='object/romaneio-documentos'&&body.prefixes[0]===`151/${IMP}.pdf`));
  }finally{b.close();}
 });
 

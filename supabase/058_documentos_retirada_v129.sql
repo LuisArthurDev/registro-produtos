@@ -1,8 +1,8 @@
 -- V129 — Retiradas: Motivo da NF-e (StandBy), Imprimir documentos pelo PC e apagar Depósito de Faturamento.
 -- • nfe_situacao: o programa do PC abre a NF de Faturamento do 1º romaneio e lê o Motivo. "104-Lote processado" =
 --   processada (pode entrar na Retirada e imprimir os documentos); qualquer outro = standby (nota não gerada).
--- • romaneio_impressoes: pedido do site para o PC imprimir Romaneio Inverso + NF-e de cada romaneio, na ordem
---   Romaneio Inverso 1 > NF-e 1 > Romaneio Inverso 2 > NF-e 2…, na impressora escolhida.
+-- • romaneio_impressoes: pedido do site para o PC juntar Romaneio Inverso + NF-e de cada romaneio num PDF, na ordem
+--   Romaneio Inverso 1 > NF-e 1 > Romaneio Inverso 2 > NF-e 2…; depois de visualizar, a pessoa manda imprimir.
 -- • romaneio_agentes.impressoras: lista de impressoras do PC (o site mostra para escolher).
 -- • situacao 'apagada': Depósito de Faturamento apagado no site (o Procfit não é mexido); os romaneios dele somem também.
 -- Aditiva e idempotente. Rode DEPOIS da 048 a 057.
@@ -57,9 +57,32 @@ CREATE TABLE IF NOT EXISTS public.romaneio_impressoes (
  atualizado_em timestamptz NOT NULL DEFAULT now(),
  feita_em timestamptz
 );
--- Uma impressão na fila/em andamento por loja.
-CREATE UNIQUE INDEX IF NOT EXISTS uq_romaneio_impressao_ativa ON public.romaneio_impressoes(loja_id)
- WHERE situacao IN ('pendente','imprimindo','erro');
+-- V130: duas etapas — o PC junta os documentos num PDF (sem imprimir) → a pessoa visualiza no site, escolhe a
+-- impressora e aperta Imprimir. pendente → coletando → pronta → imprimir → imprimindo → impressa (erro / cancelada).
+-- A impressora só é escolhida na 2ª etapa; o PDF juntado fica no Storage (bucket privado romaneio-documentos).
+ALTER TABLE public.romaneio_impressoes
+ ADD COLUMN IF NOT EXISTS arquivo text,
+ ADD COLUMN IF NOT EXISTS paginas integer,
+ ALTER COLUMN impressora DROP NOT NULL;
+DO $$
+DECLARE r record;
+BEGIN
+ FOR r IN SELECT conname FROM pg_constraint WHERE conrelid = 'public.romaneio_impressoes'::regclass AND contype = 'c'
+  AND (pg_get_constraintdef(oid) ILIKE '%situacao%' OR pg_get_constraintdef(oid) ILIKE '%impressora%')
+ LOOP EXECUTE format('ALTER TABLE public.romaneio_impressoes DROP CONSTRAINT %I', r.conname); END LOOP;
+END $$;
+ALTER TABLE public.romaneio_impressoes ADD CONSTRAINT romaneio_impressoes_situacao_check
+ CHECK (situacao IN ('pendente','coletando','pronta','imprimir','imprimindo','impressa','erro','cancelada'));
+ALTER TABLE public.romaneio_impressoes ADD CONSTRAINT romaneio_impressoes_impressora_check
+ CHECK (impressora IS NULL OR char_length(impressora) BETWEEN 1 AND 200);
+-- Um pedido de documentos ativo por loja (juntando, esperando impressão, imprimindo ou parado com erro).
+DROP INDEX IF EXISTS public.uq_romaneio_impressao_ativa;
+CREATE UNIQUE INDEX uq_romaneio_impressao_ativa ON public.romaneio_impressoes(loja_id)
+ WHERE situacao IN ('pendente','coletando','pronta','imprimir','imprimindo','erro');
+-- Bucket privado do PDF juntado (só o servidor gera links de 10 min para ver/subir).
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('romaneio-documentos', 'romaneio-documentos', false, 52428800, ARRAY['application/pdf'])
+ON CONFLICT (id) DO NOTHING;
 CREATE INDEX IF NOT EXISTS ix_romaneio_impressoes_loja ON public.romaneio_impressoes(loja_id, criado_em DESC);
 ALTER TABLE public.romaneio_impressoes ENABLE ROW LEVEL SECURITY;   -- só o servidor (chave secreta) acessa
 REVOKE ALL ON public.romaneio_impressoes FROM PUBLIC, anon, authenticated;

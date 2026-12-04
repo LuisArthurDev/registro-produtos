@@ -3,7 +3,7 @@
  * Programa ponte (PC da loja, chave própria em X-Agente-Token): busca a próxima ação, lança no Procfit e devolve o resultado.
  * Nenhuma rota daqui altera mapas, Queima, estoque ou saldo. */
 import { randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
-import { bad, norm, sha, db, rows, one } from './supabase.js';
+import { bad, norm, sha, db, rows, one, urlBase, secret } from './supabase.js';
 import { eanValido, dataValida } from './regras.js';
 import { audit } from './acesso.js';
 
@@ -314,7 +314,32 @@ async function notaMudar(loja, notaId, de, para){
 // ---------------------------------------------------------------- V129: StandBy da NF-e e Imprimir documentos
 /** Depósito pronto para a Retirada e os documentos: nota gravada e NF-e com "104-Lote processado". */
 export const nfePronta = n => ['lancada','concluida'].includes(n?.situacao) && n?.nfe_situacao === 'processada';
-const IMP_COLS = 'id,notas,impressora,situacao,mensagem,progresso,criado_em,atualizado_em,feita_em';
+const IMP_COLS = 'id,notas,impressora,situacao,mensagem,progresso,paginas,arquivo,criado_em,atualizado_em,feita_em';
+/* V130: Imprimir documentos em duas etapas. 1) o PC coleta no Procfit e junta tudo num PDF só (sobe para o Storage,
+ * sem imprimir) → "pronta"; 2) a pessoa visualiza o PDF no site, escolhe a impressora e aperta Imprimir → o PC imprime.
+ * pendente → coletando → pronta → imprimir → imprimindo → impressa (ou erro / cancelada). */
+export const IMP_ATIVAS = ['pendente','coletando','pronta','imprimir','imprimindo','erro'];
+export const BUCKET_DOCS = 'romaneio-documentos';
+export const arquivoImpressao = (loja, impId) => `${loja}/${impId}.pdf`;
+/** Storage do Supabase pelo servidor (a chave secreta nunca sai daqui). Devolve o JSON da resposta. */
+async function storage(rota, { method='POST', body, headers:extra={} }={}){
+ if (!urlBase() || !secret()) throw bad('Supabase não configurado no servidor.', 503);
+ const headers = { apikey:secret(), 'Content-Type':'application/json', ...extra };
+ if (secret().split('.').length === 3) headers.Authorization = `Bearer ${secret()}`;
+ let r;
+ try { r = await fetch(`${urlBase()}/storage/v1/${rota}`, { method, headers, body:body === undefined ? undefined : JSON.stringify(body), signal:AbortSignal.timeout(20000) }); }
+ catch { throw bad('Não consegui falar com o Storage do Supabase.', 502); }
+ const txt = await r.text(); let d; try { d = txt ? JSON.parse(txt) : null; } catch { d = txt; }
+ if (!r.ok) throw bad(/bucket/i.test(String(d?.message || d?.error || '')) ? 'Rode a SQL 058 no Supabase (bucket dos documentos).' : `Storage respondeu ${r.status}.`, r.status === 404 ? 409 : 502);
+ return d;
+}
+const urlStorage = caminho => { const c = String(caminho || ''); return `${urlBase()}/storage/v1${c.startsWith('/object/') ? c : c.replace(/^\/storage\/v1/, '')}`; };
+/** Link curto (10 min) para o PDF juntado: a pessoa visualiza no navegador; o PC baixa se não tiver mais o arquivo. */
+async function linkPdf(caminho){
+ const d = await storage(`object/sign/${BUCKET_DOCS}/${caminho}`, { body:{ expiresIn:600 } });
+ const s = d?.signedURL || d?.signedUrl; if (!s) throw bad('O Storage não devolveu o link do PDF.', 502);
+ return urlStorage(s);
+}
 /** A impressão mais recente da loja (sem a SQL 058: nenhuma). */
 async function impressaoDaLoja(loja){
  try { return await one('romaneio_impressoes', { loja_id:`eq.${loja}`, order:'criado_em.desc', select:IMP_COLS }) || null; }
@@ -324,13 +349,7 @@ async function impressaoPedir(actor, loja, body){
  const ids = body?.notas;
  if (!Array.isArray(ids) || !ids.length || ids.length > 100) throw bad('Escolha de 1 a 100 Depósitos de Faturamento.', 422);
  const lista = [...new Set(ids.map(x => id(x, 'Depósito')))];
- const impressora = norm(body?.impressora).slice(0, 200);
- if (!impressora) throw bad('Escolha a impressora.', 422);
- let agente;
- try { agente = await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,impressoras' }); }
- catch (e) { throw sql058(e); }
- if (!estadoAgente(agente).online) throw bad('O programa do PC está desligado: ligue o Conector para imprimir.', 409);
- if (!(agente.impressoras || []).includes(impressora)) throw bad('Essa impressora não está na lista do PC. Atualize a tela.', 422);
+ // V130: aqui o PC só coleta e junta; a impressora é escolhida depois de visualizar o PDF.
  const notas = await notasDaLoja(loja, { id:`in.(${lista.join(',')})` }, 100);
  if (notas.length !== lista.length) throw bad('Algum Depósito de Faturamento não foi encontrado nesta loja. Atualize a tela.', 404);
  const ruim = notas.find(n => !nfePronta(n));
@@ -339,24 +358,38 @@ async function impressaoPedir(actor, loja, body){
  const ordem = notas.sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em))).map(n => n.id);
  let r;
  try { r = (await db('romaneio_impressoes', { method:'POST', prefer:'return=representation',
-  body:{ loja_id:loja, notas:ordem, impressora, criado_por:actor.id } }))[0]; }
+  body:{ loja_id:loja, notas:ordem, criado_por:actor.id } }))[0]; }
  catch (e) {
-  if (e.status === 409) throw bad('Já há uma impressão na fila ou parada com erro. Espere terminar, ou cancele/retome a que está lá.', 409);
+  if (e.status === 409) throw bad('Já há documentos sendo juntados, esperando impressão ou parados com erro. Imprima, descarte ou retome os que estão lá.', 409);
   throw sql058(e);
  }
- await audit(actor, 'romaneio_documentos_imprimir', { depositos:ordem.length, impressora });
+ await audit(actor, 'romaneio_documentos_juntar', { depositos:ordem.length });
  return { sucesso:true, impressao:r };
 }
-/** Para o PC: impressão pendente com os Depósitos na ordem pedida (cada um com seus romaneios). */
+/** V130: depois de visualizar o PDF juntado, a pessoa escolhe a impressora e manda imprimir (pronta → imprimir). */
+async function impressaoImprimir(actor, loja, body){
+ const impId = id(body?.id, 'Impressão'), impressora = norm(body?.impressora).slice(0, 200);
+ if (!impressora) throw bad('Escolha a impressora.', 422);
+ const agente = await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,impressoras' }).catch(e => { throw sql058(e); });
+ if (!(agente?.impressoras || []).includes(impressora)) throw bad('Essa impressora não está na lista do PC. Atualize a tela.', 422);
+ const r = await db('romaneio_impressoes', { method:'PATCH', prefer:'return=representation',
+  params:{ id:`eq.${impId}`, loja_id:`eq.${loja}`, situacao:'eq.pronta' }, body:{ situacao:'imprimir', impressora, mensagem:null, atualizado_em:agora() } });
+ if (!r?.length) throw bad('Os documentos mudaram de situação. Atualize a tela.', 409);
+ await audit(actor, 'romaneio_documentos_imprimir', { impressora, paginas:r[0].paginas || null });
+ return { sucesso:true, impressao:r[0] };
+}
+/** Para o PC: documentos a juntar (Depósitos na ordem pedida, cada um com seus romaneios) ou PDF juntado a imprimir. */
 async function proximaImpressao(loja){
  let imp;
- try { imp = await one('romaneio_impressoes', { loja_id:`eq.${loja}`, situacao:'eq.pendente', order:'criado_em.asc', select:'id,notas,impressora' }); }
+ try { imp = await one('romaneio_impressoes', { loja_id:`eq.${loja}`, situacao:'in.(pendente,imprimir)', order:'criado_em.asc', select:'id,notas,impressora,situacao,arquivo,paginas' }); }
  catch (e) { if (e.status !== 400 && e.status !== 404) throw e; return null; }      // antes da SQL 058
  if (!imp) return null;
+ if (imp.situacao === 'imprimir') return { acao:'imprimir_documentos', impressao:{ id:imp.id, impressora:imp.impressora, paginas:imp.paginas || null,
+  url_pdf:imp.arquivo ? await linkPdf(imp.arquivo).catch(() => null) : null } };
  const notas = await notasDaLoja(loja, { id:`in.(${imp.notas.join(',')})` }, 100);
  const porId = new Map(notas.map(n => [n.id, n]));
- return { id:imp.id, impressora:imp.impressora, depositos:imp.notas.map(x => porId.get(x)).filter(Boolean)
-  .map(n => ({ nota_id:n.id, deposito_faturamento:n.deposito_faturamento || null, romaneios:n.romaneios || [] })) };
+ return { acao:'juntar_documentos', impressao:{ id:imp.id, depositos:imp.notas.map(x => porId.get(x)).filter(Boolean)
+  .map(n => ({ nota_id:n.id, deposito_faturamento:n.deposito_faturamento || null, romaneios:n.romaneios || [] })) } };
 }
 /** Para o PC: Depósito com o Motivo da NF-e a ler (o 1º romaneio basta: todas as notas do Depósito têm o mesmo Motivo). */
 async function proximaVerificacao(loja){
@@ -489,8 +522,8 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
  if (pathname === '/romaneios/notas/apagar' && req.method === 'POST'){
   const notaId = id(body.id, 'Depósito');
   const imp = await impressaoDaLoja(loja);
-  if (imp && ['pendente','imprimindo'].includes(imp.situacao) && (imp.notas || []).includes(notaId))
-   throw bad('Este Depósito está numa impressão em andamento. Espere terminar ou cancele a impressão.', 409);
+  if (imp && IMP_ATIVAS.includes(imp.situacao) && imp.situacao !== 'erro' && (imp.notas || []).includes(notaId))
+   throw bad('Este Depósito está nos documentos juntados/em impressão. Imprima ou descarte os documentos antes.', 409);
   let n;
   try { n = await notaMudar(loja, notaId, ['lancada','concluida'], { situacao:'apagada', apagada_em:agora(), apagada_por:actor.id }); }
   catch (e) { throw sql058(e); }
@@ -507,16 +540,28 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   await audit(actor, pausar ? 'romaneio_fila_pausar' : 'romaneio_fila_enviar', {});
   return { sucesso:true, fila_pausada:pausar };
  }
- // V129: Imprimir documentos (Romaneio Inverso + NF-e de cada romaneio) pela impressora do PC.
+ // V129/V130: Imprimir documentos (Romaneio Inverso + NF-e de cada romaneio): o PC junta → visualizar → Imprimir.
  if (pathname === '/romaneios/impressoes' && req.method === 'POST') return impressaoPedir(actor, loja, body);
+ if (pathname === '/romaneios/impressoes/imprimir' && req.method === 'POST') return impressaoImprimir(actor, loja, body);
+ if (pathname === '/romaneios/impressoes/pdf' && req.method === 'GET'){
+  const impId = id(query?.get?.('id') ?? query?.id, 'Impressão');
+  const imp = await one('romaneio_impressoes', { id:`eq.${impId}`, loja_id:`eq.${loja}`, select:'id,arquivo' });
+  if (!imp?.arquivo) throw bad('O PDF ainda não foi juntado pelo programa do PC.', 404);
+  return { sucesso:true, url:await linkPdf(imp.arquivo) };
+ }
  if (pathname === '/romaneios/impressoes/acao' && req.method === 'POST'){
   const tipo = norm(body.tipo), impId = id(body.id, 'Impressão');
-  const de = tipo === 'cancelar' ? ['pendente','erro'] : tipo === 'retomar' ? ['erro'] : null;
+  const de = tipo === 'cancelar' ? ['pendente','pronta','erro'] : tipo === 'retomar' ? ['erro'] : null;
   if (!de) throw bad('Ação inválida.', 422);
+  const antes = await one('romaneio_impressoes', { id:`eq.${impId}`, loja_id:`eq.${loja}`, select:'id,arquivo' });
+  // Retomar: com o PDF já juntado volta a "pronta" (escolher a impressora de novo); sem ele, junta de novo.
   const r = await db('romaneio_impressoes', { method:'PATCH', prefer:'return=representation',
    params:{ id:`eq.${impId}`, loja_id:`eq.${loja}`, situacao:`in.(${de.join(',')})` },
-   body:{ situacao:tipo === 'cancelar' ? 'cancelada' : 'pendente', mensagem:tipo === 'cancelar' ? 'Cancelada no site.' : null, atualizado_em:agora() } });
-  if (!r?.length) throw bad('A impressão mudou de situação. Atualize a tela.', 409);
+   body:{ situacao:tipo === 'cancelar' ? 'cancelada' : antes?.arquivo ? 'pronta' : 'pendente',
+    mensagem:tipo === 'cancelar' ? 'Descartada no site.' : null, progresso:null, atualizado_em:agora() } });
+  if (!r?.length) throw bad('Os documentos mudaram de situação. Atualize a tela.', 409);
+  if (tipo === 'cancelar' && antes?.arquivo)
+   await storage(`object/${BUCKET_DOCS}`, { method:'DELETE', body:{ prefixes:[antes.arquivo] } }).catch(() => null);
   return { sucesso:true };
  }
  if (pathname === '/romaneios/notas/retomar' && req.method === 'POST'){
@@ -878,7 +923,7 @@ export async function romaneiosAgente(req, pathname, body){
    if (nota) return { sucesso:true, acao:'nota', ativa:false, nota };
    // V129: Imprimir documentos pedido no site; depois, ler o Motivo da NF-e dos Depósitos a verificar.
    const imp = await proximaImpressao(loja);
-   if (imp) return { sucesso:true, acao:'imprimir', ativa:false, impressao:imp };
+   if (imp) return { sucesso:true, ativa:false, ...imp };
    const ver = await proximaVerificacao(loja);
    if (ver) return { sucesso:true, acao:'verificar_nfe', ativa:false, verificar:ver };
    return { sucesso:true, acao:'nada', ativa:false };
@@ -991,8 +1036,23 @@ export async function romaneiosAgente(req, pathname, body){
     params:{ id:`eq.${impId}`, loja_id:`eq.${loja}`, situacao:`in.(${de.join(',')})` }, body:{ ...para, atualizado_em:agora() } });
    if (!r?.length) throw bad('A impressão mudou de situação (cancelada no site?).', 409);
   };
-  if (etapa === 'inicio'){ await mudarImp(['pendente'], { situacao:'imprimindo', mensagem:null, progresso:null }); return { sucesso:true }; }
-  if (etapa === 'progresso'){ await mudarImp(['imprimindo'], { progresso:norm(body.progresso).slice(0, 300) || null }); return { sucesso:true }; }
+  // V130: inicio = começou a juntar (pendente → coletando); upload = link para subir o PDF juntado; pronta = PDF no site,
+  // espera a pessoa visualizar e mandar imprimir; imprimindo = mandando para a impressora (imprimir → imprimindo); fim.
+  if (etapa === 'inicio'){ await mudarImp(['pendente'], { situacao:'coletando', mensagem:null, progresso:null }); return { sucesso:true }; }
+  if (etapa === 'progresso'){ await mudarImp(['coletando','imprimindo'], { progresso:norm(body.progresso).slice(0, 300) || null }); return { sucesso:true }; }
+  if (etapa === 'upload'){
+   const caminho = arquivoImpressao(loja, impId);
+   const d = await storage(`object/upload/sign/${BUCKET_DOCS}/${caminho}`, { headers:{ 'x-upsert':'true' } });
+   if (!d?.url) throw bad('O Storage não devolveu o link de envio.', 502);
+   return { sucesso:true, url:urlStorage(d.url) };
+  }
+  if (etapa === 'pronta'){
+   const paginas = Number.isSafeInteger(body.paginas) && body.paginas > 0 ? body.paginas : null;
+   await mudarImp(['coletando'], { situacao:'pronta', arquivo:arquivoImpressao(loja, impId), paginas, progresso:null,
+    mensagem:mensagem || `${paginas || '?'} página(s) juntadas. Visualize e escolha a impressora.` });
+   return { sucesso:true };
+  }
+  if (etapa === 'imprimindo'){ await mudarImp(['imprimir'], { situacao:'imprimindo', mensagem:null, progresso:null }); return { sucesso:true }; }
   if (etapa !== 'fim') throw bad('Etapa inválida.', 422);
   // Uma NF-e sem "104-Lote processado" no meio da impressão: o Depósito dela volta a StandBy.
   if (body.standby?.nota_id){
@@ -1001,7 +1061,7 @@ export async function romaneiosAgente(req, pathname, body){
     await db('romaneio_notas', { method:'PATCH', params:{ id:`eq.${id(body.standby.nota_id, 'Depósito')}`, loja_id:`eq.${loja}` },
      body:{ ...res, nfe_verificada_em:agora(), nfe_mensagem:mensagem, atualizado_em:agora() } });
   }
-  await mudarImp(['imprimindo','pendente'], body.sucesso === true
+  await mudarImp(body.sucesso === true ? ['imprimindo','imprimir'] : ['pendente','coletando','imprimir','imprimindo'], body.sucesso === true
    ? { situacao:'impressa', feita_em:agora(), progresso:null, mensagem:mensagem || 'Documentos enviados para a impressora.' }
    : { situacao:body.standby?.nota_id ? 'cancelada' : 'erro', mensagem:mensagem || 'O programa do PC parou sem detalhar o motivo.' });
   return { sucesso:true };
