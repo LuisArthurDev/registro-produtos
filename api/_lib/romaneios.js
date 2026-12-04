@@ -360,6 +360,8 @@ async function proximaImpressao(loja){
 }
 /** Para o PC: Depósito com o Motivo da NF-e a ler (o 1º romaneio basta: todas as notas do Depósito têm o mesmo Motivo). */
 async function proximaVerificacao(loja){
+ // A verificação usa a tela Geração de Notas (Registro = Depósito → Notas Geradas): não mexe nela com nota pela metade.
+ if (await one('romaneio_notas', { loja_id:`eq.${loja}`, situacao:'in.(gerando,erro)', select:'id' })) return null;
  let n;
  try { n = await one('romaneio_notas', { loja_id:`eq.${loja}`, situacao:'in.(lancada,concluida)', nfe_situacao:'eq.verificar',
   nfe_verificar_em:`lte.${agora()}`, order:'nfe_verificar_em.asc', select:'id,romaneios,deposito_faturamento' }); }
