@@ -47,17 +47,18 @@ test('V122: o PC grava a nota (Ctrl+G) e manda Depósito/Destino; a nota já fic
  }finally{b.close();}
 });
 
-test('V122: Retiradas lista a nota; só quem gerou imprime, com romaneios, destino e volumes',async()=>{
+test('V122/V129: Retiradas lista a nota; qualquer conferente imprime se a NF-e está processada (104)',async()=>{
  const b=banco();try{
-  Object.assign(b.nota,{situacao:'concluida',deposito_faturamento:'9477644',destino:'805',lancada_em:new Date().toISOString()});
+  Object.assign(b.nota,{situacao:'concluida',deposito_faturamento:'9477644',destino:'805',lancada_em:new Date().toISOString(),nfe_situacao:'standby',nfe_motivo:'539-Rejeicao'});
   const ana=(await b.call('ana','romaneios/retiradas')).data.retiradas[0];
-  assert.deepEqual([ana.minha,ana.romaneios,ana.volumes,ana.deposito_faturamento],[true,2,3,'9477644']);
+  assert.deepEqual([ana.minha,ana.romaneios,ana.volumes,ana.deposito_faturamento,ana.pronta],[true,2,3,'9477644',false]);
   assert.equal((await b.call('bruno','romaneios/retiradas')).data.retiradas[0].minha,false);
-  const neg=await b.call('bruno',`romaneios/retirada?id=${NOTA}`);
-  assert.equal(neg.statusCode,403);
-  const ok=await b.call('ana',`romaneios/retirada?id=${NOTA}`);
+  const standby=await b.call('ana',`romaneios/retirada?id=${NOTA}`);
+  assert.equal(standby.statusCode,409);assert.match(standby.data.mensagem,/StandBy/);
+  b.nota.nfe_situacao='processada';
+  const ok=await b.call('bruno',`romaneios/retirada?ids=${NOTA}`);
   assert.equal(ok.statusCode,200,ok.data?.mensagem);
-  assert.deepEqual(ok.data.retirada.linhas,[{romaneio:'22728635',volumes:2},{romaneio:'22728637',volumes:1}]);
+  assert.deepEqual(ok.data.retirada.linhas.map(l=>[l.romaneio,l.volumes,l.destino]),[['22728635',2,'805'],['22728637',1,'805']]);
   assert.equal(ok.data.retirada.total,3);assert.equal(ok.data.retirada.destino,'805');assert.equal(ok.data.retirada.loja,'151');
  }finally{b.close();}
 });
@@ -77,5 +78,5 @@ test('V122: SQL 055, aba Retiradas e impressão com 2 vias',()=>{
  assert.match(s,/deposito_faturamento/);assert.match(s,/destino_nome/);
  const t=read('public/assets/telas/romaneios.js');
  assert.match(t,/data-rom-secao="retiradas"/);assert.match(t,/1ª via/);assert.match(t,/2ª via/);assert.match(t,/TOTAL DE VOLUMES/);
- assert.match(t,/n\.minha \? '' : ' disabled/);
+ assert.match(t,/romaneios\/retirada\?ids=/);assert.match(t,/data-ret-sel/);
 });

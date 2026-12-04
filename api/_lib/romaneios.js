@@ -72,12 +72,22 @@ function estadoAgente(a){
  const ms = a.ultimo_contato ? Date.now() - Date.parse(a.ultimo_contato) : Infinity;
  const login = recente(a.login_pedido_em, LOGIN_PEDIDO_MS) ? { pedido_em:a.login_pedido_em, usuario:a.login_usuario || '',
   mensagem:a.login_mensagem || null, enviado:recente(a.login_senha_em, LOGIN_SENHA_MS) } : null;
- return { configurado:true, online:ms <= AGENTE_ONLINE_MS, ultimo_contato:a.ultimo_contato || null, versao:a.versao || null, login };
+ return { configurado:true, online:ms <= AGENTE_ONLINE_MS, ultimo_contato:a.ultimo_contato || null, versao:a.versao || null, login,
+  fila_pausada:a.fila_pausada === true, fila_pausada_em:a.fila_pausada_em || null };
 }
-/** V117: antes da SQL 053 as colunas login_* não existem: lê sem elas para a aba continuar funcionando. */
+/** V117: antes da SQL 053 as colunas login_* não existem: lê sem elas para a aba continuar funcionando. V129: fila offline (SQL 058). */
 async function agenteDaLoja(loja){
- try { return await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,versao,login_pedido_em,login_usuario,login_mensagem,login_senha_em' }); }
- catch { return one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,versao' }); }
+ const base = 'ultimo_contato,versao,login_pedido_em,login_usuario,login_mensagem,login_senha_em';
+ try { return await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:base + ',fila_pausada,fila_pausada_em' }); }
+ catch {
+  try { return await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:base }); }
+  catch { return one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,versao' }); }
+ }
+}
+/** V129: fila offline ligada? (sem a SQL 058: nunca) */
+async function filaPausada(loja){
+ try { return (await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'fila_pausada' }))?.fila_pausada === true; }
+ catch (e) { if (e.status !== 400) throw e; return false; }
 }
 
 /** Código interno comparável: só dígitos, sem zeros à esquerda ("00078724" = "78724"). */
@@ -257,6 +267,16 @@ async function notaGerar(actor, loja, body){
 // ---------------------------------------------------------------- V122: Retirada de Loja (formulário impresso da nota)
 const NOTA_COLS = 'id,situacao,romaneios,mensagem,criado_em,lancada_em,concluida_em,criado_por';
 const NOTA_COLS_RETIRADA = NOTA_COLS + ',deposito_faturamento,destino,destino_nome';
+// V129 (SQL 058): Motivo da NF-e lido no Procfit. Só "104-Lote processado" (processada) entra na Retirada e imprime.
+const NOTA_COLS_V129 = NOTA_COLS_RETIRADA + ',nfe_situacao,nfe_motivo,nfe_mensagem,nfe_verificada_em';
+export const NFE_ESPERA_MS = 60000;              // o PC verifica o Motivo ~1 min depois de gravar a nota
+/** Pede ao PC para ler o Motivo da NF-e (sem a SQL 058 só não marca). */
+async function nfeVerificar(loja, notaId, depoisMs = 0){
+ try { await db('romaneio_notas', { method:'PATCH', params:{ id:`eq.${notaId}`, loja_id:`eq.${loja}` },
+  body:{ nfe_situacao:'verificar', nfe_mensagem:null, nfe_verificar_em:new Date(Date.now() + depoisMs).toISOString() } }); }
+ catch (e) { if (e.status !== 400) throw e; console.warn('[NF-e] sem a SQL 058: verificação do Motivo não pedida.'); }
+}
+const sql058 = e => { if (e?.status === 400) return bad('Rode a SQL 058 no Supabase para usar esta função.', 409); return e; };
 /** Campos da retirada vindos do PC ou do usuário, só os válidos. */
 export function dadosRetirada(b){
  const out = {}, dep = norm(b?.deposito_faturamento), dest = norm(b?.destino);
@@ -269,8 +289,12 @@ async function notasDaLoja(loja, extra = {}, limite = 10){
  // As mais recentes, até `limite` (rows() com 1 página dava 413 quando a loja chegava a `limite` notas).
  const buscar = select => db('romaneio_notas', { params:{ loja_id:`eq.${loja}`, order:'criado_em.desc', select, ...extra, limit:limite } });
  let r;
- try { r = await buscar(NOTA_COLS_RETIRADA); }
- catch (e) { if (e.status !== 400) throw e; r = await buscar(NOTA_COLS); }
+ try { r = await buscar(NOTA_COLS_V129); }
+ catch (e0) {
+  if (e0.status !== 400) throw e0;
+  try { r = await buscar(NOTA_COLS_RETIRADA); }
+  catch (e) { if (e.status !== 400) throw e; r = await buscar(NOTA_COLS); }
+ }
  return Array.isArray(r) ? r : [];
 }
 /** Romaneios da nota com os volumes da conferência finalizada de cada um. */
@@ -285,6 +309,67 @@ async function notaMudar(loja, notaId, de, para){
   body:{ ...para, atualizado_em:agora() }, prefer:'return=representation' });
  if (!r?.length) throw bad('A nota mudou de situação. Atualize a tela.', 409);
  return r[0];
+}
+
+// ---------------------------------------------------------------- V129: StandBy da NF-e e Imprimir documentos
+/** Depósito pronto para a Retirada e os documentos: nota gravada e NF-e com "104-Lote processado". */
+export const nfePronta = n => ['lancada','concluida'].includes(n?.situacao) && n?.nfe_situacao === 'processada';
+const IMP_COLS = 'id,notas,impressora,situacao,mensagem,progresso,criado_em,atualizado_em,feita_em';
+/** A impressão mais recente da loja (sem a SQL 058: nenhuma). */
+async function impressaoDaLoja(loja){
+ try { return await one('romaneio_impressoes', { loja_id:`eq.${loja}`, order:'criado_em.desc', select:IMP_COLS }) || null; }
+ catch (e) { if (e.status !== 400 && e.status !== 404) throw e; return null; }
+}
+async function impressaoPedir(actor, loja, body){
+ const ids = body?.notas;
+ if (!Array.isArray(ids) || !ids.length || ids.length > 100) throw bad('Escolha de 1 a 100 Depósitos de Faturamento.', 422);
+ const lista = [...new Set(ids.map(x => id(x, 'Depósito')))];
+ const impressora = norm(body?.impressora).slice(0, 200);
+ if (!impressora) throw bad('Escolha a impressora.', 422);
+ let agente;
+ try { agente = await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,impressoras' }); }
+ catch (e) { throw sql058(e); }
+ if (!estadoAgente(agente).online) throw bad('O programa do PC está desligado: ligue o Conector para imprimir.', 409);
+ if (!(agente.impressoras || []).includes(impressora)) throw bad('Essa impressora não está na lista do PC. Atualize a tela.', 422);
+ const notas = await notasDaLoja(loja, { id:`in.(${lista.join(',')})` }, 100);
+ if (notas.length !== lista.length) throw bad('Algum Depósito de Faturamento não foi encontrado nesta loja. Atualize a tela.', 404);
+ const ruim = notas.find(n => !nfePronta(n));
+ if (ruim) throw bad(`O Depósito de Faturamento${ruim.deposito_faturamento ? ' ' + ruim.deposito_faturamento : ''} está em StandBy `
+  + '(NF-e sem "104-Lote processado"): não dá para imprimir os documentos.', 409);
+ const ordem = notas.sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em))).map(n => n.id);
+ let r;
+ try { r = (await db('romaneio_impressoes', { method:'POST', prefer:'return=representation',
+  body:{ loja_id:loja, notas:ordem, impressora, criado_por:actor.id } }))[0]; }
+ catch (e) {
+  if (e.status === 409) throw bad('Já há uma impressão na fila ou parada com erro. Espere terminar, ou cancele/retome a que está lá.', 409);
+  throw sql058(e);
+ }
+ await audit(actor, 'romaneio_documentos_imprimir', { depositos:ordem.length, impressora });
+ return { sucesso:true, impressao:r };
+}
+/** Para o PC: impressão pendente com os Depósitos na ordem pedida (cada um com seus romaneios). */
+async function proximaImpressao(loja){
+ let imp;
+ try { imp = await one('romaneio_impressoes', { loja_id:`eq.${loja}`, situacao:'eq.pendente', order:'criado_em.asc', select:'id,notas,impressora' }); }
+ catch (e) { if (e.status !== 400 && e.status !== 404) throw e; return null; }      // antes da SQL 058
+ if (!imp) return null;
+ const notas = await notasDaLoja(loja, { id:`in.(${imp.notas.join(',')})` }, 100);
+ const porId = new Map(notas.map(n => [n.id, n]));
+ return { id:imp.id, impressora:imp.impressora, depositos:imp.notas.map(x => porId.get(x)).filter(Boolean)
+  .map(n => ({ nota_id:n.id, deposito_faturamento:n.deposito_faturamento || null, romaneios:n.romaneios || [] })) };
+}
+/** Para o PC: Depósito com o Motivo da NF-e a ler (o 1º romaneio basta: todas as notas do Depósito têm o mesmo Motivo). */
+async function proximaVerificacao(loja){
+ let n;
+ try { n = await one('romaneio_notas', { loja_id:`eq.${loja}`, situacao:'in.(lancada,concluida)', nfe_situacao:'eq.verificar',
+  nfe_verificar_em:`lte.${agora()}`, order:'nfe_verificar_em.asc', select:'id,romaneios,deposito_faturamento' }); }
+ catch (e) { if (e.status !== 400) throw e; return null; }
+ return n ? { nota_id:n.id, deposito_faturamento:n.deposito_faturamento || null, romaneio:String((n.romaneios || [])[0] || '') } : null;
+}
+/** Resultado da leitura do Motivo: "104…" = processada; outro = standby (nota não gerada). */
+export function nfeResultado(motivo){
+ const m = norm(motivo).slice(0, 200);
+ return { nfe_situacao:/^104\b/.test(m) ? 'processada' : 'standby', nfe_motivo:m || null };
 }
 
 // ---------------------------------------------------------------- usuário (Painel Conferente)
@@ -343,33 +428,94 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
    try { await db('romaneio_notas', { method:'PATCH', params:{ id:`eq.${n.id}`, loja_id:`eq.${loja}` }, body:{ deposito_faturamento:dep } }); }
    catch (e) { if (e.status !== 400) throw e; throw bad('Rode a SQL 055 no Supabase para guardar o Depósito Faturamento.', 409); }
   }
+  await nfeVerificar(loja, n.id, NFE_ESPERA_MS);                     // V129: PC lê o Motivo da NF-e
   await audit(actor, 'romaneio_nota_concluir', dep ? { deposito_faturamento:dep } : {});
   return { sucesso:true };
  }
 
- // V122: aba Retiradas — notas lançadas/concluídas dos últimos 60 dias; imprimir só quem gerou a nota.
+ // V122/V129: aba Retiradas — Depósitos de Faturamento (notas lançadas/concluídas) dos últimos 60 dias.
+ // Qualquer conferente da loja imprime. Só os com NF-e "104-Lote processado" entram na Retirada e nos documentos.
  if (pathname === '/romaneios/retiradas' && req.method === 'GET'){
   const desde = new Date(Date.now() - 60 * 86400000).toISOString();
-  const notas = await notasDaLoja(loja, { situacao:'in.(lancada,concluida)', criado_em:`gte.${desde}` }, 100);
+  const [notas, agente, impressao] = await Promise.all([
+   notasDaLoja(loja, { situacao:'in.(lancada,concluida)', criado_em:`gte.${desde}` }, 100),
+   one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,impressoras,impressora_padrao' }).catch(e => { if (e.status !== 400) throw e; return null; }),
+   impressaoDaLoja(loja)
+  ]);
   const lista = await Promise.all(notas.map(async n => {
    const linhas = await volumesDaNota(loja, n);
    return { id:n.id, situacao:n.situacao, criado_em:n.criado_em, lancada_em:n.lancada_em, concluida_em:n.concluida_em,
     deposito_faturamento:n.deposito_faturamento || null, destino:n.destino || null, destino_nome:n.destino_nome || null,
-    romaneios:linhas.length, volumes:linhas.reduce((s, l) => s + l.volumes, 0), minha:n.criado_por === actor.id };
+    romaneios:linhas.length, volumes:linhas.reduce((s, l) => s + l.volumes, 0), minha:n.criado_por === actor.id,
+    nfe_situacao:n.nfe_situacao || null, nfe_motivo:n.nfe_motivo || null, nfe_mensagem:n.nfe_mensagem || null,
+    nfe_verificada_em:n.nfe_verificada_em || null, pronta:nfePronta(n) };
   }));
-  return { sucesso:true, retiradas:lista };
+  return { sucesso:true, retiradas:lista, impressao,
+   impressoras:Array.isArray(agente?.impressoras) ? agente.impressoras : [], impressora_padrao:agente?.impressora_padrao || null };
  }
+ // V129: uma Retirada de Loja com os romaneios de todos os Depósitos escolhidos (?ids=a,b,c; ?id= continua valendo).
  if (pathname === '/romaneios/retirada' && req.method === 'GET'){
-  const notaId = id(query?.get?.('id') ?? query?.id, 'Nota');
-  const [n] = await notasDaLoja(loja, { id:`eq.${notaId}` }, 1);
-  if (!n) throw bad('Nota não encontrada nesta loja.', 404);
-  if (n.criado_por !== actor.id) throw bad('Só quem gerou a nota pode imprimir a retirada.', 403);
-  if (!['lancada','concluida'].includes(n.situacao)) throw bad('A nota ainda não foi lançada na Geração de Notas.', 409);
-  const linhas = await volumesDaNota(loja, n);
-  await audit(actor, 'romaneio_retirada_imprimir', { romaneios:linhas.length });
-  return { sucesso:true, retirada:{ loja, data:n.concluida_em || n.lancada_em || n.criado_em,
-   deposito_faturamento:n.deposito_faturamento || null, destino:n.destino || null, destino_nome:n.destino_nome || null,
+  const bruto = String(query?.get?.('ids') ?? query?.ids ?? query?.get?.('id') ?? query?.id ?? '');
+  const ids = [...new Set(bruto.split(',').map(x => x.trim()).filter(Boolean))];
+  if (!ids.length || ids.length > 100) throw bad('Escolha de 1 a 100 Depósitos de Faturamento.', 422);
+  const notas = await notasDaLoja(loja, { id:`in.(${ids.map(x => id(x, 'Nota')).join(',')})` }, 100);
+  if (notas.length !== ids.length) throw bad('Algum Depósito de Faturamento não foi encontrado nesta loja. Atualize a tela.', 404);
+  const ruim = notas.find(n => !nfePronta(n));
+  if (ruim) throw bad(`O Depósito de Faturamento${ruim.deposito_faturamento ? ' ' + ruim.deposito_faturamento : ''} está em StandBy `
+   + '(NF-e sem "104-Lote processado"): não entra na retirada.', 409);
+  notas.sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)));
+  const linhas = [];
+  for (const n of notas) for (const l of await volumesDaNota(loja, n))
+   linhas.push({ ...l, destino:n.destino || '', deposito_faturamento:n.deposito_faturamento || '' });
+  await audit(actor, 'romaneio_retirada_imprimir', { depositos:notas.length, romaneios:linhas.length });
+  const ultimo = notas[notas.length - 1];
+  return { sucesso:true, retirada:{ loja, data:agora(), depositos:notas.map(n => n.deposito_faturamento).filter(Boolean),
+   deposito_faturamento:notas.length === 1 ? notas[0].deposito_faturamento || null : null,
+   destino:ultimo.destino || null, destino_nome:ultimo.destino_nome || null,
    linhas, total:linhas.reduce((s, l) => s + l.volumes, 0) } };
+ }
+ // V129: ler de novo o Motivo da NF-e no Procfit (Depósito em StandBy ou ainda não verificado).
+ if (pathname === '/romaneios/notas/verificar' && req.method === 'POST'){
+  const n = await one('romaneio_notas', { id:`eq.${id(body.id,'Depósito')}`, loja_id:`eq.${loja}`, select:'id,situacao' });
+  if (!n || !['lancada','concluida'].includes(n.situacao)) throw bad('Depósito de Faturamento não encontrado. Atualize a tela.', 404);
+  try { await db('romaneio_notas', { method:'PATCH', params:{ id:`eq.${n.id}`, loja_id:`eq.${loja}` },
+   body:{ nfe_situacao:'verificar', nfe_mensagem:null, nfe_verificar_em:agora() } }); }
+  catch (e) { throw sql058(e); }
+  return { sucesso:true };
+ }
+ // V129: apagar o Depósito de Faturamento do site (o Procfit não é mexido); os romaneios dele somem da lista também.
+ if (pathname === '/romaneios/notas/apagar' && req.method === 'POST'){
+  const notaId = id(body.id, 'Depósito');
+  const imp = await impressaoDaLoja(loja);
+  if (imp && ['pendente','imprimindo'].includes(imp.situacao) && (imp.notas || []).includes(notaId))
+   throw bad('Este Depósito está numa impressão em andamento. Espere terminar ou cancele a impressão.', 409);
+  let n;
+  try { n = await notaMudar(loja, notaId, ['lancada','concluida'], { situacao:'apagada', apagada_em:agora(), apagada_por:actor.id }); }
+  catch (e) { throw sql058(e); }
+  await db('romaneio_conferencias', { method:'PATCH', params:{ loja_id:`eq.${loja}`, nota_id:`eq.${n.id}` }, body:{ limpo_em:agora(), atualizado_em:agora() } });
+  await audit(actor, 'romaneio_deposito_apagar', { deposito_faturamento:n.deposito_faturamento || null, romaneios:n.romaneios?.length || 0 });
+  return { sucesso:true };
+ }
+ // V129: fila offline. pausar:true = o PC fica livre e tudo fica guardado; pausar:false = "Enviar fila ao Conector".
+ if (pathname === '/romaneios/fila' && req.method === 'POST'){
+  const pausar = body?.pausar === true;
+  try { await db('romaneio_agentes', { method:'PATCH', params:{ loja_id:`eq.${loja}` },
+   body:{ fila_pausada:pausar, fila_pausada_em:pausar ? agora() : null, fila_pausada_por:pausar ? actor.id : null } }); }
+  catch (e) { throw sql058(e); }
+  await audit(actor, pausar ? 'romaneio_fila_pausar' : 'romaneio_fila_enviar', {});
+  return { sucesso:true, fila_pausada:pausar };
+ }
+ // V129: Imprimir documentos (Romaneio Inverso + NF-e de cada romaneio) pela impressora do PC.
+ if (pathname === '/romaneios/impressoes' && req.method === 'POST') return impressaoPedir(actor, loja, body);
+ if (pathname === '/romaneios/impressoes/acao' && req.method === 'POST'){
+  const tipo = norm(body.tipo), impId = id(body.id, 'Impressão');
+  const de = tipo === 'cancelar' ? ['pendente','erro'] : tipo === 'retomar' ? ['erro'] : null;
+  if (!de) throw bad('Ação inválida.', 422);
+  const r = await db('romaneio_impressoes', { method:'PATCH', prefer:'return=representation',
+   params:{ id:`eq.${impId}`, loja_id:`eq.${loja}`, situacao:`in.(${de.join(',')})` },
+   body:{ situacao:tipo === 'cancelar' ? 'cancelada' : 'pendente', mensagem:tipo === 'cancelar' ? 'Cancelada no site.' : null, atualizado_em:agora() } });
+  if (!r?.length) throw bad('A impressão mudou de situação. Atualize a tela.', 409);
+  return { sucesso:true };
  }
  if (pathname === '/romaneios/notas/retomar' && req.method === 'POST'){
   await notaMudar(loja, body.id, ['erro','gerando'], { situacao:'pendente', mensagem:null });
@@ -698,6 +844,8 @@ function esperadoValido(lista){
 export async function romaneiosAgente(req, pathname, body){
  const loja = await autenticarAgente(req);
  if (pathname === '/agente/romaneios/proximo' && req.method === 'GET'){
+  // V129: fila offline — o site guarda tudo e o PC fica livre até "Enviar fila ao Conector".
+  if (await filaPausada(loja)) return { sucesso:true, acao:'nada', ativa:false, fila_pausada:true };
   // V110: primeiro o X de um cancelamento recente (antes de abrir outra conferência por cima).
   // V128: edição de Diverg. cancelada volta a "divergencia" e também pede o X.
   const fConf = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:'in.(cancelada,divergencia)', mensagem:`eq.${FECHAR_MSG}`,
@@ -726,6 +874,11 @@ export async function romaneiosAgente(req, pathname, body){
    // V108: sem conferência em andamento, a nota na fila vai para a tela de Geração de Notas.
    const nota = await one('romaneio_notas', { loja_id:`eq.${loja}`, situacao:'eq.pendente', order:'criado_em.asc', select:'id,romaneios' });
    if (nota) return { sucesso:true, acao:'nota', ativa:false, nota };
+   // V129: Imprimir documentos pedido no site; depois, ler o Motivo da NF-e dos Depósitos a verificar.
+   const imp = await proximaImpressao(loja);
+   if (imp) return { sucesso:true, acao:'imprimir', ativa:false, impressao:imp };
+   const ver = await proximaVerificacao(loja);
+   if (ver) return { sucesso:true, acao:'verificar_nfe', ativa:false, verificar:ver };
    return { sucesso:true, acao:'nada', ativa:false };
   }
   if (conf.situacao === 'erro') return { sucesso:true, acao:'nada', ativa:true, pausado:true, mensagem:conf.mensagem };
@@ -797,8 +950,58 @@ export async function romaneiosAgente(req, pathname, body){
     try { await db('romaneio_notas', { method:'PATCH', params:{ id:`eq.${id(body.nota_id,'Nota')}`, loja_id:`eq.${loja}` }, body:extra }); }
     catch (e) { console.warn('[Retirada] não gravei o depósito/destino da nota:', String(e?.message).slice(0, 140)); }
    }
+   if (gravada) await nfeVerificar(loja, id(body.nota_id,'Nota'), NFE_ESPERA_MS);   // V129: lê o Motivo ~1 min depois
   }
   else await notaMudar(loja, body.nota_id, ['gerando','pendente'], { situacao:'erro', mensagem:mensagem || 'O programa parou sem detalhar o motivo.' });
+  return { sucesso:true };
+ }
+ // V129: lista de impressoras do PC (o site mostra para escolher no "Imprimir documentos").
+ if (pathname === '/agente/romaneios/impressoras' && req.method === 'POST'){
+  const lista = Array.isArray(body?.impressoras) ? [...new Set(body.impressoras.map(x => norm(x).slice(0, 200)).filter(Boolean))].slice(0, 50) : [];
+  const padrao = norm(body?.padrao).slice(0, 200);
+  try { await db('romaneio_agentes', { method:'PATCH', params:{ loja_id:`eq.${loja}` },
+   body:{ impressoras:lista, impressora_padrao:lista.includes(padrao) ? padrao : null, impressoras_em:agora() } }); }
+  catch (e) { if (e.status !== 400) throw e; return { sucesso:false, mensagem:'Rode a SQL 058 no Supabase.' }; }
+  return { sucesso:true };
+ }
+ // V129: Motivo da NF-e lido no Procfit. etapa = inicio | fim (motivo, ou sucesso:false quando não deu para ler).
+ if (pathname === '/agente/romaneios/nfe' && req.method === 'POST'){
+  const etapa = norm(body.etapa), notaId = id(body.nota_id, 'Depósito'), mensagem = norm(body.mensagem).slice(0, 1000) || null;
+  if (etapa === 'inicio'){
+   const r = await db('romaneio_notas', { method:'PATCH', prefer:'return=representation',
+    params:{ id:`eq.${notaId}`, loja_id:`eq.${loja}`, nfe_situacao:'eq.verificar' }, body:{ nfe_situacao:'verificando', atualizado_em:agora() } });
+   if (!r?.length) throw bad('A verificação mudou de situação (Depósito apagado?).', 409);
+   return { sucesso:true };
+  }
+  if (etapa !== 'fim') throw bad('Etapa inválida.', 422);
+  const res = body.sucesso === true ? nfeResultado(body.motivo)
+   : { nfe_situacao:'standby', nfe_motivo:null };
+  await db('romaneio_notas', { method:'PATCH', params:{ id:`eq.${notaId}`, loja_id:`eq.${loja}`, nfe_situacao:'in.(verificar,verificando)' },
+   body:{ ...res, nfe_verificada_em:agora(), atualizado_em:agora(),
+    nfe_mensagem:body.sucesso === true ? (res.nfe_situacao === 'processada' ? null : mensagem) : (mensagem || 'O programa do PC não conseguiu ler o Motivo da NF-e.') } });
+  return { sucesso:true, ...res };
+ }
+ // V129: andamento da impressão dos documentos. etapa = inicio | progresso | fim.
+ if (pathname === '/agente/romaneios/impressao' && req.method === 'POST'){
+  const etapa = norm(body.etapa), impId = id(body.id, 'Impressão'), mensagem = norm(body.mensagem).slice(0, 1000) || null;
+  const mudarImp = async (de, para) => {
+   const r = await db('romaneio_impressoes', { method:'PATCH', prefer:'return=representation',
+    params:{ id:`eq.${impId}`, loja_id:`eq.${loja}`, situacao:`in.(${de.join(',')})` }, body:{ ...para, atualizado_em:agora() } });
+   if (!r?.length) throw bad('A impressão mudou de situação (cancelada no site?).', 409);
+  };
+  if (etapa === 'inicio'){ await mudarImp(['pendente'], { situacao:'imprimindo', mensagem:null, progresso:null }); return { sucesso:true }; }
+  if (etapa === 'progresso'){ await mudarImp(['imprimindo'], { progresso:norm(body.progresso).slice(0, 300) || null }); return { sucesso:true }; }
+  if (etapa !== 'fim') throw bad('Etapa inválida.', 422);
+  // Uma NF-e sem "104-Lote processado" no meio da impressão: o Depósito dela volta a StandBy.
+  if (body.standby?.nota_id){
+   const res = nfeResultado(body.standby.motivo);
+   if (res.nfe_situacao === 'standby')
+    await db('romaneio_notas', { method:'PATCH', params:{ id:`eq.${id(body.standby.nota_id, 'Depósito')}`, loja_id:`eq.${loja}` },
+     body:{ ...res, nfe_verificada_em:agora(), nfe_mensagem:mensagem, atualizado_em:agora() } });
+  }
+  await mudarImp(['imprimindo','pendente'], body.sucesso === true
+   ? { situacao:'impressa', feita_em:agora(), progresso:null, mensagem:mensagem || 'Documentos enviados para a impressora.' }
+   : { situacao:body.standby?.nota_id ? 'cancelada' : 'erro', mensagem:mensagem || 'O programa do PC parou sem detalhar o motivo.' });
   return { sucesso:true };
  }
  if (pathname === '/agente/romaneios/resultado' && req.method === 'POST'){

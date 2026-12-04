@@ -78,8 +78,14 @@ export function telaRomaneios(ctx, ...args) {
    <button class="btn-outline" type="button" data-rom-secao="retiradas" aria-pressed="false">Retiradas</button></div>
   <section class="card card-pad rom-card rom-retiradas" id="rom-retiradas" hidden>
    <div class="rom-head"><div><h2>Retirada de Loja</h2>
-    <p class="footer-hint">Formulário de retirada de cada nota gerada (romaneios, destino e volumes). Só quem gerou a nota pode imprimir.</p></div>
-    <div class="rom-head-actions"><button id="rom-retiradas-atualizar" class="btn-outline" type="button">Atualizar</button></div></div>
+    <p class="footer-hint">Marque os Depósitos de Faturamento. <strong>Imprimir retirada</strong>: um formulário com os romaneios de todos os marcados.
+     <strong>Imprimir documentos</strong>: Romaneio Inverso + NF-e de cada romaneio, na impressora do PC. Só entra Depósito com a NF-e "104-Lote processado"; os outros ficam em StandBy (nota não gerada).</p></div>
+    <div class="rom-head-actions">
+     <button id="rom-ret-todos" class="btn-outline" type="button">Marcar todos</button>
+     <button id="rom-ret-imprimir" class="btn-outline" type="button" disabled>Imprimir retirada</button>
+     <button id="rom-ret-docs" class="btn-outline" type="button" disabled>Imprimir documentos</button>
+     <button id="rom-retiradas-atualizar" class="btn-outline" type="button">Atualizar</button></div></div>
+   <div id="rom-ret-impressao"></div>
    <div id="rom-retiradas-lista"></div></section>
   <section class="card card-pad rom-card rom-login-card" id="rom-login" hidden></section>
   <section class="card card-pad rom-card" id="rom-ativa"></section>
@@ -111,9 +117,27 @@ export function telaRomaneios(ctx, ...args) {
 
   const desenharAgente = () => {
    const a = dados?.agente || {};
-   $('#rom-agente').innerHTML = !a.configurado ? pill('Programa do PC: sem chave','') :
+   const status = !a.configurado ? pill('Programa do PC: sem chave','') :
     a.online ? pill('Programa do PC: online','green') : pill(`Programa do PC: offline${a.ultimo_contato?' · visto '+dtBR(a.ultimo_contato):''}`,'red');
+   // V129: fila offline — tudo fica guardado no site enquanto outra pessoa usa o PC.
+   const tarefas = (dados?.ativa ? 1 : 0) + (dados?.fila || []).length + (dados?.ajustes || []).filter(x => x.situacao === 'pendente').length
+    + (dados?.notas || []).filter(n => n.situacao === 'pendente').length;
+   const fila = !a.configurado ? '' : a.fila_pausada
+    ? ` ${pill('Fila offline: PC livre','amber')} <button type="button" class="primary" data-rom-fila="enviar">Enviar fila ao Conector${tarefas ? ` (${tarefas})` : ''}</button>`
+    : ` <button type="button" class="btn-outline" data-rom-fila="pausar" title="O programa do PC para de usar o computador; o que você fizer no site fica na fila">Pausar o Conector</button>`;
+   $('#rom-agente').innerHTML = status + fila;
   };
+  $('#rom-agente').addEventListener('click', async e => {
+   const b = e.target.closest('[data-rom-fila]'); if (!b) return;
+   const pausar = b.dataset.romFila === 'pausar';
+   if (!await confirmDialog(pausar ? 'Pausar o Conector (fila offline)' : 'Enviar fila ao Conector', pausar
+    ? 'O programa do PC termina o passo que está fazendo e para de usar o computador (fica livre para outra pessoa). Pode continuar bipando, gerando notas, pedindo alterações e impressões: tudo fica na fila do site. Evite pausar no meio de uma conferência aberta no Procfit. Continuar?'
+    : 'O programa do PC volta a trabalhar e faz, em ordem, tudo o que ficou na fila. O PC fica bloqueado enquanto isso. Quem estiver usando o computador deve parar agora. Continuar?')) return;
+   b.disabled = true;
+   try { await request('/romaneios/fila',{method:'POST',body:{pausar}}); toast(pausar ? 'Conector pausado: o PC está livre e o site guarda a fila.' : 'Fila enviada ao Conector.'); }
+   catch (err) { toast(err.message,true); }
+   ocupado = false; await carregar();
+  });
   // V117: o programa do PC abriu o Procfit e está na tela de login → pede usuário e senha aqui (a senha não fica guardada).
   let chaveLogin = '';
   function desenharLogin(){
@@ -654,19 +678,80 @@ export function telaRomaneios(ctx, ...args) {
    ocupado = false; await carregar();
   });
   // V122: aba Retiradas (formulário "Retirada de Loja" de cada nota).
+  // V129: Depósitos de Faturamento marcados (Retirada de todos / Imprimir documentos de todos).
+  const selRet = new Set(); let retDados = null, retTimer = null;
+  const IMP_SIT = { pendente:['Na fila do PC','amber'], imprimindo:['Imprimindo…','amber'], impressa:['Enviada à impressora','green'],
+   erro:['Parada com erro','red'], cancelada:['Cancelada',''] };
+  function situacaoNfe(n){
+   if (n.situacao !== 'concluida') return `${pill('Lançada','amber')}<small class="ret-sit-dica">finalize no Procfit</small>`;
+   if (n.nfe_situacao === 'processada') return pill('NF-e processada','green') + (n.nfe_motivo ? `<small class="ret-sit-dica">${H(n.nfe_motivo)}</small>` : '');
+   if (n.nfe_situacao === 'verificar' || n.nfe_situacao === 'verificando') return `${pill('Verificando NF-e…','amber')}<small class="ret-sit-dica">o PC lê o Motivo no Procfit</small>`;
+   if (n.nfe_situacao === 'standby') return `${pill('StandBy — nota não gerada','red')}<small class="ret-sit-dica">${H(n.nfe_motivo || n.nfe_mensagem || 'Motivo diferente de 104-Lote processado')}</small>`;
+   return `${pill('NF-e não verificada','')}<small class="ret-sit-dica">toque em Verificar</small>`;
+  }
+  function desenharImpressao(){
+   const box = $('#rom-ret-impressao'), i = retDados?.impressao;
+   const recente = i && (['pendente','imprimindo','erro'].includes(i.situacao) || Date.now() - Date.parse(i.atualizado_em || i.criado_em) < 30 * 60000);
+   if (!recente){ box.innerHTML = ''; return; }
+   const [t, k] = IMP_SIT[i.situacao] || [i.situacao, ''];
+   box.innerHTML = `<div class="notice rom-aviso"><strong>Imprimir documentos</strong> — ${pill(t, k)} ${(i.notas || []).length} Depósito(s), impressora ${H(i.impressora)}
+    ${i.progresso ? `<br><small>${H(i.progresso)}</small>` : ''}${i.mensagem ? `<br><small>${H(i.mensagem)}</small>` : ''}
+    <div class="ret-acoes">${i.situacao === 'erro' ? `<button type="button" class="btn-outline" data-ret-imp="retomar" data-id="${H(i.id)}">Tentar de novo</button>` : ''}
+    ${['pendente','erro'].includes(i.situacao) ? `<button type="button" class="btn-outline" data-ret-imp="cancelar" data-id="${H(i.id)}">Cancelar</button>` : ''}</div></div>`;
+  }
+  function atualizarBotoesRet(){
+   const prontos = (retDados?.retiradas || []).filter(n => n.pronta);
+   for (const x of [...selRet]) if (!prontos.some(n => n.id === x)) selRet.delete(x);
+   $('#rom-ret-imprimir').disabled = !selRet.size; $('#rom-ret-docs').disabled = !selRet.size;
+   $('#rom-ret-imprimir').textContent = selRet.size ? `Imprimir retirada (${selRet.size})` : 'Imprimir retirada';
+   $('#rom-ret-docs').textContent = selRet.size ? `Imprimir documentos (${selRet.size})` : 'Imprimir documentos';
+   $('#rom-ret-todos').textContent = prontos.length && prontos.every(n => selRet.has(n.id)) ? 'Desmarcar todos' : 'Marcar todos';
+   $('#rom-ret-todos').disabled = !prontos.length;
+  }
   async function carregarRetiradas(){
    const box = $('#rom-retiradas-lista');
+   clearTimeout(retTimer);
    try {
-    const r = await request('/romaneios/retiradas');
-    const lista = r.retiradas || [];
-    box.innerHTML = !lista.length ? '<div class="notice">Nenhuma nota lançada nos últimos 60 dias.</div>' :
-     table(['Data','Depósito Faturamento','Destino','Romaneios','Volumes','Situação','Ações'], lista.map(n => `<tr>
+    retDados = await request('/romaneios/retiradas');
+    const lista = retDados.retiradas || [];
+    box.innerHTML = !lista.length ? '<div class="notice">Nenhum Depósito de Faturamento nos últimos 60 dias.</div>' :
+     table(['','Data','Depósito Faturamento','Destino','Romaneios','Volumes','NF-e','Ações'], lista.map(n => `<tr>
+      <td>${n.pronta ? `<input type="checkbox" class="row-select" data-ret-sel="${H(n.id)}"${selRet.has(n.id) ? ' checked' : ''} aria-label="Marcar o Depósito ${H(n.deposito_faturamento || '')}">` : ''}</td>
       <td>${dtBR(n.concluida_em || n.lancada_em || n.criado_em)}</td><td>${H(n.deposito_faturamento || '—')}</td>
       <td>${H(n.destino || '—')}${n.destino_nome ? `<br><small>${H(n.destino_nome)}</small>` : ''}</td><td>${H(n.romaneios)}</td><td>${H(n.volumes)}</td>
-      <td>${n.situacao === 'concluida' ? pill('Concluída','green') : `${pill('Lançada','amber')}<small class="ret-sit-dica">finalize no Procfit</small>`}</td>
-      <td><div class="ret-acoes"><button type="button" class="btn-outline ret-btn-imprimir" data-rom-imprimir="${H(n.id)}" data-icon-keep-label${n.minha ? '' : ' disabled aria-disabled="true" title="Só quem gerou a nota pode imprimir"'}>Imprimir retirada</button>
-       ${n.minha ? '' : '<small class="ret-acoes-dica">Só quem gerou a nota</small>'}</div></td></tr>`));
+      <td>${situacaoNfe(n)}</td>
+      <td><div class="ret-acoes">
+       ${n.pronta ? `<button type="button" class="btn-outline" data-ret-docs="${H(n.id)}" data-icon-keep-label>Imprimir documentos</button>` : ''}
+       ${n.situacao === 'concluida' && !['verificar','verificando'].includes(n.nfe_situacao) && n.nfe_situacao !== 'processada'
+        ? `<button type="button" class="btn-outline" data-ret-verificar="${H(n.id)}" data-icon-keep-label>Verificar de novo</button>` : ''}
+       <button type="button" class="btn-outline danger" data-ret-apagar="${H(n.id)}" data-dep="${H(n.deposito_faturamento || '')}" data-qtd="${H(n.romaneios)}" data-icon-keep-label>Apagar</button>
+      </div></td></tr>`));
+    desenharImpressao(); atualizarBotoesRet();
+    // Enquanto o PC verifica uma NF-e ou imprime, a lista se atualiza sozinha.
+    const andando = lista.some(n => ['verificar','verificando'].includes(n.nfe_situacao)) || ['pendente','imprimindo'].includes(retDados.impressao?.situacao);
+    if (andando) retTimer = setTimeout(() => { if (!$('#rom-retiradas')?.hidden) carregarRetiradas(); }, 5000);
    } catch (err) { box.innerHTML = `<div class="notice warn">${H(err.message)}</div>`; }
+  }
+  /** V129: escolhe a impressora do PC e pede os documentos dos Depósitos `ids` (Romaneio Inverso > NF-e de cada romaneio). */
+  function pedirDocumentos(ids){
+   const imps = retDados?.impressoras || [];
+   const { d, corpo } = abrirModal('Imprimir documentos', null);
+   if (!imps.length){ corpo.innerHTML = '<div class="notice warn">O programa do PC ainda não mandou a lista de impressoras. Ligue o Conector (versão nova) e toque em Atualizar.</div>'; return; }
+   const deps = (retDados.retiradas || []).filter(n => ids.includes(n.id));
+   const roms = deps.reduce((s, n) => s + Number(n.romaneios || 0), 0);
+   corpo.innerHTML = `<form class="rom-form" id="ret-docs-form">
+    <p>${deps.length} Depósito(s) de Faturamento, ${roms} romaneio(s): ${deps.map(n => H(n.deposito_faturamento || '—')).join(', ')}.</p>
+    <p class="footer-hint">O programa do PC abre no Procfit o Romaneio Inverso e a NF-e de cada romaneio, junta tudo na ordem
+     (Romaneio Inverso 1 › NF-e 1 › Romaneio Inverso 2 › NF-e 2…) e manda de uma vez para a impressora. O PC fica bloqueado enquanto isso (uns 20 s por romaneio).</p>
+    <label>Impressora<select name="impressora" required>${imps.map(x => `<option${x === retDados.impressora_padrao ? ' selected' : ''}>${H(x)}</option>`).join('')}</select></label>
+    <div class="ret-acoes"><button type="submit" class="primary">Imprimir</button></div></form>`;
+   corpo.querySelector('#ret-docs-form').onsubmit = async e => {
+    e.preventDefault(); const btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
+    try { await request('/romaneios/impressoes',{method:'POST',body:{notas:ids, impressora:e.target.impressora.value}});
+     toast('Impressão pedida: o programa do PC vai buscar os documentos no Procfit.'); d.close(); selRet.clear(); }
+    catch (err) { toast(err.message,true); btn.disabled = false; return; }
+    await carregarRetiradas();
+   };
   }
   function imprimirRetirada(r){
    const data = r.data ? new Date(r.data).toLocaleDateString('pt-BR', { timeZone:'America/Sao_Paulo' }) : '';
@@ -678,7 +763,7 @@ export function telaRomaneios(ctx, ...args) {
      <tr><th>DATA:</th><td>${H(data)}</td><th>RETIRADO POR:</th><td class="ret-branco"></td></tr>
      <tr><th>LOJA:</th><td>${H(r.loja)}</td><th>PLACA:</th><td class="ret-branco"></td></tr></table>
     <table class="ret-itens"><thead><tr><th>Produto</th><th>DESTINO</th><th>TIPO DE VOL.</th><th>VOLUME</th></tr></thead><tbody>
-     ${r.linhas.map(l => `<tr><td>${H(l.romaneio)}</td><td>${H(r.destino || '')}</td><td>Caixa</td><td>${H(l.volumes)}</td></tr>`).join('')}
+     ${r.linhas.map(l => `<tr><td>${H(l.romaneio)}</td><td>${H(l.destino || r.destino || '')}</td><td>Caixa</td><td>${H(l.volumes)}</td></tr>`).join('')}
      ${'<tr><td>&nbsp;</td><td></td><td></td><td></td></tr>'.repeat(vazias)}</tbody>
      <tfoot><tr><th colspan="3">TOTAL DE VOLUMES:</th><th>${H(r.total)}</th></tr></tfoot></table>
     <div class="ret-assin"><div><span></span>Responsável pela Liberação - Lj</div><div class="ret-carimbo" aria-label="Espaço para o carimbo da loja"></div><div><span></span>Assinatura do Motorista</div></div></div>`;
@@ -693,12 +778,58 @@ export function telaRomaneios(ctx, ...args) {
    const ir = () => setTimeout(() => window.print(), 50);
    if (img.complete) ir(); else { img.onload = ir; img.onerror = ir; }
   }
-  $('#rom-retiradas').addEventListener('click', async e => {
-   const b = e.target.closest('[data-rom-imprimir]'); if (!b || b.disabled) return;
+  $('#rom-retiradas').addEventListener('change', e => {
+   const c = e.target.closest('[data-ret-sel]'); if (!c) return;
+   if (c.checked) selRet.add(c.dataset.retSel); else selRet.delete(c.dataset.retSel);
+   atualizarBotoesRet();
+  });
+  $('#rom-ret-todos').onclick = () => {
+   const prontos = (retDados?.retiradas || []).filter(n => n.pronta);
+   const todos = prontos.every(n => selRet.has(n.id));
+   selRet.clear(); if (!todos) prontos.forEach(n => selRet.add(n.id));
+   document.querySelectorAll('[data-ret-sel]').forEach(c => { c.checked = selRet.has(c.dataset.retSel); });
+   atualizarBotoesRet();
+  };
+  // V129: uma retirada com os romaneios de todos os Depósitos marcados (qualquer conferente da loja).
+  $('#rom-ret-imprimir').onclick = async () => {
+   const b = $('#rom-ret-imprimir'); if (!selRet.size) return;
    b.disabled = true;
-   try { const r = await request(`/romaneios/retirada?id=${encodeURIComponent(b.dataset.romImprimir)}`); imprimirRetirada(r.retirada); }
+   try { const r = await request(`/romaneios/retirada?ids=${encodeURIComponent([...selRet].join(','))}`); imprimirRetirada(r.retirada); }
    catch (err) { toast(err.message,true); }
    b.disabled = false;
+  };
+  $('#rom-ret-docs').onclick = () => { if (selRet.size) pedirDocumentos([...selRet]); };
+  $('#rom-retiradas').addEventListener('click', async e => {
+   const docs = e.target.closest('[data-ret-docs]');
+   if (docs) return pedirDocumentos([docs.dataset.retDocs]);
+   const ver = e.target.closest('[data-ret-verificar]');
+   if (ver){
+    if (!await confirmDialog('Verificar NF-e', 'O programa do PC vai abrir no Procfit a NF de Faturamento do 1º romaneio deste Depósito e ler o Motivo (uns 20 s, com o PC bloqueado). "104-Lote processado" libera a retirada e os documentos. Continuar?')) return;
+    ver.disabled = true;
+    try { await request('/romaneios/notas/verificar',{method:'POST',body:{id:ver.dataset.retVerificar}}); toast('Verificação pedida ao programa do PC.'); }
+    catch (err) { toast(err.message,true); }
+    return carregarRetiradas();
+   }
+   const apg = e.target.closest('[data-ret-apagar]');
+   if (apg){
+    const dep = apg.dataset.dep ? ` ${apg.dataset.dep}` : '';
+    if (!await confirmDialog('Apagar Depósito de Faturamento', `Apagar do site o Depósito de Faturamento${dep} e os ${apg.dataset.qtd} romaneio(s) dele? Eles somem da lista de retiradas e dos romaneios feitos. Nada é mexido no Procfit.`)) return;
+    apg.disabled = true;
+    try { await request('/romaneios/notas/apagar',{method:'POST',body:{id:apg.dataset.retApagar}}); selRet.delete(apg.dataset.retApagar); toast('Depósito de Faturamento apagado.'); }
+    catch (err) { toast(err.message,true); }
+    return carregarRetiradas();
+   }
+   const imp = e.target.closest('[data-ret-imp]');
+   if (imp){
+    const tipo = imp.dataset.retImp;
+    if (!await confirmDialog(tipo === 'cancelar' ? 'Cancelar impressão' : 'Tentar de novo',
+     tipo === 'cancelar' ? 'Cancelar esta impressão? Se o PC parou no meio, feche no Procfit a janela que ficou aberta.'
+      : 'O programa do PC vai buscar de novo todos os documentos e imprimir. Continuar?')) return;
+    imp.disabled = true;
+    try { await request('/romaneios/impressoes/acao',{method:'POST',body:{id:imp.dataset.id, tipo}}); }
+    catch (err) { toast(err.message,true); }
+    return carregarRetiradas();
+   }
   });
   $('#rom-retiradas-atualizar').onclick = carregarRetiradas;
   for (const b of document.querySelectorAll('[data-rom-secao]')) b.onclick = () => {
