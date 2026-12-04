@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import handler from '../api/index.js';
-import {nfeResultado, nfePronta} from '../api/_lib/romaneios.js';
+import {nfeResultado, nfePronta, limpezaEm} from '../api/_lib/romaneios.js';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const sha=t=>createHash('sha256').update(t).digest('hex');
 const ANA='a1111111-1111-4111-8111-111111111111';
-const N1='c3333333-3333-4333-8333-333333333331',N2='c3333333-3333-4333-8333-333333333332',IMP='d4444444-4444-4444-8444-444444444444';
+const N1='c3333333-3333-4333-8333-333333333331',N2='c3333333-3333-4333-8333-333333333332',IMP='d4444444-4444-4444-8444-444444444444',IMP2='d4444444-4444-4444-8444-444444444445';
 const TOK='1'.repeat(64),AGENTE='a'.repeat(64);
 
 /** Filtro PostgREST simples: eq., in.(), lte., is.null. */
@@ -17,7 +17,9 @@ const bate=(row,q)=>[...q.entries()].every(([k,v])=>{
  if(v.startsWith('eq.'))return x===v.slice(3);
  if(v.startsWith('in.('))return v.slice(4,-1).split(',').includes(x);
  if(v.startsWith('lte.'))return x!=null&&x<=v.slice(4);
+ if(v.startsWith('lt.'))return x!=null&&x<v.slice(3);
  if(v==='is.null')return x==null;
+ if(v==='not.is.null')return x!=null;
  return true;
 });
 function banco(){
@@ -54,8 +56,7 @@ function banco(){
   }
   if(m==='PATCH'){achados.forEach(r=>Object.assign(r,body));return resp(achados);}
   if(m==='POST'){
-   if(t==='romaneio_impressoes'&&tab.some(r=>['pendente','coletando','pronta','imprimir','imprimindo','erro'].includes(r.situacao)))return resp({message:'duplicate'},409);
-   const r={id:IMP,situacao:'pendente',criado_em:new Date().toISOString(),...body};tab.push(r);return resp([r]);
+   const r={id:t==='romaneio_impressoes'&&tab.length?IMP2:IMP,situacao:'pendente',criado_em:new Date(Date.now()+tab.length).toISOString(),...body};tab.push(r);return resp([r]);
   }
   return resp(null);
  };
@@ -120,7 +121,6 @@ test('V130: Imprimir documentos — o PC junta tudo num PDF sem imprimir; só im
   assert.equal(ok.statusCode,200,ok.data?.mensagem);
   const imp=b.tabelas.romaneio_impressoes[0];
   assert.deepEqual(imp.notas,[N1,N2],'mais antigo primeiro');assert.equal(imp.impressora,undefined);
-  assert.equal((await b.call('ana','romaneios/impressoes','POST',{notas:[N1]})).statusCode,409,'uma por vez');
   let p=(await b.call('pc','agente/romaneios/proximo')).data;
   assert.equal(p.acao,'juntar_documentos');
   assert.deepEqual(p.impressao.depositos.map(d=>[d.deposito_faturamento,d.romaneios]),[['9477655',['22728662','22728696']],['9477700',['22966802']]]);
@@ -160,21 +160,51 @@ test('V130: Imprimir documentos — o PC junta tudo num PDF sem imprimir; só im
  }finally{b.close();}
 });
 
-test('V130: StandBy no meio da coleta cancela; Descartar apaga o PDF juntado',async()=>{
+test('V130: StandBy no meio da coleta cancela o pedido',async()=>{
  const b=banco();try{
   const [n1,n2]=b.tabelas.romaneio_notas;n1.nfe_situacao='processada';n2.nfe_situacao='processada';
   await b.call('ana','romaneios/impressoes','POST',{notas:[N1,N2]});
   await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'inicio'});
   await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'fim',sucesso:false,mensagem:'NF-e sem 104',standby:{nota_id:N2,motivo:'204-Duplicidade'}});
   assert.equal(b.tabelas.romaneio_impressoes[0].situacao,'cancelada');assert.equal(n2.nfe_situacao,'standby');
-  b.tabelas.romaneio_impressoes.length=0;
+ }finally{b.close();}
+});
+
+test('V131: PDF guardado sem descartar; vários esperam juntos; imprimir de novo em 24 h; apagado 24 h depois da impressão',async()=>{
+ const b=banco();limpezaEm.clear();try{
+  const [n1,n2]=b.tabelas.romaneio_notas;n1.nfe_situacao='processada';n2.nfe_situacao='processada';
+  await b.call('pc','agente/romaneios/impressoras','POST',{impressoras:['TESOURARIA'],padrao:'TESOURARIA'});
+  // 1º PDF juntado e guardado.
   await b.call('ana','romaneios/impressoes','POST',{notas:[N1]});
   await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'inicio'});
   await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'pronta',paginas:4});
-  assert.equal((await b.call('ana','romaneios/notas/apagar','POST',{id:N1})).statusCode,409,'Depósito nos documentos prontos');
-  assert.equal((await b.call('ana','romaneios/impressoes/acao','POST',{id:IMP,tipo:'cancelar'})).statusCode,200);
-  assert.equal(b.tabelas.romaneio_impressoes[0].situacao,'cancelada');
-  assert.ok(b.storage.some(([m,r,body])=>m==='DELETE'&&r==='object/romaneio-documentos'&&body.prefixes[0]===`151/${IMP}.pdf`));
+  const [a]=b.tabelas.romaneio_impressoes;
+  // Sem descartar: o PDF juntado não pode ser cancelado nem apagado.
+  assert.equal((await b.call('ana','romaneios/impressoes/acao','POST',{id:IMP,tipo:'cancelar'})).statusCode,409);
+  assert.equal(a.situacao,'pronta');assert.ok(!b.storage.some(([m])=>m==='DELETE'));
+  // Outro pedido pode ser feito com o 1º ainda guardado.
+  const ok2=await b.call('ana','romaneios/impressoes','POST',{notas:[N2]});
+  assert.equal(ok2.statusCode,200,ok2.data?.mensagem);
+  const ret=(await b.call('ana','romaneios/retiradas')).data;
+  assert.deepEqual(ret.impressoes.map(i=>[i.id,i.situacao]),[[IMP2,'pendente'],[IMP,'pronta']]);assert.deepEqual(ret.impressoes[1].depositos,['9477655']);
+  assert.equal(ret.guarda_horas,24);
+  // Imprimir (depois de visualizar) passa na frente de juntar outro.
+  await b.call('ana','romaneios/impressoes/imprimir','POST',{id:IMP,impressora:'TESOURARIA'});
+  assert.equal((await b.call('pc','agente/romaneios/proximo')).data.acao,'imprimir_documentos');
+  await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'imprimindo'});
+  await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'fim',sucesso:true});
+  assert.equal(a.situacao,'impressa');assert.ok(a.arquivo,'o PDF continua guardado depois de imprimir');
+  // Dentro das 24 h: aparece e dá para imprimir de novo.
+  assert.ok((await b.call('ana','romaneios/retiradas')).data.impressoes.some(i=>i.id===IMP));
+  assert.equal((await b.call('ana','romaneios/impressoes/imprimir','POST',{id:IMP,impressora:'TESOURARIA'})).statusCode,200);
+  await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'imprimindo'});
+  await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'fim',sucesso:true});
+  // 24 h depois da impressão: o site apaga o PDF do Storage e ele some da lista.
+  a.feita_em=a.atualizado_em=new Date(Date.now()-25*3600000).toISOString();limpezaEm.clear();
+  const depois=(await b.call('ana','romaneios/retiradas')).data;
+  assert.ok(b.storage.some(([m,r,body])=>m==='DELETE'&&r==='object/romaneio-documentos'&&body.prefixes.includes(`151/${IMP}.pdf`)));
+  assert.equal(a.arquivo,null);assert.ok(!depois.impressoes.some(i=>i.id===IMP));
+  assert.equal((await b.call('ana','romaneios/impressoes/imprimir','POST',{id:IMP,impressora:'TESOURARIA'})).statusCode,409);
  }finally{b.close();}
 });
 

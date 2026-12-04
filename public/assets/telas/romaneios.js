@@ -683,7 +683,7 @@ export function telaRomaneios(ctx, ...args) {
   // V130: duas etapas — o PC junta os documentos num PDF (sem imprimir); a pessoa visualiza e só então manda imprimir.
   const IMP_SIT = { pendente:['Na fila do PC','amber'], coletando:['Juntando documentos…','amber'], pronta:['Pronto: visualize e imprima','green'],
    imprimir:['Na fila da impressora','amber'], imprimindo:['Imprimindo…','amber'], impressa:['Enviada à impressora','green'],
-   erro:['Parada com erro','red'], cancelada:['Descartada',''] };
+   erro:['Parada com erro','red'], cancelada:['Cancelada',''] };
   const IMP_ANDANDO = ['pendente','coletando','imprimir','imprimindo'];
   function situacaoNfe(n){
    if (n.situacao !== 'concluida') return `${pill('Lançada','amber')}<small class="ret-sit-dica">finalize no Procfit</small>`;
@@ -692,22 +692,30 @@ export function telaRomaneios(ctx, ...args) {
    if (n.nfe_situacao === 'standby') return `${pill('StandBy — nota não gerada','red')}<small class="ret-sit-dica">${H(n.nfe_motivo || n.nfe_mensagem || 'Motivo diferente de 104-Lote processado')}</small>`;
    return `${pill('NF-e não verificada','')}<small class="ret-sit-dica">toque em Verificar</small>`;
   }
+  /** V131: um quadro por PDF de documentos. O PDF juntado fica guardado (sem descartar) até imprimir — sempre com
+   *  Visualizar antes — e é apagado 24 h depois da impressão; dentro desse prazo dá para imprimir de novo. */
   function desenharImpressao(){
-   const box = $('#rom-ret-impressao'), i = retDados?.impressao;
-   const recente = i && ([...IMP_ANDANDO, 'pronta', 'erro'].includes(i.situacao) || Date.now() - Date.parse(i.atualizado_em || i.criado_em) < 30 * 60000);
-   if (!recente){ box.innerHTML = ''; return; }
-   const [t, k] = IMP_SIT[i.situacao] || [i.situacao, ''];
-   const imps = retDados?.impressoras || [], pronta = i.situacao === 'pronta';
-   const escolher = !pronta ? '' : imps.length
-    ? `<label class="ret-imp-escolha">Impressora<select data-ret-impressora>${imps.map(x => `<option${x === (i.impressora || retDados.impressora_padrao) ? ' selected' : ''}>${H(x)}</option>`).join('')}</select></label>`
-    : '<small>O programa do PC ainda não mandou a lista de impressoras: ligue o Conector e toque em Atualizar.</small>';
-   box.innerHTML = `<div class="notice rom-aviso"><strong>Documentos</strong> — ${pill(t, k)} ${(i.notas || []).length} Depósito(s)${i.paginas ? `, ${H(i.paginas)} página(s)` : ''}${i.impressora && !pronta ? `, impressora ${H(i.impressora)}` : ''}
-    ${i.progresso ? `<br><small>${H(i.progresso)}</small>` : ''}${i.mensagem ? `<br><small>${H(i.mensagem)}</small>` : ''}
-    ${escolher}
-    <div class="ret-acoes">${i.arquivo ? `<button type="button" class="btn-outline" data-ret-imp="ver" data-id="${H(i.id)}" data-icon-keep-label>Visualizar</button>` : ''}
-    ${pronta && imps.length ? `<button type="button" class="primary" data-ret-imp="imprimir" data-id="${H(i.id)}" data-icon-keep-label>Imprimir</button>` : ''}
-    ${i.situacao === 'erro' ? `<button type="button" class="btn-outline" data-ret-imp="retomar" data-id="${H(i.id)}">Tentar de novo</button>` : ''}
-    ${['pendente','pronta','erro'].includes(i.situacao) ? `<button type="button" class="btn-outline" data-ret-imp="cancelar" data-id="${H(i.id)}">Descartar</button>` : ''}</div></div>`;
+   const box = $('#rom-ret-impressao'), lista = retDados?.impressoes || [];
+   const imps = retDados?.impressoras || [], horas = retDados?.guarda_horas || 24;
+   const hora = v => v ? new Date(v).toLocaleString('pt-BR', { timeZone:'America/Sao_Paulo', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
+   box.innerHTML = lista.map(i => {
+    const [t, k] = IMP_SIT[i.situacao] || [i.situacao, ''];
+    const podeImprimir = i.arquivo && ['pronta','impressa'].includes(i.situacao);
+    const escolher = !podeImprimir ? '' : imps.length
+     ? `<label class="ret-imp-escolha">Impressora<select data-ret-impressora="${H(i.id)}">${imps.map(x => `<option${x === (i.impressora || retDados.impressora_padrao) ? ' selected' : ''}>${H(x)}</option>`).join('')}</select></label>`
+     : '<small>O programa do PC ainda não mandou a lista de impressoras: ligue o Conector e toque em Atualizar.</small>';
+    const guarda = i.situacao === 'impressa' && i.arquivo && i.feita_em
+     ? `<br><small>Impresso em ${H(hora(i.feita_em))}. O PDF fica guardado até ${H(hora(Date.parse(i.feita_em) + horas * 3600000))} e depois é apagado.</small>`
+     : i.situacao === 'pronta' ? '<br><small>PDF guardado: visualize e imprima quando quiser.</small>' : '';
+    return `<div class="notice rom-aviso"><strong>Documentos ${H((i.depositos || []).join(', ') || '')}</strong> — ${pill(t, k)}
+     ${(i.notas || []).length} Depósito(s)${i.paginas ? `, ${H(i.paginas)} página(s)` : ''}${i.impressora && i.situacao !== 'pronta' ? `, impressora ${H(i.impressora)}` : ''}
+     ${i.progresso ? `<br><small>${H(i.progresso)}</small>` : ''}${i.mensagem && i.situacao !== 'impressa' ? `<br><small>${H(i.mensagem)}</small>` : ''}${guarda}
+     ${escolher}
+     <div class="ret-acoes">${i.arquivo ? `<button type="button" class="btn-outline" data-ret-imp="ver" data-id="${H(i.id)}" data-icon-keep-label>Visualizar</button>` : ''}
+     ${podeImprimir && imps.length ? `<button type="button" class="primary" data-ret-imp="imprimir" data-id="${H(i.id)}" data-icon-keep-label>${i.situacao === 'impressa' ? 'Imprimir de novo' : 'Imprimir'}</button>` : ''}
+     ${i.situacao === 'erro' ? `<button type="button" class="btn-outline" data-ret-imp="retomar" data-id="${H(i.id)}">Tentar de novo</button>` : ''}
+     ${['pendente','erro'].includes(i.situacao) && !i.arquivo ? `<button type="button" class="btn-outline" data-ret-imp="cancelar" data-id="${H(i.id)}">Cancelar</button>` : ''}</div></div>`;
+   }).join('');
   }
   function atualizarBotoesRet(){
    const prontos = (retDados?.retiradas || []).filter(n => n.pronta);
@@ -740,7 +748,7 @@ export function telaRomaneios(ctx, ...args) {
       </div></td></tr>`));
     desenharImpressao(); atualizarBotoesRet();
     // Enquanto o PC verifica uma NF-e ou imprime, a lista se atualiza sozinha.
-    const andando = lista.some(n => ['verificar','verificando'].includes(n.nfe_situacao)) || IMP_ANDANDO.includes(retDados.impressao?.situacao);
+    const andando = lista.some(n => ['verificar','verificando'].includes(n.nfe_situacao)) || (retDados.impressoes || []).some(i => IMP_ANDANDO.includes(i.situacao));
     if (andando) retTimer = setTimeout(() => { if (!$('#rom-retiradas')?.hidden) carregarRetiradas(); }, 5000);
    } catch (err) { box.innerHTML = `<div class="notice warn">${H(err.message)}</div>`; }
   }
@@ -754,7 +762,8 @@ export function telaRomaneios(ctx, ...args) {
     <p>${deps.length} Depósito(s) de Faturamento, ${roms} romaneio(s): ${deps.map(n => H(n.deposito_faturamento || '—')).join(', ')}.</p>
     <p class="footer-hint">1) O programa do PC abre no Procfit o Romaneio Inverso e a NF-e de cada romaneio e junta tudo num PDF só, na ordem
      (Romaneio Inverso 1 › NF-e 1 › Romaneio Inverso 2 › NF-e 2…). O PC fica bloqueado enquanto isso (uns 20 s por romaneio).<br>
-     2) Com o PDF pronto aparece aqui <strong>Visualizar</strong>: confira, escolha a impressora e toque em <strong>Imprimir</strong>. Nada é impresso antes disso.</p>
+     2) Com o PDF pronto aparece aqui <strong>Visualizar</strong>: confira, escolha a impressora e toque em <strong>Imprimir</strong>. Nada é impresso antes disso.<br>
+     O PDF fica guardado até você imprimir (pode ser mais tarde) e é apagado 24 h depois da impressão.</p>
     <div class="ret-acoes"><button type="submit" class="primary">Juntar documentos</button></div></form>`;
    corpo.querySelector('#ret-docs-form').onsubmit = async e => {
     e.preventDefault(); const btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
@@ -842,7 +851,7 @@ export function telaRomaneios(ctx, ...args) {
      return;
     }
     if (tipo === 'imprimir'){
-     const impressora = $('#rom-ret-impressao [data-ret-impressora]')?.value;
+     const impressora = [...document.querySelectorAll('#rom-ret-impressao [data-ret-impressora]')].find(s => s.dataset.retImpressora === imp.dataset.id)?.value;
      if (!impressora) return toast('Escolha a impressora.',true);
      if (!await confirmDialog('Imprimir documentos', `Mandar o PDF juntado para a impressora ${impressora}?`)) return;
      imp.disabled = true;
@@ -850,8 +859,8 @@ export function telaRomaneios(ctx, ...args) {
      catch (err) { toast(err.message,true); }
      return carregarRetiradas();
     }
-    if (!await confirmDialog(tipo === 'cancelar' ? 'Descartar documentos' : 'Tentar de novo',
-     tipo === 'cancelar' ? 'Descartar estes documentos (o PDF juntado é apagado; nada é impresso)? Se o PC parou no meio, feche no Procfit a janela que ficou aberta.'
+    if (!await confirmDialog(tipo === 'cancelar' ? 'Cancelar pedido' : 'Tentar de novo',
+     tipo === 'cancelar' ? 'Cancelar este pedido de documentos (ainda não virou PDF)? Se o PC parou no meio, feche no Procfit a janela que ficou aberta.'
       : 'O programa do PC vai continuar de onde parou (juntar de novo, ou voltar para você escolher a impressora). Continuar?')) return;
     imp.disabled = true;
     try { await request('/romaneios/impressoes/acao',{method:'POST',body:{id:imp.dataset.id, tipo}}); }

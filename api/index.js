@@ -260,7 +260,7 @@ async function mapas(req,actor,pathname,body,query){
     await audit(actor,'descer_estoque',{origem:origem.id,destino,quantidade:body.quantidade});return resultado;
   }
   if(req.method==='POST'){
-    const mapa=actor.perfil==='funcionario'?actor.nome:norm(body.mapa||actor.nome);
+    let mapa=actor.perfil==='funcionario'?actor.nome:norm(body.mapa||actor.nome);
     podeMapa(actor,mapa);
     const tipo=getTipo(mapa),ean=norm(body.ean),lote=norm(body.lote).toUpperCase(),validade=norm(body.validade),quantidade=Number(body.quantidade);
     if(!eanValido(ean)||!dataValida(validade)||lote.length<1||lote.length>100||!Number.isInteger(quantidade)||quantidade<1||quantidade>999999)throw bad('EAN, lote, validade ou quantidade inválidos.');
@@ -269,12 +269,18 @@ async function mapas(req,actor,pathname,body,query){
     if(tipo==='Estoque'&&new Date(validade)<new Date(new Date().toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'}))){} // Não alterar regra de validade dos mapas especiais.
     if(tipo!=='funcionario')admin(actor);
     if(tipo==='funcionario'&&actor.perfil==='gerente')throw bad('Gerentes só podem lançar nas abas especiais.',403);
+    let dono=null;
     if(tipo==='funcionario'&&actor.perfil==='admin'){
       const destino=await one('usuarios',{loja_id:`eq.${loja}`,nome_normalizado:`eq.${normalizarNome(mapa)}`,ativo:'eq.true',select:'id,nome,perfil,ativo'});
       if(!destino||destino.perfil!=='funcionario')throw bad('Escolha um funcionário ativo da loja para o lançamento.',403);
+      // V132: grava com o nome do cadastro (não como foi digitado) e no id do FUNCIONÁRIO, não do administrador —
+      // antes o lançamento ficava fora da Visualização do funcionário.
+      mapa=destino.nome;dono=destino.id;
     }
     if(actor.perfil==='geral')throw bad('Administrador Geral não realiza lançamentos no Painel Conferente.',403);
     const registro=await db('rpc/gravar_lancamento',{method:'POST',body:{p_request_id:norm(body.requestId),p_usuario_id:actor.id,p_loja_id:loja,p_mapa_nome:mapa,p_tipo_mapa:tipo,p_ean:ean,p_lote:lote,p_validade:validade,p_quantidade:quantidade,p_confirmar_duplicado:body.confirmarDuplicado===true}});
+    if(registro.status==='saved'&&dono&&registro.id)
+      await db('mapa_lancamentos',{method:'PATCH',params:{id:`eq.${registro.id}`,loja_id:`eq.${loja}`},body:{funcionario_id:dono}});
     if(registro.status==='saved'){
       await audit(actor,'lancamento',{id:registro.id,mapa,ean});
       // A trigger SQL 016 abre a pendência atomicamente com o lançamento.
@@ -289,8 +295,10 @@ async function mapas(req,actor,pathname,body,query){
   if(actor.perfil==='funcionario'){
     // Um funcionário só edita/exclui o seu próprio mapa da loja. Confia na sessão,
     // nunca em mapa, nome, loja ou funcionário informados pelo navegador.
-    if(existente.tipo_mapa!=='funcionario'||normalizarNome(existente.mapa_nome)!==(actor.nome_normalizado||normalizarNome(actor.nome))||
-       (existente.funcionario_id&&existente.funcionario_id!==actor.id))
+    // V132: lançado pelo administrador no mapa do funcionário (id do administrador) também é do funcionário.
+    const deOutro=existente.funcionario_id&&existente.funcionario_id!==actor.id&&
+      (await one('usuarios',{id:`eq.${existente.funcionario_id}`,select:'perfil'}))?.perfil==='funcionario';
+    if(existente.tipo_mapa!=='funcionario'||(existente.funcionario_id!==actor.id&&(normalizarNome(existente.mapa_nome)!==(actor.nome_normalizado||normalizarNome(actor.nome))||deOutro)))
       throw bad('Você só pode alterar lançamentos vinculados ao seu login.',403);
   }else if(actor.perfil!=='admin')throw bad('Essa operação pertence ao Painel Conferente.',403);
   if(req.method==='PATCH'){
@@ -317,12 +325,21 @@ async function visualizacao(req,actor,pathname,body,query){
  const employee=actor.perfil==='funcionario';
  // Mesmo fluxo de visualização; o funcionário vê somente o próprio mapa,
  // enquanto o admin de loja vê somente Estoque, Termolabil, Psicotropicos e Antibioticos.
+ // V132: lançamentos feitos pelo ADMINISTRADOR no mapa do funcionário ficavam com o id do administrador e/ou o
+ // nome como foi digitado → sumiam da Visualização. Agora vale: mesmo nome (sem acento/maiúscula) e o lançamento
+ // não pertence a OUTRO funcionário (id nulo, o próprio, ou de um administrador/gerente).
+ const outrosFuncionarios=employee?new Set((await rows('usuarios',{loja_id:`eq.${loja}`,perfil:'eq.funcionario',select:'id'},500,4))
+   .map(u=>u.id).filter(x=>x!==actor.id)):new Set();
+ const meuNome=actor.nome_normalizado||normalizarNome(actor.nome);
  const allowed=x=>x&&x.loja_id===loja&&(employee?
-   (x.tipo_mapa==='funcionario'&&normalizarNome(x.mapa_nome)===(actor.nome_normalizado||normalizarNome(actor.nome))&&
-    (!x.funcionario_id||x.funcionario_id===actor.id)):
+   (x.tipo_mapa==='funcionario'&&(x.funcionario_id===actor.id||
+    (normalizarNome(x.mapa_nome)===meuNome&&(!x.funcionario_id||!outrosFuncionarios.has(x.funcionario_id))))):
    specials.includes(x.tipo_mapa)&&x.mapa_nome===x.tipo_mapa);
+ // Nome gravado com outra grafia (maiúsculas/espaços) também entra; a conferência final é o allowed().
+ const nomeIlike=`"${String(actor.nome||'').trim().replace(/\s+/g,'*').replace(/["\\]/g,'')}"`;
+ const meusParams={tipo_mapa:'eq.funcionario',or:`(funcionario_id.eq.${actor.id},mapa_nome.ilike.${nomeIlike})`};
  const allowedRows=async()=>rows('mapa_lancamentos',employee?{
-   loja_id:`eq.${loja}`,mapa_nome:`eq.${actor.nome}`,tipo_mapa:'eq.funcionario',excluido_em:'is.null',
+   loja_id:`eq.${loja}`,...meusParams,excluido_em:'is.null',
    select:'id,loja_id,tipo_mapa,mapa_nome,funcionario_id,ean,validade,excluido_em,produtos(secao,grupo,formula_especial)'
   }:{
    loja_id:`eq.${loja}`,tipo_mapa:`in.(${specials.join(',')})`,excluido_em:'is.null',
@@ -342,7 +359,7 @@ async function visualizacao(req,actor,pathname,body,query){
    if(mapa&&(employee?normalizarNome(mapa)!==(actor.nome_normalizado||normalizarNome(actor.nome)):!specials.includes(mapa)))
      throw bad('Mapa não autorizado para esta conta.',403);
    const params={loja_id:`eq.${loja}`,excluido_em:'is.null',select:'*,produtos(codigo_interno,descricao,secao,grupo,formula_especial)',order:'validade.asc'};
-   if(employee){params.tipo_mapa='eq.funcionario';params.mapa_nome=`eq.${actor.nome}`;}
+   if(employee)Object.assign(params,meusParams);
    else{params.tipo_mapa=`in.(${specials.join(',')})`;if(mapa)params.mapa_nome=`eq.${mapa}`;}
    const lista=(await filtrarRegistrosSecao(await rows('mapa_lancamentos',params,800,20),loja)).filter(allowed);
    const formulaDoRegistro=await formulasSemVinculo(lista);

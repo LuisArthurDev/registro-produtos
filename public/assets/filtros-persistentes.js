@@ -35,7 +35,7 @@ export async function restaurarFiltros(root,{storage,key,EventCtor=globalThis.Ev
  const saved=lerFiltros(storage,key);if(!root||!saved)return false;
  const alterados=[];
  for(const [id,data] of Object.entries(saved.controls||{})){
-  const el=root.querySelector('#'+id);if(!el||el.disabled||!data||!('value' in el))continue;
+  const el=root.querySelector('#'+id);if(!el||el.disabled||!data||!('value' in el)||el.hasAttribute('data-nao-restaurar'))continue;
   if(data.tipo==='checkbox'){if(el.type!=='checkbox')continue;if(el.checked!==data.checked){el.checked=!!data.checked;alterados.push(el);}continue;}
   if(el.tagName==='SELECT'&&![...el.options].some(o=>o.value===data.value))continue;
   if(el.value!==data.value){el.value=String(data.value);alterados.push(el);}
@@ -47,7 +47,8 @@ export async function restaurarFiltros(root,{storage,key,EventCtor=globalThis.Ev
   el.dispatchEvent(new EventCtor('change',{bubbles:true}));
  }
  const tabs=saved.abas||{};
- const escolher=(selector)=>{const el=root.querySelector(selector);if(el&&typeof el.click==='function')el.click();};
+ // data-nao-restaurar: aba/controle que nunca volta sozinho ao abrir a tela (ex.: Queima da loja inteira na Visualização).
+ const escolher=(selector)=>{const el=root.querySelector(selector);if(el&&!el.hasAttribute('data-nao-restaurar')&&typeof el.click==='function')el.click();};
  if(tabs.viewTab)escolher('[data-view-tab="'+tabs.viewTab+'"]');
  if(tabs.viewMode)escolher('[data-view-mode="'+tabs.viewMode+'"]');
  if(tabs.lossTab)escolher('[data-loss-tab="'+tabs.lossTab+'"]');

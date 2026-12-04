@@ -348,10 +348,35 @@ async function linkPdf(caminho){
  const s = d?.signedURL || d?.signedUrl; if (!s) throw bad('O Storage não devolveu o link do PDF.', 502);
  return urlStorage(s);
 }
-/** A impressão mais recente da loja (sem a SQL 058: nenhuma). */
-async function impressaoDaLoja(loja){
- try { return await one('romaneio_impressoes', { loja_id:`eq.${loja}`, order:'criado_em.desc', select:IMP_COLS }) || null; }
- catch (e) { if (e.status !== 400 && e.status !== 404) throw e; return null; }
+/* V131: os PDFs juntados ficam guardados (sem "Descartar") até a pessoa imprimir — sempre visualizando antes — e são
+ * apagados GUARDA_MS depois da impressão (cada nova impressão do mesmo PDF recomeça a contagem). Vários podem esperar juntos. */
+export const GUARDA_MS = 24 * 3600000;
+/** Pedidos de documentos que aparecem no site: os em andamento/guardados/com erro e os impressos ainda com PDF
+ *  (24 h). Mais novo primeiro. Sem a SQL 058: nenhum. */
+async function impressoesDaLoja(loja){
+ let lista;
+ try { lista = await rows('romaneio_impressoes', { loja_id:`eq.${loja}`, order:'criado_em.desc', select:IMP_COLS }, 50, 1); }
+ catch (e) { if (e.status !== 400 && e.status !== 404 && e.status !== 413) throw e; return []; }
+ const agoraMs = Date.now();
+ // Cancelados/descartados não aparecem (o StandBy já fica na linha do Depósito).
+ return lista.filter(i => IMP_ATIVAS.includes(i.situacao)
+  || (i.situacao === 'impressa' && i.arquivo && agoraMs - Date.parse(i.feita_em || i.atualizado_em) < GUARDA_MS));
+}
+/** Apaga do Storage os PDFs impressos há mais de 24 h (no máximo a cada 10 min por loja). */
+export const limpezaEm = new Map();
+async function limparPdfsVencidos(loja){
+ if (Date.now() - (limpezaEm.get(loja) || 0) < 10 * 60000) return 0;
+ limpezaEm.set(loja, Date.now());
+ let velhos;
+ try { velhos = await rows('romaneio_impressoes', { loja_id:`eq.${loja}`, situacao:'eq.impressa', arquivo:'not.is.null',
+  feita_em:`lt.${new Date(Date.now() - GUARDA_MS).toISOString()}`, select:'id,arquivo' }, 100, 1); }
+ catch { return 0; }
+ if (!velhos.length) return 0;
+ try { await storage(`object/${BUCKET_DOCS}`, { method:'DELETE', body:{ prefixes:velhos.map(v => v.arquivo) } }); }
+ catch (e) { console.warn('[Documentos] não apaguei os PDFs vencidos:', e.message); limpezaEm.delete(loja); return 0; }
+ await db('romaneio_impressoes', { method:'PATCH', params:{ loja_id:`eq.${loja}`, id:`in.(${velhos.map(v => v.id).join(',')})` },
+  body:{ arquivo:null, mensagem:'PDF apagado 24 h depois da impressão.', atualizado_em:agora() } });
+ return velhos.length;
 }
 async function impressaoPedir(actor, loja, body){
  const ids = body?.notas;
@@ -368,7 +393,7 @@ async function impressaoPedir(actor, loja, body){
  try { r = (await db('romaneio_impressoes', { method:'POST', prefer:'return=representation',
   body:{ loja_id:loja, notas:ordem, criado_por:actor.id } }))[0]; }
  catch (e) {
-  if (e.status === 409) throw bad('Já há documentos sendo juntados, esperando impressão ou parados com erro. Imprima, descarte ou retome os que estão lá.', 409);
+  if (e.status === 409) throw bad('Rode a SQL 059 no Supabase (vários PDFs guardados ao mesmo tempo).', 409);
   throw sql058(e);
  }
  await audit(actor, 'romaneio_documentos_juntar', { depositos:ordem.length });
@@ -381,7 +406,9 @@ async function impressaoImprimir(actor, loja, body){
  const agente = await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,impressoras' }).catch(e => { throw sql058(e); });
  if (!(agente?.impressoras || []).includes(impressora)) throw bad('Essa impressora não está na lista do PC. Atualize a tela.', 422);
  const r = await db('romaneio_impressoes', { method:'PATCH', prefer:'return=representation',
-  params:{ id:`eq.${impId}`, loja_id:`eq.${loja}`, situacao:'eq.pronta' }, body:{ situacao:'imprimir', impressora, mensagem:null, atualizado_em:agora() } });
+  // V131: guardado (pronta) ou já impresso com o PDF ainda guardado (imprimir de novo dentro das 24 h).
+  params:{ id:`eq.${impId}`, loja_id:`eq.${loja}`, situacao:'in.(pronta,impressa)', arquivo:'not.is.null' },
+  body:{ situacao:'imprimir', impressora, mensagem:null, atualizado_em:agora() } });
  if (!r?.length) throw bad('Os documentos mudaram de situação. Atualize a tela.', 409);
  await audit(actor, 'romaneio_documentos_imprimir', { impressora, paginas:r[0].paginas || null });
  return { sucesso:true, impressao:r[0] };
@@ -389,9 +416,12 @@ async function impressaoImprimir(actor, loja, body){
 /** Para o PC: documentos a juntar (Depósitos na ordem pedida, cada um com seus romaneios) ou PDF juntado a imprimir. */
 async function proximaImpressao(loja){
  let imp;
- try { imp = await one('romaneio_impressoes', { loja_id:`eq.${loja}`, situacao:'in.(pendente,imprimir)', order:'criado_em.asc', select:'id,notas,impressora,situacao,arquivo,paginas' }); }
+ const cols = 'id,notas,impressora,situacao,arquivo,paginas';
+ // V131: quem apertou Imprimir está esperando na impressora → vem antes de juntar outros documentos.
+ try { imp = await one('romaneio_impressoes', { loja_id:`eq.${loja}`, situacao:'eq.imprimir', order:'atualizado_em.asc', select:cols })
+  || await one('romaneio_impressoes', { loja_id:`eq.${loja}`, situacao:'eq.pendente', order:'criado_em.asc', select:cols }); }
  catch (e) { if (e.status !== 400 && e.status !== 404) throw e; return null; }      // antes da SQL 058
- if (!imp) return null;
+ if (!imp){ await limparPdfsVencidos(loja).catch(() => 0); return null; }
  if (imp.situacao === 'imprimir') return { acao:'imprimir_documentos', impressao:{ id:imp.id, impressora:imp.impressora, paginas:imp.paginas || null,
   url_pdf:imp.arquivo ? await linkPdf(imp.arquivo).catch(() => null) : null } };
  const notas = await notasDaLoja(loja, { id:`in.(${imp.notas.join(',')})` }, 100);
@@ -480,11 +510,15 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
  // Qualquer conferente da loja imprime. Só os com NF-e "104-Lote processado" entram na Retirada e nos documentos.
  if (pathname === '/romaneios/retiradas' && req.method === 'GET'){
   const desde = new Date(Date.now() - 60 * 86400000).toISOString();
-  const [notas, agente, impressao] = await Promise.all([
+  await limparPdfsVencidos(loja).catch(() => 0);                    // V131: PDFs impressos há mais de 24 h
+  const [notas, agente, impressoes] = await Promise.all([
    notasDaLoja(loja, { situacao:'in.(lancada,concluida)', criado_em:`gte.${desde}` }, 100),
    one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,impressoras,impressora_padrao' }).catch(e => { if (e.status !== 400) throw e; return null; }),
-   impressaoDaLoja(loja)
+   impressoesDaLoja(loja)
   ]);
+  // Os Depósitos de cada PDF (para mostrar os números no quadro de documentos).
+  const depDe = new Map(notas.map(n => [n.id, n.deposito_faturamento || '—']));
+  for (const i of impressoes) i.depositos = (i.notas || []).map(x => depDe.get(x) || '—');
   const lista = await Promise.all(notas.map(async n => {
    const linhas = await volumesDaNota(loja, n);
    return { id:n.id, situacao:n.situacao, criado_em:n.criado_em, lancada_em:n.lancada_em, concluida_em:n.concluida_em,
@@ -493,7 +527,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
     nfe_situacao:n.nfe_situacao || null, nfe_motivo:n.nfe_motivo || null, nfe_mensagem:n.nfe_mensagem || null,
     nfe_verificada_em:n.nfe_verificada_em || null, pronta:nfePronta(n) };
   }));
-  return { sucesso:true, retiradas:lista, impressao,
+  return { sucesso:true, retiradas:lista, impressoes, guarda_horas:GUARDA_MS / 3600000,
    impressoras:Array.isArray(agente?.impressoras) ? agente.impressoras : [], impressora_padrao:agente?.impressora_padrao || null };
  }
  // V129: uma Retirada de Loja com os romaneios de todos os Depósitos escolhidos (?ids=a,b,c; ?id= continua valendo).
@@ -529,9 +563,9 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
  // V129: apagar o Depósito de Faturamento do site (o Procfit não é mexido); os romaneios dele somem da lista também.
  if (pathname === '/romaneios/notas/apagar' && req.method === 'POST'){
   const notaId = id(body.id, 'Depósito');
-  const imp = await impressaoDaLoja(loja);
-  if (imp && IMP_ATIVAS.includes(imp.situacao) && imp.situacao !== 'erro' && (imp.notas || []).includes(notaId))
-   throw bad('Este Depósito está nos documentos juntados/em impressão. Imprima ou descarte os documentos antes.', 409);
+  // Enquanto o PC junta ou imprime os documentos dele, não apaga (um PDF só guardado não impede).
+  const ocupado = (await impressoesDaLoja(loja)).find(i => ['pendente','coletando','imprimir','imprimindo'].includes(i.situacao) && (i.notas || []).includes(notaId));
+  if (ocupado) throw bad('O programa do PC está juntando ou imprimindo os documentos deste Depósito. Espere terminar.', 409);
   let n;
   try { n = await notaMudar(loja, notaId, ['lancada','concluida'], { situacao:'apagada', apagada_em:agora(), apagada_por:actor.id }); }
   catch (e) { throw sql058(e); }
@@ -559,17 +593,17 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
  }
  if (pathname === '/romaneios/impressoes/acao' && req.method === 'POST'){
   const tipo = norm(body.tipo), impId = id(body.id, 'Impressão');
-  const de = tipo === 'cancelar' ? ['pendente','pronta','erro'] : tipo === 'retomar' ? ['erro'] : null;
+  const de = tipo === 'cancelar' ? ['pendente','erro'] : tipo === 'retomar' ? ['erro'] : null;
   if (!de) throw bad('Ação inválida.', 422);
   const antes = await one('romaneio_impressoes', { id:`eq.${impId}`, loja_id:`eq.${loja}`, select:'id,arquivo' });
-  // Retomar: com o PDF já juntado volta a "pronta" (escolher a impressora de novo); sem ele, junta de novo.
+  // V131: um PDF juntado nunca é descartado — fica guardado até imprimir (e some 24 h depois). Cancelar só vale
+  // para um pedido que ainda não virou PDF. Retomar: com o PDF volta a "pronta"; sem ele, o PC junta de novo.
+  if (tipo === 'cancelar' && antes?.arquivo) throw bad('Este PDF já está juntado e fica guardado até você imprimir.', 409);
   const r = await db('romaneio_impressoes', { method:'PATCH', prefer:'return=representation',
    params:{ id:`eq.${impId}`, loja_id:`eq.${loja}`, situacao:`in.(${de.join(',')})` },
    body:{ situacao:tipo === 'cancelar' ? 'cancelada' : antes?.arquivo ? 'pronta' : 'pendente',
-    mensagem:tipo === 'cancelar' ? 'Descartada no site.' : null, progresso:null, atualizado_em:agora() } });
+    mensagem:tipo === 'cancelar' ? 'Cancelado no site antes de juntar.' : null, progresso:null, atualizado_em:agora() } });
   if (!r?.length) throw bad('Os documentos mudaram de situação. Atualize a tela.', 409);
-  if (tipo === 'cancelar' && antes?.arquivo)
-   await storage(`object/${BUCKET_DOCS}`, { method:'DELETE', body:{ prefixes:[antes.arquivo] } }).catch(() => null);
   return { sucesso:true };
  }
  if (pathname === '/romaneios/notas/retomar' && req.method === 'POST'){

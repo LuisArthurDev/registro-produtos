@@ -1242,6 +1242,7 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 }
 /* V127: aba Retiradas — botão "Imprimir retirada" alinhado na célula (a célula não vira flex). */
 .ret-acoes{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+#rom-ret-impressao{display:grid;gap:8px}
 #rom-ret-impressao .ret-acoes{flex-direction:row;flex-wrap:wrap;gap:6px;margin-top:8px}
 .ret-imp-escolha{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px}
 .ret-imp-escolha select{max-width:280px}

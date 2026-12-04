@@ -45,7 +45,8 @@ test('V97: consulta da Queima traz TODOS os itens da loja para o funcionário, s
 
 test('V97: aba Queima da Visualização é só consulta, com busca por EAN, código, descrição, lote e validade', () => {
   assert.match(visual, /request\('\/visualizacao\/queima-consulta'\)/);
-  assert.match(visual, /data-view-mode="queima">Queima \(consulta\)</);
+  // V132: o modo Queima (loja inteira) nunca volta sozinho ao abrir a tela.
+  assert.match(visual, /data-view-mode="queima" data-nao-restaurar[^>]*>Queima da loja \(consulta\)</);
   assert.match(visual, /\[r\.descricao,r\.ean,r\.codigoInterno,r\.produto_relatorio,r\.lote,formatDate\(r\.validade\),r\.validade\]/);
   const blocoQueima = visual.slice(visual.indexOf("if(prefs.mode==='queima'){"), visual.indexOf('}else{', visual.indexOf("if(prefs.mode==='queima'){")));
   assert.doesNotMatch(blocoQueima, /data-view-delete-queima|Excluir/, 'sem ação de excluir na consulta');

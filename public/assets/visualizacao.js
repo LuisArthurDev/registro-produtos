@@ -32,10 +32,10 @@ export async function renderVisualizacao({request,content,user,isAdmin,statusVal
  content.innerHTML=`<div class="page-head view-title"><div><span class="eyebrow">Registro de validades</span><h1>Visualização dos Lançamentos</h1><p>${loggedAdmin?'Histórico das abas especiais da loja, com filtros de mapa, mês e validade.':`Histórico do mapa de ${escapeHtml(user.nome)}, com filtros de lançamento e validade.`}</p></div><div class="toolbar">${actions}</div></div>
  <section class="card card-pad view-quick-stats"><div class="stat-grid view-stats" id="view-stats"></div></section>
  <section class="card card-pad view-filter-card"><div class="view-tabs" role="group" aria-label="Visualizar dados"><button type="button" data-view-tab="mapas">Mapa / Lançamentos</button></div>
- <div id="view-month-mode" class="view-month-modes"><button type="button" data-view-mode="mes">Por mês de lançamento</button><button type="button" data-view-mode="validade">Validade (a vencer)</button><button type="button" data-view-mode="queima">Queima (consulta)</button></div>
+ <div id="view-month-mode" class="view-month-modes"><button type="button" data-view-mode="mes">Por mês de lançamento</button><button type="button" data-view-mode="validade">Validade (a vencer)</button><button type="button" data-view-mode="queima" data-nao-restaurar title="Consulta de toda a Queima da loja (não só do seu mapa)">Queima da loja (consulta)</button></div>
  <div class="filter-row view-filters">${ownerOptions}
- <label id="view-month-field">Mês do lançamento<input id="view-month" type="month"></label>
- <label class="toolbar-checkbox" id="view-all-month-field"><input id="view-all-months" type="checkbox"> Todos os meses</label>
+ <label id="view-month-field">Mês do lançamento<input id="view-month" type="month" data-nao-restaurar></label>
+ <label class="toolbar-checkbox" id="view-all-month-field"><input id="view-all-months" type="checkbox" data-nao-restaurar> Todos os meses</label>
  <label id="view-status-field" hidden>Situação da validade<select id="view-status"><option value="criticos">Vencidos e a vencer</option><option value="vencido">Somente vencidos</option><option value="avencer">Somente a vencer</option><option value="vendavel">Somente vendáveis</option><option value="todos">Todos</option></select></label>
  <label id="view-estado-field" hidden>Situação no Queima<select id="view-estado"><option value="todos">Todas</option><option value="aprovado">Aprovados</option><option value="pendente">Pendentes</option></select></label>
  <label>Pesquisar EAN / descrição<input id="view-search" type="search" placeholder="Nome, EAN, código interno ou validade"></label>
@@ -71,17 +71,52 @@ export async function renderVisualizacao({request,content,user,isAdmin,statusVal
   }catch(err){queimaRows=[];queimaWarning=err.message;queimaLoaded=false;toast(err.message,true);}
   finally{queimaBusy=false;draw();}
  };
+ // V132: busca sem diferenciar maiúsculas/acentos; EAN e código interno sem zeros à esquerda; também por lote e
+ // validade; e por OUTRO EAN do mesmo código interno (1 código pode ter vários EANs no catálogo).
+ const semAcento=v=>String(v??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
+ const semZeros=v=>String(v??'').replace(/\D/g,'').replace(/^0+/,'');
+ let codigosDoEan=new Map();   // EAN buscado → códigos internos (sem zeros) do catálogo
+ const bateBusca=(r,campos)=>{
+  const q=semAcento(prefs.search);if(!q)return true;
+  if(campos.some(v=>semAcento(v).includes(q)))return true;
+  const num=semZeros(q);
+  if(num&&/^\d[\d\s.-]*$/.test(q)){
+   if([r.ean,r.codigoInterno].some(v=>{const z=semZeros(v);return z&&(z===num||(num.length>=4&&z.includes(num)));}))return true;
+   const cods=codigosDoEan.get(num);if(cods&&cods.has(semZeros(r.codigoInterno)))return true;
+  }
+  return false;
+ };
+ const bateLote=r=>!prefs.lote||semAcento(r.lote).includes(semAcento(prefs.lote));
+ const buscando=()=>Boolean(semAcento(prefs.search)||prefs.lote||prefs.validade);
  const rowsForTab=()=>{
-  if(prefs.mode==='queima')return queimaRows.filter(r=>(!prefs.search||[r.descricao,r.ean,r.codigoInterno,r.produto_relatorio,r.lote,formatDate(r.validade),r.validade].some(x=>String(x||'').toLowerCase().includes(prefs.search.toLowerCase())))&&
-   (!prefs.lote||String(r.lote||'').toLowerCase().includes(prefs.lote.toLowerCase()))&&(!prefs.validade||r.validade===prefs.validade)&&
+  if(prefs.mode==='queima')return queimaRows.filter(r=>bateBusca(r,[r.descricao,r.ean,r.codigoInterno,r.produto_relatorio,r.lote,formatDate(r.validade),r.validade])&&
+   bateLote(r)&&(!prefs.validade||r.validade===prefs.validade)&&
    // V97: Aprovados = estado aprovado; Pendentes = qualquer outro (pendente, relançado ou sem estado).
    (prefs.estado==='aprovado'?r.estado==='aprovado':prefs.estado==='pendente'?r.estado!=='aprovado':true));
+  // V132: com algo digitado na busca, procura no mapa inteiro (todos os meses e situações) — antes um mês ou uma
+  // situação de validade esquecidos no filtro escondiam o produto lançado.
+  const livre=buscando();
   return mapas.filter(r=>(!prefs.owner||r.mapa_nome===prefs.owner)&&
-   (prefs.mode==='validade'||prefs.allMonths||String(r.mes_lancamento||'').slice(0,7)===prefs.month)&&
-   (prefs.mode!=='validade'||prefs.status==='todos'||(prefs.status==='criticos'?['Vencido','A vencer'].includes(statusVal(r.validade,r.secao)[0]):
+   (livre||prefs.mode==='validade'||prefs.allMonths||String(r.mes_lancamento||'').slice(0,7)===prefs.month)&&
+   (livre||prefs.mode!=='validade'||prefs.status==='todos'||(prefs.status==='criticos'?['Vencido','A vencer'].includes(statusVal(r.validade,r.secao)[0]):
     ({vencido:'Vencido',avencer:'A vencer',vendavel:'Vendável'}[prefs.status]===statusVal(r.validade,r.secao)[0])))&&
-   (!prefs.search||[r.descricao,r.ean,r.codigoInterno,r.secao].some(v=>String(v||'').toLowerCase().includes(prefs.search.toLowerCase())))&&
-   (!prefs.lote||String(r.lote||'').toLowerCase().includes(prefs.lote.toLowerCase()))&&(!prefs.validade||r.validade===prefs.validade));
+   bateBusca(r,[r.descricao,r.ean,r.codigoInterno,r.secao,r.lote,formatDate(r.validade),r.validade])&&
+   bateLote(r)&&(!prefs.validade||r.validade===prefs.validade));
+ };
+ // EAN digitado que não está no mapa: consulta o catálogo para achar o código interno e mostrar o lançamento
+ // feito com outro EAN do mesmo produto.
+ let buscaTimer=null;
+ const resolverEan=()=>{
+  clearTimeout(buscaTimer);
+  const num=semZeros(prefs.search);
+  if(!/^\d{8,14}$/.test(String(prefs.search||'').replace(/\D/g,''))||codigosDoEan.has(num))return;
+  buscaTimer=setTimeout(async()=>{
+   try{
+    const r=await request('/produtos?q='+encodeURIComponent(String(prefs.search).replace(/\D/g,''))+'&limite=20');
+    const cods=new Set((r.produtos||[]).filter(p=>semZeros(p.ean)===num).map(p=>semZeros(p.codigo_interno)).filter(Boolean));
+    codigosDoEan.set(num,cods);if(cods.size)draw();
+   }catch{codigosDoEan.set(num,new Set());}
+  },350);
  };
  const refreshStats=()=>{
   const a=mapas.filter(r=>Number(r.quantidade)>0);const win=a.filter(r=>statusVal(r.validade,r.secao)[0]==='A vencer');const expired=a.filter(withdrawn);
@@ -115,11 +150,11 @@ export async function renderVisualizacao({request,content,user,isAdmin,statusVal
     `<div class="view-row-actions"><button class="action-link" data-view-edit="${link(r.id)}">Editar</button><button class="action-link danger-text" data-view-delete="${link(r.id)}">Excluir</button><button class="action-link" data-view-signal="${link(r.id)}">Sinalizar</button>${Number(r.quantidade)>0&&withdrawn(r)?`<button class="action-link" data-view-retirar="${link(r.id)}">Encaminhar para Vencidos</button>`:''}</div>`]));
   }
   $('#view-table').innerHTML=prefs.mode==='queima'&&!queimaLoaded?`<div class="empty"><strong>${queimaBusy?'Consultando produtos aprovados…':'Não foi possível carregar a Queima.'}</strong><p>${link(queimaWarning||'Tente Atualizar.')}</p></div>`:showing.length?`<div class="table-wrap" id="view-own-table"><table><thead><tr>${headings.map(x=>`<th>${link(x)}</th>`).join('')}</tr></thead><tbody>${trs.join('')}</tbody></table></div>`:`<div class="empty"><strong>Nenhum registro encontrado.</strong><p>Altere os filtros ou consulte novamente.</p></div>`;
-  $('#view-summary').textContent=prefs.mode==='queima'?`${showing.length} produto(s) no Queima da loja · somente consulta · quantidade sujeita a conferência`:`${showing.length} registro(s) · ${showing.reduce((n,r)=>n+Number(r.quantidade||0),0)} unidade(s) · mapa de validade`;
+  $('#view-summary').textContent=prefs.mode==='queima'?`${showing.length} produto(s) no Queima da loja · somente consulta · quantidade sujeita a conferência`:`${showing.length} registro(s) · ${showing.reduce((n,r)=>n+Number(r.quantidade||0),0)} unidade(s) · mapa de validade${buscando()?' · busca em todos os meses e situações':''}`;
   $('#view-prev').disabled=prefs.page===0;$('#view-next').disabled=prefs.page>=maxPage-1;$('#view-page-label').textContent=`Página ${prefs.page+1} de ${maxPage}`;
   $('#view-results h2').textContent=prefs.mode==='queima'?'Produtos no Queima (consulta)':'Histórico dos lançamentos';
  };
- const markChanged=(key,value)=>{prefs[key]=value;prefs.page=0;draw();};
+ const markChanged=(key,value)=>{prefs[key]=value;prefs.page=0;draw();if(key==='search')resolverEan();};
  for(const x of content.querySelectorAll('[data-view-tab]'))x.onclick=()=>markChanged('tab',x.dataset.viewTab);
  for(const x of content.querySelectorAll('[data-view-mode]'))x.onclick=async()=>{markChanged('mode',x.dataset.viewMode);if(prefs.mode==='queima'&&!queimaLoaded)await loadQueima();};
  const bind=(id,key,fn=x=>x.value)=>{$('#'+id).addEventListener('input',event=>markChanged(key,fn(event.target)));};
