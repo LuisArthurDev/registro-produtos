@@ -719,9 +719,10 @@ export async function romaneiosAgente(req, pathname, body){
   if (!conf){
    // V128: sem conferência no Procfit, a alteração de romaneio pedida vai para a "Transferencia de Produtos entre Estoque".
    let aj = null;
-   try { aj = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, ajuste_situacao:'eq.pendente', order:'ajuste_pedido_em.asc', select:'id,romaneio,ajuste' }); }
+   try { aj = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, ajuste_situacao:'eq.pendente', order:'ajuste_pedido_em.asc', select:'id,romaneio,ajuste,procfit_conferencia' }); }
    catch (e) { if (e.status !== 400) throw e; }                    // antes da SQL 057
-   if (aj) return { sucesso:true, acao:'ajuste', ativa:false, ajuste:{ id:aj.id, romaneio:aj.romaneio, itens:aj.ajuste || [] } };
+   if (aj) return { sucesso:true, acao:'ajuste', ativa:false,
+    ajuste:{ id:aj.id, romaneio:aj.romaneio, procfit_conferencia:aj.procfit_conferencia || null, itens:aj.ajuste || [] } };
    // V108: sem conferência em andamento, a nota na fila vai para a tela de Geração de Notas.
    const nota = await one('romaneio_notas', { loja_id:`eq.${loja}`, situacao:'eq.pendente', order:'criado_em.asc', select:'id,romaneios' });
    if (nota) return { sucesso:true, acao:'nota', ativa:false, nota };
@@ -773,8 +774,11 @@ export async function romaneiosAgente(req, pathname, body){
    : body.sucesso === true ? { ajuste_situacao:body.gravado === true ? 'gravado' : 'alterado', ajuste_feito_em:agora(),
      ajuste_mensagem:mensagem || (body.gravado === true ? 'Romaneio alterado e gravado no Procfit.' : 'Romaneio alterado no Procfit: confira e grave (✓).') }
    : { ajuste_situacao:'erro', ajuste_mensagem:mensagem || 'O programa parou sem detalhar o motivo.' };
+  // V128: depois de gravar, o programa relê o Diverg. na Conferência de Rom. (lupa, sem lápis). Sem diferença = Finalizado.
+  const esperado = etapa === 'fim' && body.sucesso === true ? esperadoValido(body.esperado) : null;
+  const conf = esperado ? { esperado, esperado_em:agora(), ...(body.divergencia === false ? { situacao:'finalizada', finalizado_em:agora() } : {}) } : {};
   const r = await db('romaneio_conferencias', { method:'PATCH', prefer:'return=representation',
-   params:{ id:`eq.${confId}`, loja_id:`eq.${loja}`, ajuste_situacao:`in.(${de.join(',')})` }, body:{ ...para, atualizado_em:agora() } });
+   params:{ id:`eq.${confId}`, loja_id:`eq.${loja}`, ajuste_situacao:`in.(${de.join(',')})` }, body:{ ...para, ...conf, atualizado_em:agora() } });
   if (!r?.length) throw bad('A alteração mudou de situação (cancelada no site?).', 409);
   return { sucesso:true };
  }

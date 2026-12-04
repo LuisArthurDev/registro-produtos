@@ -174,4 +174,19 @@ test('V128 ajuste: pedir, o PC pega quando não há conferência, e informa o fi
 test('V128 ajuste: SQL 057 cria as colunas da alteração',()=>{
  const s=readFileSync(new URL('../supabase/057_editar_divergencia_v128.sql',import.meta.url),'utf8');
  assert.match(s,/ajuste jsonb/);assert.match(s,/'pendente','alterando','alterado','gravado','erro','cancelado'/);
+});test('V128 ajuste: gravado e Diverg. relido sem diferença = romaneio Finalizado',async()=>{
+ const e=ambiente({ativa:conf('divergencia',{ajuste_situacao:'alterando'})});try{
+  const esperado=[{produto:'78724',descricao:'LIFTACTIV',qtde:2,conf:2}];
+  const f=await e.call('agente/romaneios/ajuste','POST',{id:CONF,etapa:'fim',sucesso:true,gravado:true,esperado,divergencia:false},H);
+  assert.equal(f.statusCode,200,f.data?.mensagem);
+  const b=e.chamadas.filter(c=>c.method==='PATCH').at(-1).body;
+  assert.equal(b.ajuste_situacao,'gravado');assert.equal(b.situacao,'finalizada');assert.equal(b.esperado.length,1);
+ }finally{e.close();}
+});test('V128 ajuste: Diverg. vazio (só lista produtos com diferença) = romaneio Finalizado',async()=>{
+ const e=ambiente({ativa:conf('divergencia',{ajuste_situacao:'alterando'})});try{
+  const f=await e.call('agente/romaneios/ajuste','POST',{id:CONF,etapa:'fim',sucesso:true,gravado:true,esperado:[],divergencia:false},H);
+  assert.equal(f.statusCode,200,f.data?.mensagem);
+  const b=e.chamadas.filter(c=>c.method==='PATCH').at(-1).body;
+  assert.equal(b.ajuste_situacao,'gravado');assert.equal(b.situacao,'finalizada');assert.equal(b.esperado.length,0);
+ }finally{e.close();}
 });

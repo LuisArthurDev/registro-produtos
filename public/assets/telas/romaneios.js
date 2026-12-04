@@ -343,7 +343,7 @@ export function telaRomaneios(ctx, ...args) {
     const c = r.conferencia, linhas = sugestaoAjuste(c.esperado);
     d.querySelector('#rom-modal-titulo').innerHTML = `Alterar o romaneio ${H(c.romaneio)} ${pill('Diverg.','red')}`;
     if (!linhas.length){ box.innerHTML = '<div class="notice">O Diverg. deste romaneio não tem produto com diferença (ou não foi lido). Nada para alterar.</div>'; return; }
-    box.innerHTML = `<p class="footer-hint">O programa do PC abre a tela <strong>Transferencia de Produtos entre Estoque</strong>, abre o romaneio pelo Registro…, aperta o lápis, acha cada produto na grade e coloca a quantidade certa. <strong>Quantidade certa 0</strong> = tira o produto do romaneio (botão "-"). A sugestão é a quantidade conferida.</p>
+    box.innerHTML = `<p class="footer-hint">O programa do PC abre a tela <strong>Transferencia de Produtos entre Estoque</strong>, abre o romaneio pelo Registro…, aperta o lápis, acha cada produto na grade, coloca a quantidade certa e <strong>grava (Ctrl+G)</strong>. Depois abre a conferência pela lupa na Conferência de Rom. e relê o Diverg.: sem diferença, o romaneio fica Finalizado. <strong>Quantidade certa 0</strong> = tira o produto do romaneio (botão "-"). A sugestão é a quantidade conferida.</p>
      <form id="rom-ajuste-form">${table(['Alterar','Produto','Descrição','No romaneio','Conferido','Quantidade certa'], linhas.map((l, i) => {
       const e = c.esperado.find(x => codigoInterno(x.produto) === l.produto) || {};
       return `<tr><td><input type="checkbox" name="usar" value="${i}" checked aria-label="Alterar o produto ${H(l.produto)}"></td><td>${H(l.produto)}</td><td>${H(l.descricao)}</td><td>${H(l.qtde_atual)}</td><td>${H(e.conf)}</td>
@@ -355,7 +355,7 @@ export function telaRomaneios(ctx, ...args) {
      const itens = [...f.querySelectorAll('[name=usar]:checked')].map(x => { const l = linhas[Number(x.value)]; return { ...l, qtde_nova:Number(f.elements['qtd' + x.value].value) }; });
      if (!itens.length) return toast('Marque pelo menos um produto.', true);
      const resumo = itens.map(x => `${x.produto}: ${x.qtde_atual} → ${x.qtde_nova === 0 ? 'tirar do romaneio' : x.qtde_nova}`).join('; ');
-     if (!await confirmDialog('Alterar romaneio', `Romaneio ${c.romaneio}: ${resumo}. O programa do PC faz a alteração na Transferencia de Produtos entre Estoque. Continuar?`)) return;
+     if (!await confirmDialog('Alterar romaneio', `Romaneio ${c.romaneio}: ${resumo}. O programa do PC altera e GRAVA o romaneio na Transferencia de Produtos entre Estoque e relê o Diverg. Continuar?`)) return;
      const btn = f.querySelector('[type=submit]'); btn.disabled = true;
      try { await request('/romaneios/ajustar',{method:'POST',body:{conferencia_id:c.id, itens}}); toast('Alteração pedida: o programa do PC vai alterar o romaneio no Procfit.'); d.close(); }
      catch (err) { toast(err.message, true); btn.disabled = false; }
