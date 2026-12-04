@@ -1244,5 +1244,11 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 .ret-acoes{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 .ret-acoes .ret-btn-imprimir.icon-action--labeled{min-height:36px;padding:7px 12px;gap:7px;font-size:13px;font-weight:650;white-space:nowrap;border-radius:8px}
 .ret-acoes .ret-btn-imprimir.icon-action--labeled .icon-action-svg{width:16px;height:16px;flex-basis:16px}
-.ret-acoes-dica,.ret-sit-dica{display:block;font-size:11px;color:var(--muted,#8fa3b8);white-space:nowrap}
+/* V129: botões da coluna Ações (Imprimir documentos, Verificar, Apagar) e da fila offline no topo: compactos, sem sair da borda. */
+.ret-acoes button.icon-action--labeled{min-height:32px;max-width:100%;padding:5px 10px;gap:6px;font-size:12px;border-radius:8px;white-space:normal;text-align:left;line-height:1.2}
+.ret-acoes button.icon-action--labeled .icon-action-svg{width:14px;height:14px;flex-basis:14px}
+#rom-agente{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px}
+#rom-agente .rom-fila-btn{min-height:30px;padding:4px 10px;gap:5px;font-size:12px;border-radius:8px;white-space:nowrap}
+#rom-agente .rom-fila-btn .icon-action-svg{width:14px;height:14px;flex-basis:14px}
+.ret-acoes-dica,.ret-sit-dica{display:block;font-size:11px;color:var(--muted,#8fa3b8);white-space:normal;max-width:220px;overflow-wrap:anywhere}
 .ret-sit-dica{margin-top:3px}

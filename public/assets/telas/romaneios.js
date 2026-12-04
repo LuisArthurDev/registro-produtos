@@ -123,8 +123,8 @@ export function telaRomaneios(ctx, ...args) {
    const tarefas = (dados?.ativa ? 1 : 0) + (dados?.fila || []).length + (dados?.ajustes || []).filter(x => x.situacao === 'pendente').length
     + (dados?.notas || []).filter(n => n.situacao === 'pendente').length;
    const fila = !a.configurado ? '' : a.fila_pausada
-    ? ` ${pill('Fila offline: PC livre','amber')} <button type="button" class="primary" data-rom-fila="enviar">Enviar fila ao Conector${tarefas ? ` (${tarefas})` : ''}</button>`
-    : ` <button type="button" class="btn-outline" data-rom-fila="pausar" title="O programa do PC para de usar o computador; o que você fizer no site fica na fila">Pausar o Conector</button>`;
+    ? ` ${pill('Fila offline: PC livre','amber')} <button type="button" class="primary rom-fila-btn" data-rom-fila="enviar" data-icon-keep-label title="O Conector faz tudo o que ficou na fila">Enviar fila${tarefas ? ` (${tarefas})` : ''}</button>`
+    : ` <button type="button" class="btn-outline rom-fila-btn" data-rom-fila="pausar" data-icon-keep-label title="Deixa o PC livre; o site guarda a fila">Pausar Conector</button>`;
    $('#rom-agente').innerHTML = status + fila;
   };
   $('#rom-agente').addEventListener('click', async e => {
@@ -716,14 +716,16 @@ export function telaRomaneios(ctx, ...args) {
     const lista = retDados.retiradas || [];
     box.innerHTML = !lista.length ? '<div class="notice">Nenhum Depósito de Faturamento nos últimos 60 dias.</div>' :
      table(['','Data','Depósito Faturamento','Destino','Romaneios','Volumes','NF-e','Ações'], lista.map(n => `<tr>
-      <td>${n.pronta ? `<input type="checkbox" class="row-select" data-ret-sel="${H(n.id)}"${selRet.has(n.id) ? ' checked' : ''} aria-label="Marcar o Depósito ${H(n.deposito_faturamento || '')}">` : ''}</td>
+      <td><input type="checkbox" class="row-select" data-ret-sel="${H(n.id)}"${selRet.has(n.id) ? ' checked' : ''}${n.pronta ? ''
+       : ` disabled title="${n.nfe_situacao === 'standby' ? 'StandBy: a NF-e não está com 104-Lote processado' : 'Espere a verificação da NF-e (104-Lote processado)'}"`}
+       aria-label="Marcar o Depósito ${H(n.deposito_faturamento || '')}"></td>
       <td>${dtBR(n.concluida_em || n.lancada_em || n.criado_em)}</td><td>${H(n.deposito_faturamento || '—')}</td>
       <td>${H(n.destino || '—')}${n.destino_nome ? `<br><small>${H(n.destino_nome)}</small>` : ''}</td><td>${H(n.romaneios)}</td><td>${H(n.volumes)}</td>
       <td>${situacaoNfe(n)}</td>
       <td><div class="ret-acoes">
        ${n.pronta ? `<button type="button" class="btn-outline" data-ret-docs="${H(n.id)}" data-icon-keep-label>Imprimir documentos</button>` : ''}
        ${n.situacao === 'concluida' && !['verificar','verificando'].includes(n.nfe_situacao) && n.nfe_situacao !== 'processada'
-        ? `<button type="button" class="btn-outline" data-ret-verificar="${H(n.id)}" data-icon-keep-label>Verificar de novo</button>` : ''}
+        ? `<button type="button" class="btn-outline" data-ret-verificar="${H(n.id)}" data-icon-keep-label title="Ler de novo o Motivo da NF-e no Procfit">Verificar</button>` : ''}
        <button type="button" class="btn-outline danger" data-ret-apagar="${H(n.id)}" data-dep="${H(n.deposito_faturamento || '')}" data-qtd="${H(n.romaneios)}" data-icon-keep-label>Apagar</button>
       </div></td></tr>`));
     desenharImpressao(); atualizarBotoesRet();
