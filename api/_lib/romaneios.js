@@ -18,7 +18,9 @@ export function modoDoCodigo(codigo){
  const c = norm(codigo).toUpperCase();
  if (ETIQUETA_F1.test(c)) return { modo:'F1', codigo:c };
  if (eanValido(c)) return { modo:'F2', codigo:c };
- throw bad('Código inválido: bipe o EAN (8 a 14 números) ou a etiqueta (L + 10 números).', 422);
+ // V135: produto sem EAN → digita o código interno (até 7 números); o Procfit aceita na coluna "EAN/Produto".
+ if (/^\d{1,7}$/.test(c) && Number(c) > 0) return { modo:'F2', codigo:c, interno:true };
+ throw bad('Código inválido: bipe o EAN (8 a 14 números), digite o código interno (até 7 números) ou a etiqueta (L + 10 números).', 422);
 }
 const id = (v, nome='Identificador') => { const x = norm(v); if (!UUID.test(x)) throw bad(`${nome} inválido.`, 422); return x; };
 const agora = () => new Date().toISOString();
@@ -186,7 +188,7 @@ async function retomarSeParada(loja, confId){
 
 /** Confere um item bipado (código, quantidade, lote) e acha o produto; romaneio importado exige o produto da lista. */
 async function validarItem(c, body){
- const { modo, codigo } = modoDoCodigo(body.codigo);
+ const { modo, codigo, interno } = modoDoCodigo(body.codigo);
  const quantidade = Number(body.quantidade);
  if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > 999999) throw bad('Quantidade: informe um número inteiro de 1 a 999999.', 422);
  let lote = null, validade = null, codigo_interno = null, descricao = null;
@@ -196,6 +198,16 @@ async function validarItem(c, body){
   if (/[\t\r\n]/.test(lote)) throw bad('Lote não pode ter TAB ou quebra de linha.', 422);
   // Opcional: o Procfit costuma completar a validade pelo lote. Se vier, o programa digita ddmmaaaa.
   if (validade && !dataValida(validade)) throw bad('Validade inválida.', 422);
+  if (interno){
+   // V135: código interno digitado (produto sem EAN). Descrição pelo cadastro (com ou sem zeros à esquerda).
+   const k = codigoInterno(codigo);
+   const variantes = [k, ...Array.from({ length:Math.max(0, 8 - k.length) }, (_, n) => k.padStart(k.length + n + 1, '0'))];
+   const cad = (await rows('produtos', { codigo_interno:`in.(${variantes.join(',')})`, select:'codigo_interno,descricao' }, 20, 1))[0];
+   const lista = Array.isArray(c.importado) && c.importado.length ? new Map(c.importado.map(x => [codigoInterno(x.codigo_interno), x])) : null;
+   if (lista && !lista.has(k)) throw bad(`${cad?.descricao || 'Produto'} (cód. interno ${k}) não é do romaneio ${c.romaneio}. Nada foi lançado.`, 422);
+   if (!lista && !cad) throw bad(`Código interno ${k} não está no cadastro do site. Confira o número (ou bipe o EAN).`, 422);
+   return { modo, codigo, quantidade, lote, validade, codigo_interno:cad?.codigo_interno || k, descricao:cad?.descricao || lista?.get(k)?.descricao || null };
+  }
   const achados = await rows('produtos', { ean:`eq.${codigo}`, select:'codigo_interno,descricao' }, 20, 1);
   const p = achados[0];
   codigo_interno = p?.codigo_interno || null; descricao = p?.descricao || null;
@@ -450,8 +462,27 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
  if (actor.perfil !== 'admin' || !actor.loja_id) throw bad('Conferência de Romaneio: acesso do conferente da loja.', 403);
  const loja = actor.loja_id;
 
+ // V134: leitor da câmera mostra a descrição do EAN (e se o produto é do romaneio) antes de bipar.
+ if (pathname === '/romaneios/produto' && req.method === 'GET'){
+  const qv = k => query?.get?.(k) ?? query?.[k];
+  const ean = norm(qv('ean'));
+  if (!/^\d{8,14}$/.test(ean)) throw bad('EAN inválido.', 422);
+  const achados = await rows('produtos', { ean:`eq.${ean}`, select:'codigo_interno,descricao' }, 20, 1);
+  const p = achados[0] || null;
+  let na_lista = null;
+  const confId = norm(qv('conferencia_id'));
+  if (p && /^[a-f\d-]{36}$/i.test(confId)){
+   const c = await one('romaneio_conferencias', { id:`eq.${confId}`, loja_id:`eq.${loja}`, select:'importado' });
+   if (Array.isArray(c?.importado) && c.importado.length){
+    const lista = new Set(c.importado.map(x => codigoInterno(x.codigo_interno)));
+    na_lista = achados.some(x => lista.has(codigoInterno(x.codigo_interno)));
+   }
+  }
+  return { sucesso:true, ean, cadastrado:!!p, descricao:p?.descricao || null, codigo_interno:p?.codigo_interno || null, na_lista };
+ }
+
  if (pathname === '/romaneios' && req.method === 'GET'){
-  const cols = 'id,romaneio,volumes,situacao,procfit_conferencia,mensagem,esperado,esperado_em,criado_em,finalizar_pedido_em,finalizado_em,importado,importado_em,importado_arquivo,nota_id';
+  const cols ='id,romaneio,volumes,situacao,procfit_conferencia,mensagem,esperado,esperado_em,criado_em,finalizar_pedido_em,finalizado_em,importado,importado_em,importado_arquivo,nota_id';
   const buscar = select => rows('romaneio_conferencias', { loja_id:`eq.${loja}`, limpo_em:'is.null', order:'criado_em.desc', select }, 1000, 2);
   const [lista, agente, notas] = await Promise.all([
    // V128: editar_procfit/editado_em vêm da SQL 057; sem ela a aba continua funcionando (sem o Editar).
@@ -913,7 +944,9 @@ export function proximaAcao(conf, itens){
  if (!conf || !['abrindo','aberta','finalizando'].includes(conf.situacao)) return { acao:'nada' };
  const c = { id:conf.id, romaneio:conf.romaneio, volumes:conf.volumes, procfit_conferencia:conf.procfit_conferencia };
  // V128: correção de um Diverg.: abre a conferência que já existe no Procfit (lupa/Consulta + lápis) em vez de uma nova.
- if (conf.situacao === 'abrindo') return { acao:'abrir', conferencia:{ ...c, ...(conf.editar_procfit ? { editar:true, editar_procfit:conf.editar_procfit } : {}) } };
+ // V133: sem lista do romaneio (não importado), o PC lê os itens na Transferência antes de abrir a conferência.
+ if (conf.situacao === 'abrindo') return { acao:'abrir', conferencia:{ ...c, ...(conf.editar_procfit ? { editar:true, editar_procfit:conf.editar_procfit } : {}),
+  ...(!conf.editar_procfit && !(Array.isArray(conf.importado) && conf.importado.length) ? { puxar_itens:true } : {}) } };
  // V128: item a mais → apaga a linha dele na grade F2 antes de lançar os próximos.
  const apagar = itens.filter(i => i.situacao === 'apagar').sort((a, b) => a.seq - b.seq)[0];
  if (apagar) return { acao:'apagar', conferencia:{ ...c, editar:!!conf.editar_procfit }, item:{ ...apagar, linha:linhaNaGrade(itens, apagar.id) } };
@@ -1043,6 +1076,26 @@ export async function romaneiosAgente(req, pathname, body){
   }
   else await notaMudar(loja, body.nota_id, ['gerando','pendente'], { situacao:'erro', mensagem:mensagem || 'O programa parou sem detalhar o motivo.' });
   return { sucesso:true };
+ }
+ // V133: itens do romaneio lidos pelo PC na "Transferencia de Produtos entre Estoque" (código interno + quantidade)
+ // viram a lista da conferência, como um romaneio importado (o site mostra e confere o código ao bipar).
+ if (pathname === '/agente/romaneios/itens-romaneio' && req.method === 'POST'){
+  const c = await conferencia(loja, body.conferencia_id);
+  if (Array.isArray(c.importado) && c.importado.length) return { sucesso:true, ignorado:'a conferência já tem lista' };
+  if (!['abrindo','aberta'].includes(c.situacao)) return { sucesso:true, ignorado:'conferência não está aberta' };
+  const itens = itensImportados(body.itens);
+  // Descrição do catálogo (a leitura da grade traz só código e quantidade).
+  const desc = new Map();
+  const cods = [...new Set(itens.map(x => x.codigo_interno))];
+  const variantes = [...new Set(cods.flatMap(k => [k, ...Array.from({ length:Math.max(0, 8 - k.length) }, (_, n) => k.padStart(k.length + n + 1, '0'))]))];
+  for (let i = 0; i < variantes.length; i += 65)
+   for (const p of await rows('produtos', { codigo_interno:`in.(${variantes.slice(i, i + 65).join(',')})`, select:'codigo_interno,descricao' }, 300, 5))
+    if (p.descricao && !desc.has(codigoInterno(p.codigo_interno))) desc.set(codigoInterno(p.codigo_interno), norm(p.descricao).slice(0, 200));
+  const lista = itens.map(x => ({ ...x, descricao:x.descricao || desc.get(x.codigo_interno) || '' }));
+  const quando = agora();
+  await db('romaneio_conferencias', { method:'PATCH', params:{ id:`eq.${c.id}`, loja_id:`eq.${loja}`, importado:'is.null' },
+   body:{ importado:lista, importado_em:quando, importado_arquivo:'Procfit (Transferência)', atualizado_em:quando } });
+  return { sucesso:true, itens:lista.length, unidades:lista.reduce((s, x) => s + x.quantidade, 0) };
  }
  // V129: lista de impressoras do PC (o site mostra para escolher no "Imprimir documentos").
  if (pathname === '/agente/romaneios/impressoras' && req.method === 'POST'){

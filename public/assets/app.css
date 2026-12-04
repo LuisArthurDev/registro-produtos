@@ -26,6 +26,13 @@
 .scanner-view #qr-shaded-region{border-color:#59d7ca !important}
 #ean-scanner-status{font-size:13px;color:var(--muted);padding-top:12px;min-height:42px;line-height:1.5}
 #ean-scanner-status.danger-text{color:#ffabb3}
+.rom-cont{display:inline-block;min-width:44px;padding:2px 8px;border-radius:999px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
+.rom-cont-red{background:rgba(255,69,58,.18);color:#ff6b61}
+.rom-cont-green{background:rgba(52,199,89,.18);color:#34c759}
+.rom-cont-amber{background:rgba(255,159,10,.18);color:#ff9f0a}
+#ean-scanner-produto{margin:4px 0 0;padding:8px 10px;border-radius:8px;font-size:15px;line-height:1.4;background:rgba(255,255,255,.06)}
+#ean-scanner-produto.ok{background:rgba(52,199,89,.16)}
+#ean-scanner-produto.aviso{background:rgba(255,69,58,.18);color:#ffabb3}
 .scanner-cancel{margin-top:14px;width:100%}
 @media(max-width:580px){.ean-input-row{flex-wrap:wrap}.ean-input-row>input{flex-basis:100%}.ean-camera-button{width:100%}.scanner-dialog .scanner-body{padding:12px}.scanner-view{min-height:205px}}
 

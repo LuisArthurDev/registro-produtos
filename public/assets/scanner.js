@@ -48,6 +48,26 @@ function setStatus(text, isError=false) {
   const el=document.getElementById('ean-scanner-status');
   if(el){el.textContent=text;el.classList.toggle('danger-text',!!isError);}
 }
+/* V134: linha embaixo do leitor com "EAN · descrição" (opção descrever), para saber qual produto vai ser bipado. */
+function setProduto(ean, info){
+  let el=document.getElementById('ean-scanner-produto');
+  const st=document.getElementById('ean-scanner-status');
+  if(!el&&!ean)return;
+  if(!el&&typeof st?.after==='function'&&typeof document.createElement==='function'){el=document.createElement('p');el.id='ean-scanner-produto';el.setAttribute('aria-live','polite');st.after(el);}
+  if(!el)return;
+  if(!ean){el.hidden=true;el.textContent='';el.className='';return;}
+  el.hidden=false;el.className=info?.aviso?'aviso':info?.texto?'ok':'';
+  el.replaceChildren();
+  const b=document.createElement('strong');b.textContent=ean;el.append(b,document.createTextNode(' · '+(info?.texto||(info===undefined?'consultando…':'sem cadastro no site'))));
+}
+function consultar(session, ean){
+  if(!session.descrever)return Promise.resolve(null);
+  if(!session.descs.has(ean)){
+    session.descs.set(ean,Promise.resolve().then(()=>session.descrever(ean)).catch(()=>null).then(info=>{
+      if(active===session&&session.ultimoEan===ean)setProduto(ean,info);return info;}));
+  }
+  return session.descs.get(ean);
+}
 function dialog(){return document.getElementById('ean-scanner-dialog');}
 function view(){return document.getElementById('ean-scanner-view');}
 
@@ -96,6 +116,7 @@ function reconhecer(session, raw){
   const now=Date.now();
   // Evita abrir a confirmação continuamente após o operador rejeitar uma leitura.
   if(session.rejeitado===ean && now<session.rejeitadoAte)return;
+  if(session.descrever&&session.ultimoEan!==ean){session.ultimoEan=ean;setProduto(ean,undefined);void consultar(session,ean);}
   const leitura=registrarLeituraConsecutiva(session.consenso,ean,now);
   if(!leitura.confirmado){setStatus('Confirmando leitura: '+ean+' ('+leitura.contagem+'/'+LEITURAS_MINIMAS+'). Mantenha a câmera parada.');return;}
   if(ean.length===8){
@@ -118,7 +139,16 @@ function reconhecer(session, raw){
     input.focus({preventScroll:true});
   }
   try{navigator.vibrate?.(60);}catch{}
-  void fecharScanner();
+  if(!session.descrever){void fecharScanner();return;}
+  // V134: mostra o produto lido embaixo do leitor por um instante antes de fechar.
+  setStatus('Código lido.');
+  void (async()=>{
+    const info=await Promise.race([consultar(session,ean),new Promise(r=>setTimeout(()=>r(null),2000))]);
+    if(active!==session)return;
+    setProduto(ean,info);
+    await new Promise(r=>setTimeout(r,1300));
+    if(active===session)void fecharScanner();
+  })();
 }
 
 async function iniciarNativo(session){
@@ -180,16 +210,16 @@ async function iniciarAlternativo(session){
   }
 }
 
-export function abrirScannerEAN({input,onDetected}={}){
+export function abrirScannerEAN({input,onDetected,descrever}={}){
   if(!input?.isConnected)throw new Error('Campo EAN não está disponível.');
   if(!globalThis.isSecureContext||!navigator.mediaDevices?.getUserMedia){
     throw new Error('A câmera precisa de HTTPS e de um navegador que permita acesso à câmera.');
   }
   if(active||dialog()?.open)return;
   const d=dialog();if(!d)throw new Error('Janela do scanner não foi encontrada.');
-  const session={id:++generation,input,onDetected,cancelled:false,detected:false,stopping:false,stream:null,video:null,html5:null,html5Started:false,frame:null,consenso:{},confirmando:false,rejeitado:null,rejeitadoAte:0};
+  const session={id:++generation,input,onDetected,cancelled:false,detected:false,stopping:false,stream:null,video:null,html5:null,html5Started:false,frame:null,consenso:{},confirmando:false,rejeitado:null,rejeitadoAte:0,descrever:typeof descrever==='function'?descrever:null,descs:new Map(),ultimoEan:''};
   active=session;
-  view().replaceChildren();view().removeAttribute('style');setStatus('Preparando câmera…');
+  view().replaceChildren();view().removeAttribute('style');setStatus('Preparando câmera…');setProduto('');
   d.showModal();
   const fechar=()=>{void parar(session);};
   d.addEventListener('close',fechar,{once:true});

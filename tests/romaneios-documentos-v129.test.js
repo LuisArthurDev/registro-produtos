@@ -208,6 +208,39 @@ test('V131: PDF guardado sem descartar; vários esperam juntos; imprimir de novo
  }finally{b.close();}
 });
 
+test('V133: conferência nova sem lista → PC lê a Transferência e a lista vira a do romaneio (uma vez só)',async()=>{
+ const b=banco();try{
+  const C='f6666666-6666-4666-8666-666666666666';
+  b.tabelas.romaneio_conferencias.push({id:C,loja_id:'151',romaneio:'23059949',volumes:2,situacao:'abrindo',importado:null,criado_em:new Date().toISOString()});
+  b.tabelas.produtos=[{codigo_interno:'047701',descricao:'CR SALON LINE'}];
+  const p=(await b.call('pc','agente/romaneios/proximo')).data;
+  assert.equal(p.acao,'abrir');assert.equal(p.conferencia.puxar_itens,true);
+  const r=await b.call('pc','agente/romaneios/itens-romaneio','POST',{conferencia_id:C,itens:[{codigo_interno:'47701',quantidade:2},{codigo_interno:'12345',quantidade:1},{codigo_interno:'47701',quantidade:1}]});
+  assert.equal(r.statusCode,200,r.data?.mensagem);assert.deepEqual([r.data.itens,r.data.unidades],[2,4]);
+  const c=b.tabelas.romaneio_conferencias.find(x=>x.id===C);
+  assert.deepEqual(c.importado.map(x=>[x.codigo_interno,x.quantidade,x.descricao]),[['47701',3,'CR SALON LINE'],['12345',1,'']]);
+  assert.equal(c.importado_arquivo,'Procfit (Transferência)');
+  // Já tem lista: não pede de novo e não sobrescreve.
+  assert.equal((await b.call('pc','agente/romaneios/proximo')).data.conferencia.puxar_itens,undefined);
+  assert.equal((await b.call('pc','agente/romaneios/itens-romaneio','POST',{conferencia_id:C,itens:[{codigo_interno:'9',quantidade:1}]})).data.ignorado,'a conferência já tem lista');
+ }finally{b.close();}
+});
+
+test('V134: leitor da câmera consulta a descrição do EAN e se é do romaneio',async()=>{
+ const b=banco();try{
+  const C='f7777777-7777-4777-8777-777777777777';
+  b.tabelas.romaneio_conferencias.push({id:C,loja_id:'151',romaneio:'1',volumes:1,situacao:'aberta',importado:[{codigo_interno:'47701',quantidade:1}],criado_em:new Date().toISOString()});
+  b.tabelas.produtos=[{ean:'7891000000017',codigo_interno:'047701',descricao:'CR SALON LINE'},{ean:'7891000000024',codigo_interno:'555',descricao:'OUTRO'}];
+  const a=(await b.call('ana',`romaneios/produto?ean=7891000000017&conferencia_id=${C}`)).data;
+  assert.deepEqual([a.descricao,a.na_lista],['CR SALON LINE',true]);
+  assert.equal((await b.call('ana',`romaneios/produto?ean=7891000000024&conferencia_id=${C}`)).data.na_lista,false);
+  assert.equal((await b.call('ana','romaneios/produto?ean=7899999999999')).data.cadastrado,false);
+  const t=read('public/assets/telas/romaneios.js');
+  assert.match(t,/descrever/);assert.match(t,/rom-cont-\$\{cor\}/);assert.match(t,/data-rom-bipagens/);
+  assert.match(read('public/assets/scanner.js'),/ean-scanner-produto/);
+ }finally{b.close();}
+});
+
 test('V129: apagar Depósito some com ele e com os romaneios dele (o Procfit não é mexido)',async()=>{
  const b=banco();try{
   const r=await b.call('ana','romaneios/notas/apagar','POST',{id:N1});

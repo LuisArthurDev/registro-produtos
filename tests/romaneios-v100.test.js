@@ -257,6 +257,19 @@ test('V106: ao bipar, o código interno do EAN tem de estar na lista importada',
  }finally{e.close();}
 });
 
+test('V135: produto sem EAN → aceita o código interno (até 7 números) e confere com a lista',async()=>{
+ assert.deepEqual(modoDoCodigo('47701'),{modo:'F2',codigo:'47701',interno:true});
+ assert.throws(()=>modoDoCodigo('0'),/Código inválido/);
+ let e=ambiente({ativa:conf('aberta',{importado:[{codigo_interno:'90581',descricao:'ATODERM',quantidade:2}]})});try{
+  const r=await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'0090581',quantidade:1,lote:'L1'});
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  const b=e.chamadas.filter(c=>c.table==='romaneio_itens'&&c.method==='POST').at(-1).body;
+  assert.deepEqual([b.modo,b.codigo,b.codigo_interno],['F2','0090581','90581']);
+  const f=await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'74747',quantidade:1,lote:'L1'});
+  assert.equal(f.statusCode,422);assert.match(f.data.mensagem,/74747.*não é do romaneio/);
+ }finally{e.close();}
+});
+
 test('V106: SQL 050 cria a situação pendente e a lista importada',()=>{
  const s=read('supabase/050_romaneios_importados_v106.sql');
  assert.match(s,/'pendente','abrindo'/);assert.match(s,/importado jsonb/);assert.match(s,/uq_romaneio_pendente/);

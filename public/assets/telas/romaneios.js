@@ -180,13 +180,13 @@ export function telaRomaneios(ctx, ...args) {
    <button class="primary rom-submit" type="submit">Iniciar conferência</button></form>`;
   const formItem = () => `<form id="rom-item" class="rom-form rom-form-item" autocomplete="off">
    <label class="rom-field rom-qtd">Quantidade<input name="quantidade" type="number" inputmode="numeric" min="1" max="999999" step="1" value="1" required></label>
-   <label class="rom-field rom-codigo">Código (EAN ou etiqueta L…)<span class="input-with-button"><input name="codigo" inputmode="text" maxlength="20" required placeholder="Bipe aqui"><button type="button" class="btn-outline" id="rom-scan" title="Ler pela câmera" aria-label="Ler pela câmera">📷</button></span></label>
+   <label class="rom-field rom-codigo">Código (EAN, cód. interno ou etiqueta L…)<span class="input-with-button"><input name="codigo" inputmode="text" maxlength="20" required placeholder="Bipe aqui"><button type="button" class="btn-outline" id="rom-scan" title="Ler pela câmera" aria-label="Ler pela câmera">📷</button></span></label>
    <label class="rom-field rom-lote" data-rom-f2>Lote<input name="lote" maxlength="100"></label>
    <button class="primary rom-submit" type="submit">Adicionar item</button>
    <p id="rom-produto" class="footer-hint rom-full"></p></form>`;
 
   // V118: o romaneio no Procfit (ativa) + os da fila. O celular bipa no escolhido; o padrão é o mais novo.
-  let selId = null, mostrarConferidos = false;
+  let selId = null, mostrarConferidos = false, mostrarBipagens = false;
   const emAndamento = () => [dados?.ativa, ...(dados?.fila || [])].filter(Boolean);
   function selecionada(){
    const l = emAndamento();
@@ -233,11 +233,19 @@ export function telaRomaneios(ctx, ...args) {
    const podeApagar = i => i.modo === 'F2' && i.situacao === 'lancado' && !c.finalizar_pedido_em && c.situacao !== 'finalizando';
    $('#rom-esperado').innerHTML = esperado.length ? `<h3>Romaneio no Procfit ${c.esperado_em?`<small class="footer-hint">(lido ${dtBR(c.esperado_em)})</small>`:''}</h3>`+
     table(['Produto','Descrição','Conferido','Esperado'],esperado.map(e=>`<tr><td>${H(e.produto)}</td><td>${H(e.descricao)}</td><td>${H(e.conf)}</td><td>${H(e.qtde)} ${Number(e.conf)===Number(e.qtde)?pill('OK','green'):pill(Number(e.conf)>Number(e.qtde)?'Sobra':'Falta',Number(e.conf)>Number(e.qtde)?'amber':'red')}</td></tr>`)) : '';
-   const itens = c.itens || [];
+   // V134: com a lista do romaneio, o bipado que já está nela (lançado, sem problema) só aparece em "Mostrar bipagens":
+   // a lista de cima já mostra o conferido/esperado. Ficam à vista os itens que pedem ação (erro, enviando, a mais, fora da lista).
+   const comLista = Array.isArray(c.importado) && c.importado.length;
+   const naLista = new Set(comLista ? c.importado.map(x => codigoInterno(x.codigo_interno)) : []);
+   const todosItens = c.itens || [];
+   const resolvido = i => comLista && i.situacao === 'lancado' && !ehAMais(i) && i.codigo_interno && naLista.has(codigoInterno(i.codigo_interno));
+   const recolhidos = todosItens.filter(i => resolvido(i) || ['cancelado','apagado'].includes(i.situacao) && comLista).length;
+   const itens = comLista && !mostrarBipagens ? todosItens.filter(i => !resolvido(i) && !['cancelado','apagado'].includes(i.situacao)) : todosItens;
    const qtdAMais = itens.filter(ehAMais).length;
    $('#rom-itens').innerHTML = (qtdAMais ? `<div class="notice warn"><strong>Item a mais:</strong> ${qtdAMais} item(ns) de produto conferido acima do esperado (marcados abaixo). Toque em <strong>Apagar</strong> para o programa do PC apagar a linha no Procfit (botão "-" da aba F2) e bipe de novo a quantidade certa.</div>` : '')+
-    `<h3>Itens bipados · ${unidades} unidade(s)</h3>`+table(['#','Código','Produto','Qtd','Lote','Situação','Ações'],
-    itens.slice().reverse().map(i=>{const [t,k]=ITEM[i.situacao]||[i.situacao,''];return `<tr${ehAMais(i)?' class="rom-a-mais"':''}><td>${H(i.seq)}</td><td>${H(i.codigo)} <small>${H(i.modo)}</small></td><td>${H(i.descricao||(i.modo==='F1'?'Etiqueta (Procfit preenche)':'Sem cadastro no site'))}</td><td>${H(i.quantidade)}</td><td>${H(i.lote||'—')}</td><td>${pill(t,k)}${ehAMais(i)?' '+pill('A mais','amber'):''}${i.mensagem&&['erro','apagado','lancado'].includes(i.situacao)?`<br><small>${H(i.mensagem)}</small>`:''}</td><td class="row-actions">${i.situacao==='erro'?`<button type="button" class="action-link" data-rom-reenviar="${H(i.id)}">Reenviar</button>`:''}${['pendente','erro'].includes(i.situacao)?`<button type="button" class="action-link danger-text" data-rom-retirar="${H(i.id)}"${i.situacao==='erro'?' data-rom-erro="1"':''}>${i.situacao==='erro'?'Excluir':'Retirar'}</button>`:''}${podeApagar(i)?`<button type="button" class="action-link danger-text" data-rom-apagar="${H(i.id)}" data-rom-desc="${H(`${i.quantidade} x ${i.descricao||i.codigo} (lote ${i.lote||'—'})`)}">Apagar</button>`:''}</td></tr>`;}));
+    `<h3>Itens bipados · ${unidades} unidade(s)${comLista && recolhidos ? ` <button type="button" class="btn-outline rom-conferidos" data-rom-bipagens data-icon-keep-label>${mostrarBipagens ? 'Ocultar bipagens conferidas' : `Mostrar bipagens (${recolhidos})`}</button>` : ''}</h3>`+
+    (comLista && !itens.length ? '<p class="footer-hint">Nada pendente: as bipagens conferidas estão na lista acima.</p>' : table(['#','Código','Produto','Qtd','Lote','Situação','Ações'],
+    itens.slice().reverse().map(i=>{const [t,k]=ITEM[i.situacao]||[i.situacao,''];return `<tr${ehAMais(i)?' class="rom-a-mais"':''}><td>${H(i.seq)}</td><td>${H(i.codigo)} <small>${H(i.modo)}</small></td><td>${H(i.descricao||(i.modo==='F1'?'Etiqueta (Procfit preenche)':'Sem cadastro no site'))}</td><td>${H(i.quantidade)}</td><td>${H(i.lote||'—')}</td><td>${pill(t,k)}${ehAMais(i)?' '+pill('A mais','amber'):''}${i.mensagem&&['erro','apagado','lancado'].includes(i.situacao)?`<br><small>${H(i.mensagem)}</small>`:''}</td><td class="row-actions">${i.situacao==='erro'?`<button type="button" class="action-link" data-rom-reenviar="${H(i.id)}">Reenviar</button>`:''}${['pendente','erro'].includes(i.situacao)?`<button type="button" class="action-link danger-text" data-rom-retirar="${H(i.id)}"${i.situacao==='erro'?' data-rom-erro="1"':''}>${i.situacao==='erro'?'Excluir':'Retirar'}</button>`:''}${podeApagar(i)?`<button type="button" class="action-link danger-text" data-rom-apagar="${H(i.id)}" data-rom-desc="${H(`${i.quantidade} x ${i.descricao||i.codigo} (lote ${i.lote||'—'})`)}">Apagar</button>`:''}</td></tr>`;})));
    $('#rom-finalizar').hidden = !recebeItens(c);
    $('#rom-retomar').hidden = c.situacao !== 'erro';
   }
@@ -271,7 +279,7 @@ export function telaRomaneios(ctx, ...args) {
    const { itens:pagina, pager } = paginar(lista, 'hist');
    $('#rom-lista').innerHTML = table(['','Romaneio','Volumes','Conferência Procfit','Unidades','Início','Fim','Situação','Itens'],pagina.map(c=>{const [t,k]=SITUACAO[c.situacao]||[c.situacao,''];
     const marca = podeNota(c) ? `<input type="checkbox" class="row-select" data-rom-sel="${H(c.id)}"${selecionados.has(c.id)?' checked':''} aria-label="Incluir o romaneio ${H(c.romaneio)} na nota">` : '';
-    return `<tr${selecionados.has(c.id)?' class="rom-sel"':''}><td>${marca}</td><td>${H(c.romaneio)}</td><td>${H(c.volumes)}</td><td>${H(c.procfit_conferencia||'—')}</td><td>${H(c.unidades)}</td><td>${dtBR(c.criado_em)}</td><td>${c.finalizado_em?dtBR(c.finalizado_em):'—'}</td><td>${pill(t,k)}${c.nota_id?' '+pill('Na nota','blue'):''}${c.editado_em?` <small class="footer-hint">corrigido ${dtBR(c.editado_em)}</small>`:''}</td><td class="row-actions"><button type="button" class="action-link" data-rom-ver="${H(c.id)}">Ver itens</button>${c.situacao==='divergencia'&&!c.nota_id&&c.procfit_conferencia?`<button type="button" class="action-link" data-rom-editar="${H(c.id)}" data-romaneio="${H(c.romaneio)}" data-procfit="${H(c.procfit_conferencia)}">Editar</button>`:''}${c.situacao==='divergencia'&&!c.nota_id&&!['pendente','alterando'].includes(c.ajuste_situacao)?`<button type="button" class="action-link" data-rom-ajustar="${H(c.id)}">Alterar romaneio</button>`:''}${c.ajuste_situacao?' '+pill(AJUSTE_SIT[c.ajuste_situacao]?.[0]||c.ajuste_situacao, AJUSTE_SIT[c.ajuste_situacao]?.[1]||''):''}</td></tr>`;})) + pager;
+    return `<tr${selecionados.has(c.id)?' class="rom-sel"':''}><td>${marca}</td><td>${H(c.romaneio)}</td><td>${H(c.volumes)}</td><td>${H(c.procfit_conferencia||'—')}</td><td>${H(c.unidades)}</td><td>${dtBR(c.criado_em)}</td><td>${c.finalizado_em?dtBR(c.finalizado_em):'—'}</td><td>${pill(t,k)}${c.nota_id?' '+pill('Na nota','blue'):''}</td><td class="row-actions"><button type="button" class="action-link" data-rom-ver="${H(c.id)}">Ver itens</button>${c.situacao==='divergencia'&&!c.nota_id&&c.procfit_conferencia?`<button type="button" class="action-link" data-rom-editar="${H(c.id)}" data-romaneio="${H(c.romaneio)}" data-procfit="${H(c.procfit_conferencia)}">Editar</button>`:''}${c.situacao==='divergencia'&&!c.nota_id&&!['pendente','alterando'].includes(c.ajuste_situacao)?`<button type="button" class="action-link" data-rom-ajustar="${H(c.id)}">Alterar romaneio</button>`:''}${c.ajuste_situacao?' '+pill(AJUSTE_SIT[c.ajuste_situacao]?.[0]||c.ajuste_situacao, AJUSTE_SIT[c.ajuste_situacao]?.[1]||''):''}</td></tr>`;})) + pager;
   }
   function desenharBarraNota(){
    const disponiveis = (dados?.conferencias || []).filter(podeNota), bloqueada = !!notaAtiva();
@@ -429,19 +437,19 @@ export function telaRomaneios(ctx, ...args) {
     total += q; bipado += Math.min(b, q);
     // V118: na conferência, some da lista o produto já bipado na quantidade certa (OK ou enviando), sem erro.
     if (ocultavel && !mostrarConferidos && !err && q > 0 && b + env === q){ ocultos++; return ''; }
-    const st = err ? pill(`Erro (${err})`,'red') : env ? pill(`Enviando ${env}…`,'amber')
-     : b === q ? pill('OK','green') : b > q ? pill(`Sobra ${b - q}`,'amber') : b ? pill(`Falta ${q - b}`,'red') : pill('Falta','');
+    // V134: uma coluna só, "conferido/esperado" (vermelho enquanto falta), em vez de Quantidade + No Procfit + Situação.
+    const feito = b + env, cor = err ? 'red' : feito === q ? 'green' : feito > q ? 'amber' : 'red';
+    const st = err ? pill(`Erro (${err})`,'red') : env ? pill(`Enviando ${env}…`,'amber') : b > q ? pill(`Sobra ${b - q}`,'amber') : '';
     const eans = Array.isArray(x.eans) && x.eans.length ? x.eans.map(e => `<span class="rom-ean">${H(e)}</span>`).join('<br>') : '<small class="footer-hint">Não cadastrado no site</small>';
-    const extra = [env ? `${env} enviando` : '', err ? `${err} com erro` : ''].filter(Boolean).join(' · ');
-    return `<tr><td>${H(x.codigo_interno)}</td><td>${eans}</td><td>${H(x.descricao || '—')}</td>${temValidade ? `<td>${x.validade ? dataBR(x.validade) : '—'}</td>` : ''}<td>${H(q)}</td><td>${H(b)}${extra ? `<br><small class="footer-hint">${extra}</small>` : ''}</td><td>${st}</td></tr>`;
+    return `<tr><td>${H(x.codigo_interno)}</td><td>${eans}</td><td>${H(x.descricao || '—')}</td>${temValidade ? `<td>${x.validade ? dataBR(x.validade) : '—'}</td>` : ''}<td><span class="rom-cont rom-cont-${cor}">${H(feito)}/${H(q)}</span>${st ? ` ${st}` : ''}</td></tr>`;
    });
    const visiveis = linhas.filter(Boolean);
    const conferidos = ocultavel ? importado.filter(x => { const k = codigoInterno(x.codigo_interno), q = Number(x.quantidade || 0);
     return !soma.erro.get(k) && q > 0 && (soma.lancado.get(k) || 0) + (soma.pendente.get(k) || 0) === q; }).length : 0;
    const botao = ocultavel ?` <button type="button" class="btn-outline rom-conferidos" data-rom-conferidos data-icon-keep-label${conferidos ? '' : ' disabled aria-disabled="true"'}>${mostrarConferidos ? 'Ocultar conferidos' : `Mostrar conferidos (${conferidos})`}</button>` : '';
-   return `<h3>Lista importada · ${bipado} de ${total} unidade(s) conferida(s) no Procfit${botao}</h3>` +
+   return `<h3>Itens do romaneio · ${bipado} de ${total} unidade(s) conferida(s) no Procfit${botao}</h3>` +
     (ocultos && !visiveis.length ? '<div class="notice">Todos os produtos da lista já foram bipados. ✔</div>'
-     : table(['Cód. interno','EAN','Descrição', ...(temValidade ? ['Validade'] : []), 'Quantidade','No Procfit','Situação'], visiveis));
+     : table(['Cód. interno','EAN','Descrição', ...(temValidade ? ['Validade'] : []), 'Conferido'], visiveis));
   }
 
   function desenharPendentes(){
@@ -558,12 +566,26 @@ export function telaRomaneios(ctx, ...args) {
    const codigo = item.elements.codigo, f2 = [...item.querySelectorAll('[data-rom-f2]')];
    const ajustar = () => { const etiqueta = modoDoCodigo(codigo.value)==='F1';
     f2.forEach(l=>{l.hidden=etiqueta;l.querySelector('input').required=!etiqueta;});
-    $('#rom-produto').textContent = etiqueta ? 'Etiqueta: o Procfit preenche produto e lote (F1).' : ''; };
+    $('#rom-produto').textContent = etiqueta ? 'Etiqueta: o Procfit preenche produto e lote (F1).' : ''; $('#rom-produto').classList.remove('danger-text'); };
    codigo.addEventListener('input', ajustar);
    // Leitor de mão: o ENTER do bipe vai para o lote (EAN) ou envia direto (etiqueta).
    codigo.addEventListener('keydown', e => { if (e.key!=='Enter') return; e.preventDefault(); ajustar();
     if (modoDoCodigo(codigo.value)==='F1') item.requestSubmit(); else item.elements.lote.focus(); });
-   $('#rom-scan').onclick = () => { try { abrirScannerEAN({input:codigo,onDetected:()=>{ajustar();item.elements.lote.focus();}}); } catch (e) { toast(e.message,true); } };
+   // V134: o leitor mostra "EAN · descrição" embaixo da câmera (e avisa se não é do romaneio); o texto fica no formulário.
+   const consultas = new Map();
+   const descrever = ean => {
+    if (!consultas.has(ean)) consultas.set(ean, (async () => {
+     const c = selecionada();
+     const r = await request(`/romaneios/produto?ean=${encodeURIComponent(ean)}${c ? `&conferencia_id=${encodeURIComponent(c.id)}` : ''}`);
+     if (!r?.cadastrado) return { texto:'', aviso:false };
+     return { texto:`${r.descricao || 'Sem descrição'}${r.codigo_interno ? ` (cód. ${r.codigo_interno})` : ''}${r.na_lista === false ? ' — NÃO É DESTE ROMANEIO' : ''}`, aviso:r.na_lista === false };
+    })().catch(err => { consultas.delete(ean); throw err; }));
+    return consultas.get(ean);
+   };
+   $('#rom-scan').onclick = () => { try { consultas.clear(); abrirScannerEAN({input:codigo,descrever,onDetected:ean=>{ajustar();
+    descrever(ean).then(info => { if (codigo.value.trim() !== ean) return; const p = $('#rom-produto');
+     p.textContent = `${ean} · ${info.texto || 'sem cadastro no site'}`; p.classList.toggle('danger-text', !!info.aviso); }).catch(() => {});
+    item.elements.lote.focus();}}); } catch (e) { toast(e.message,true); } };
    item.onsubmit = async e => { e.preventDefault(); if (!item.reportValidity()) return;
     const etiqueta = modoDoCodigo(codigo.value)==='F1';
     const btn = item.querySelector('[type=submit]'); btn.disabled = true;
@@ -584,6 +606,7 @@ export function telaRomaneios(ctx, ...args) {
    const sel = e.target.closest('[data-rom-sel-conf]'), conf = e.target.closest('[data-rom-conferidos]');
    if (sel){ selId = sel.dataset.romSelConf; return desenharAtiva(); }
    if (conf){ mostrarConferidos = !mostrarConferidos; return desenharAtiva(); }
+   if (e.target.closest('[data-rom-bipagens]')){ mostrarBipagens = !mostrarBipagens; return desenharAtiva(); }
    if (ret){
     if (ret.dataset.romErro && !await confirmDialog('Excluir item com erro','O item sai desta conferência (não foi lançado no Procfit) e a conferência volta a andar. Bipe o item de novo: o programa do PC fecha a mensagem do Procfit (Sair), descarta a linha (ESC) e lança.')) return;
     try { const r = await request('/romaneios/itens',{method:'DELETE',body:{id:ret.dataset.romRetirar}});
