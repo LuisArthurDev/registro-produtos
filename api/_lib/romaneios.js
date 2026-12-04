@@ -1167,7 +1167,15 @@ export async function romaneiosAgente(req, pathname, body){
   const acao = norm(body.acao), ok = body.sucesso === true, mensagem = norm(body.mensagem).slice(0, 1000) || null;
   const esperado = esperadoValido(body.esperado);
   const extra = esperado ? { esperado, esperado_em:agora() } : {};
-  if (!['abrir','item','finalizar','esperado','apagar'].includes(acao)) throw bad('Ação inválida.', 422);
+  if (!['abrir','item','finalizar','esperado','apagar','conferencia'].includes(acao)) throw bad('Ação inválida.', 422);
+  if (acao === 'conferencia'){
+   // V137: depois de um erro o Procfit abriu outra conferência do MESMO romaneio (o conector confere o romaneio na tela).
+   const numero = norm(body.procfit_conferencia);
+   if (!/^\d{1,20}$/.test(numero)) throw bad('Número da conferência do Procfit inválido.', 422);
+   await db('romaneio_conferencias', { method:'PATCH', params:{ id:`eq.${conf.id}`, loja_id:`eq.${loja}` },
+    body:{ procfit_conferencia:numero, atualizado_em:agora() } });
+   return { sucesso:true };
+  }
   if (acao === 'apagar'){
    // V128: apagou = o OK da exclusão foi apertado no Procfit. Sem isso nada mudou lá e o item continua "No Procfit".
    const itemId = id(body.item_id, 'Item'), apagou = body.apagou === true || ok;
