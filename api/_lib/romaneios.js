@@ -326,11 +326,19 @@ async function storage(rota, { method='POST', body, headers:extra={} }={}){
  if (!urlBase() || !secret()) throw bad('Supabase não configurado no servidor.', 503);
  const headers = { apikey:secret(), 'Content-Type':'application/json', ...extra };
  if (secret().split('.').length === 3) headers.Authorization = `Bearer ${secret()}`;
+ // V130.1: o Storage recusa Content-Type JSON com corpo vazio (pedido do link de envio) → sempre manda um JSON.
+ const corpo = JSON.stringify(body === undefined ? {} : body);
  let r;
- try { r = await fetch(`${urlBase()}/storage/v1/${rota}`, { method, headers, body:body === undefined ? undefined : JSON.stringify(body), signal:AbortSignal.timeout(20000) }); }
- catch { throw bad('Não consegui falar com o Storage do Supabase.', 502); }
+ try { r = await fetch(`${urlBase()}/storage/v1/${rota}`, { method, headers, body:corpo, signal:AbortSignal.timeout(20000) }); }
+ catch { throw bad('Não consegui falar com o Storage do Supabase (documentos). Tente de novo.', 409); }
  const txt = await r.text(); let d; try { d = txt ? JSON.parse(txt) : null; } catch { d = txt; }
- if (!r.ok) throw bad(/bucket/i.test(String(d?.message || d?.error || '')) ? 'Rode a SQL 058 no Supabase (bucket dos documentos).' : `Storage respondeu ${r.status}.`, r.status === 404 ? 409 : 502);
+ if (!r.ok){
+  const motivo = String(d?.message || d?.error || '').replace(/[^\w .,:'-]/g, '').slice(0, 120);
+  console.error('[Storage]', rota.split('/').slice(0, 3).join('/'), 'HTTP', r.status, motivo);
+  // 409 (não 502) para o motivo real chegar ao site e ao programa do PC.
+  throw bad(/bucket not found/i.test(motivo) ? 'Rode a SQL 058 no Supabase (bucket romaneio-documentos).'
+   : `Storage do Supabase recusou (${r.status}${motivo ? ': ' + motivo : ''}).`, 409);
+ }
  return d;
 }
 const urlStorage = caminho => { const c = String(caminho || ''); return `${urlBase()}/storage/v1${c.startsWith('/object/') ? c : c.replace(/^\/storage\/v1/, '')}`; };

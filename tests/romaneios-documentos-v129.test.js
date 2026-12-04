@@ -133,6 +133,7 @@ test('V130: Imprimir documentos — o PC junta tudo num PDF sem imprimir; só im
   assert.equal(up.statusCode,200,up.data?.mensagem);
   assert.equal(up.data.url,`https://mock.supabase.co/storage/v1/object/upload/sign/romaneio-documentos/151/${IMP}.pdf?token=up`);
   assert.equal(b.storage[0][3]['x-upsert'],'true');
+  assert.deepEqual(b.storage[0][2],{},'o Storage recusa Content-Type JSON com corpo vazio');
   await b.call('pc','agente/romaneios/impressao','POST',{id:IMP,etapa:'pronta',paginas:6});
   assert.deepEqual([imp.situacao,imp.paginas,imp.arquivo],['pronta',6,`151/${IMP}.pdf`]);
   assert.equal((await b.call('pc','agente/romaneios/proximo')).data.acao,'nada','pronta: o PC espera a pessoa');
