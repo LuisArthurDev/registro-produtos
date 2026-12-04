@@ -75,12 +75,14 @@ function estadoAgente(a){
  const login = recente(a.login_pedido_em, LOGIN_PEDIDO_MS) ? { pedido_em:a.login_pedido_em, usuario:a.login_usuario || '',
   mensagem:a.login_mensagem || null, enviado:recente(a.login_senha_em, LOGIN_SENHA_MS) } : null;
  return { configurado:true, online:ms <= AGENTE_ONLINE_MS, ultimo_contato:a.ultimo_contato || null, versao:a.versao || null, login,
-  fila_pausada:a.fila_pausada === true, fila_pausada_em:a.fila_pausada_em || null };
+  fila_pausada:a.fila_pausada === true, fila_pausada_em:a.fila_pausada_em || null, bloqueio_desligado:a.bloqueio_desligado === true };
 }
 /** V117: antes da SQL 053 as colunas login_* não existem: lê sem elas para a aba continuar funcionando. V129: fila offline (SQL 058). */
 async function agenteDaLoja(loja){
  const base = 'ultimo_contato,versao,login_pedido_em,login_usuario,login_mensagem,login_senha_em';
- try { return await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:base + ',fila_pausada,fila_pausada_em' }); }
+ try { return await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:base + ',fila_pausada,fila_pausada_em,bloqueio_desligado' }); }
+ catch {}
+ try { return await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:base + ',fila_pausada,fila_pausada_em' }); }   // antes da SQL 062
  catch {
   try { return await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:base }); }
   catch { return one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,versao' }); }
@@ -90,6 +92,11 @@ async function agenteDaLoja(loja){
 async function filaPausada(loja){
  try { return (await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'fila_pausada' }))?.fila_pausada === true; }
  catch (e) { if (e.status !== 400) throw e; return false; }
+}
+/** V137: "Conferir no PC" — o programa não bloqueia teclado/mouse. Sem a SQL 062: bloqueia (como antes). */
+async function bloquearPc(loja){
+ try { return (await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'bloqueio_desligado' }))?.bloqueio_desligado !== true; }
+ catch (e) { if (e.status !== 400) throw e; return true; }
 }
 
 /** Código interno comparável: só dígitos, sem zeros à esquerda ("00078724" = "78724"). */
@@ -614,6 +621,14 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   await audit(actor, pausar ? 'romaneio_fila_pausar' : 'romaneio_fila_enviar', {});
   return { sucesso:true, fila_pausada:pausar };
  }
+ // V137: "Conferir no PC" (bloquear:false) / "Bloquear o PC de novo" (bloquear:true).
+ if (pathname === '/romaneios/bloqueio' && req.method === 'POST'){
+  const bloquear = body?.bloquear !== false;
+  try { await db('romaneio_agentes', { method:'PATCH', params:{ loja_id:`eq.${loja}` }, body:{ bloqueio_desligado:!bloquear } }); }
+  catch (e) { if (e.status === 400) throw bad('Rode a SQL 062 no Supabase para usar o botão "Conferir no PC".', 409); throw e; }
+  await audit(actor, bloquear ? 'romaneio_bloqueio_ligar' : 'romaneio_bloqueio_desligar', {});
+  return { sucesso:true, bloquear_pc:bloquear };
+ }
  // V129/V130: Imprimir documentos (Romaneio Inverso + NF-e de cada romaneio): o PC junta → visualizar → Imprimir.
  if (pathname === '/romaneios/impressoes' && req.method === 'POST') return impressaoPedir(actor, loja, body);
  if (pathname === '/romaneios/impressoes/imprimir' && req.method === 'POST') return impressaoImprimir(actor, loja, body);
@@ -964,9 +979,7 @@ function esperadoValido(lista){
   qtde:Number(x?.qtde) || 0, conf:Number(x?.conf) || 0 }));
 }
 
-export async function romaneiosAgente(req, pathname, body){
- const loja = await autenticarAgente(req);
- if (pathname === '/agente/romaneios/proximo' && req.method === 'GET'){
+async function proximoAgente(loja){
   // V129: fila offline — o site guarda tudo e o PC fica livre até "Enviar fila ao Conector".
   if (await filaPausada(loja)) return { sucesso:true, acao:'nada', ativa:false, fila_pausada:true };
   // V110: primeiro o X de um cancelamento recente (antes de abrir outra conferência por cima).
@@ -1007,6 +1020,14 @@ export async function romaneiosAgente(req, pathname, body){
   if (conf.situacao === 'erro') return { sucesso:true, acao:'nada', ativa:true, pausado:true, mensagem:conf.mensagem };
   const itens = conf.situacao === 'abrindo' ? [] : await itensDe(conf.id);
   return { sucesso:true, ativa:true, ...proximaAcao(conf, itens) };
+}
+
+export async function romaneiosAgente(req, pathname, body){
+ const loja = await autenticarAgente(req);
+ if (pathname === '/agente/romaneios/proximo' && req.method === 'GET'){
+  // V137: toda resposta leva bloquear_pc ("Conferir no PC" no site desliga o bloqueio de teclado/mouse).
+  const [r, bloquear_pc] = await Promise.all([proximoAgente(loja), bloquearPc(loja)]);
+  return { ...r, bloquear_pc };
  }
  // V117: login do Procfit. POST etapa=pedir (mostra o quadro no site) | fim (apaga o pedido); GET busca a senha uma única vez.
  if (pathname === '/agente/romaneios/login' && req.method === 'POST'){

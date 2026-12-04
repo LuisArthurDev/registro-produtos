@@ -204,6 +204,7 @@ export function telaRomaneios(ctx, ...args) {
      <div id="rom-importado"></div><div id="rom-esperado"></div><div id="rom-itens"></div>
      <div class="rom-acoes"><button id="rom-finalizar" class="primary" type="button">Finalizar no Procfit (Ctrl+G)</button>
      <button id="rom-retomar" class="btn-outline" type="button" hidden>Retomar</button>
+     <button id="rom-bloqueio" class="btn-outline" type="button" data-icon-keep-label>Conferir no PC</button>
      <button id="rom-cancelar" class="btn-outline danger" type="button">Cancelar conferência</button></div>
      <details class="rom-proximo"><summary><strong>＋ Próximo romaneio</strong> · entra na fila e já dá para bipar</summary>${formNova(true)}</details>`;
     ligarFormularios();
@@ -248,6 +249,13 @@ export function telaRomaneios(ctx, ...args) {
     itens.slice().reverse().map(i=>{const [t,k]=ITEM[i.situacao]||[i.situacao,''];return `<tr${ehAMais(i)?' class="rom-a-mais"':''}><td>${H(i.seq)}</td><td>${H(i.codigo)} <small>${H(i.modo)}</small></td><td>${H(i.descricao||(i.modo==='F1'?'Etiqueta (Procfit preenche)':'Sem cadastro no site'))}</td><td>${H(i.quantidade)}</td><td>${H(i.lote||'—')}</td><td>${pill(t,k)}${ehAMais(i)?' '+pill('A mais','amber'):''}${i.mensagem&&['erro','apagado','lancado'].includes(i.situacao)?`<br><small>${H(i.mensagem)}</small>`:''}</td><td class="row-actions">${i.situacao==='erro'?`<button type="button" class="action-link" data-rom-reenviar="${H(i.id)}">Reenviar</button>`:''}${['pendente','erro'].includes(i.situacao)?`<button type="button" class="action-link danger-text" data-rom-retirar="${H(i.id)}"${i.situacao==='erro'?' data-rom-erro="1"':''}>${i.situacao==='erro'?'Excluir':'Retirar'}</button>`:''}${podeApagar(i)?`<button type="button" class="action-link danger-text" data-rom-apagar="${H(i.id)}" data-rom-desc="${H(`${i.quantidade} x ${i.descricao||i.codigo} (lote ${i.lote||'—'})`)}">Apagar</button>`:''}</td></tr>`;})));
    $('#rom-finalizar').hidden = !recebeItens(c);
    $('#rom-retomar').hidden = c.situacao !== 'erro';
+   // V137: "Conferir no PC" desliga o bloqueio de teclado/mouse do programa (a pessoa usa o PC junto); o outro botão religa.
+   const bq = $('#rom-bloqueio'), livre = dados?.agente?.bloqueio_desligado === true;
+   bq.hidden = !dados?.agente?.configurado;
+   bq.className = livre ? 'primary' : 'btn-outline';
+   bq.textContent = livre ? 'Bloquear o PC de novo' : 'Conferir no PC';
+   bq.title = livre ? 'O PC está livre (sem bloqueio de teclado e mouse). Toque para o programa voltar a bloquear enquanto trabalha.'
+    : 'Desliga o bloqueio de teclado e mouse do PC enquanto o programa confere.';
   }
 
   // V108: só romaneios Finalizados (sem Diverg.) que ainda não estão em nota entram na nota.
@@ -621,6 +629,19 @@ export function telaRomaneios(ctx, ...args) {
     return acao('/romaneios/itens/apagar',{id:apg.dataset.romApagar},'Pedido enviado: o programa do PC vai apagar a linha no Procfit.');
    }
    // V104: o toque vale em qualquer parte do botão, ele mostra "Enviando…" e o erro fica escrito abaixo dos botões.
+   const bq = e.target.closest('#rom-bloqueio');
+   if (bq){
+    if (bq.disabled) return;
+    const desligar = dados?.agente?.bloqueio_desligado !== true;
+    if (!await confirmDialog(desligar ? 'Conferir no PC' : 'Bloquear o PC de novo', desligar
+     ? 'O programa do PC para de bloquear o teclado e o mouse: dá para mexer no Procfit junto. Cuidado: mexer no Procfit enquanto o programa lança um item pode atrapalhar o lançamento. Continuar?'
+     : 'O programa do PC volta a bloquear o teclado e o mouse enquanto lança os itens. Quem estiver usando o computador deve parar agora. Continuar?')) return;
+    bq.disabled = true;
+    try { await request('/romaneios/bloqueio',{method:'POST',body:{bloquear:!desligar}}); toast(desligar ? 'Bloqueio desligado: o PC fica livre.' : 'Bloqueio do PC ligado de novo.'); }
+    catch (err) { toast(err.message,true); }
+    finally { bq.disabled = false; }
+    ocupado = false; return carregar();
+   }
    const botao = e.target.closest('#rom-finalizar,#rom-retomar,#rom-cancelar');
    if (!c || !botao || botao.disabled) return;
    const perguntas = {
