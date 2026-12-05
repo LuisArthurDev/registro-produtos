@@ -194,10 +194,25 @@ export function telaRomaneios(ctx, ...args) {
   // V142: "Bipagem rápida" (fica salva no aparelho): sem modal de Lote, cada bipe é lançado na hora com 1 unidade.
   const CHAVE_RAPIDA = 'rom-bipagem-rapida';
   const bipagemRapida = () => { try { return localStorage.getItem(CHAVE_RAPIDA) === '1'; } catch { return false; } };
+  // V143: na bipagem rápida os bipes ficam GUARDADOS no aparelho (código + quantidade somada) e vão todos de uma vez,
+  // uma linha por produto ("Enviar tudo" ou ao Finalizar). O mesmo produto em duas linhas faz o Procfit parar com
+  // "Conferência Divergente!!!".
+  const chaveGuardados = id => `rom-guardados-${id}`;
+  const guardadosDe = id => { try { const v = JSON.parse(localStorage.getItem(chaveGuardados(id)) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+  const salvarGuardados = (id, l) => { try { if (l.length) localStorage.setItem(chaveGuardados(id), JSON.stringify(l)); else localStorage.removeItem(chaveGuardados(id)); } catch { /* sem storage */ } };
+  async function enviarGuardados(id){
+   let l = guardadosDe(id);
+   while (l.length){
+    const g = l[0];
+    await request('/romaneios/itens',{method:'POST',body:{conferencia_id:id,codigo:g.codigo,quantidade:g.n,lote:null}});
+    l = guardadosDe(id).filter(x => x.codigo !== g.codigo); salvarGuardados(id, l);
+   }
+  }
   const formItem = () => `<form id="rom-item" class="rom-form rom-form-item" autocomplete="off">
    <label class="rom-field rom-codigo">Código (EAN, cód. interno ou etiqueta L…)<span class="input-with-button"><input name="codigo" inputmode="text" maxlength="20" placeholder="Bipe aqui"><button type="button" class="btn-outline" id="rom-scan" title="Ler pela câmera" aria-label="Ler pela câmera">📷</button></span></label>
    <button class="primary rom-submit" type="submit" id="rom-lancar" disabled>Lançar produto</button>
-   <label class="rom-full rom-rapida"><input type="checkbox" name="rapida"${bipagemRapida() ? ' checked' : ''}> <strong>Bipagem rápida</strong> <small class="footer-hint">— cada bipe lança 1 unidade direto, sem o modal de Lote</small></label>
+   <label class="rom-full rom-rapida"><input type="checkbox" name="rapida"${bipagemRapida() ? ' checked' : ''}> <strong>Bipagem rápida</strong> <small class="footer-hint">— sem o modal de Lote: guarda os bipes (somando o mesmo produto) e envia tudo de uma vez</small></label>
+   <div id="rom-guardados" class="rom-full" hidden></div>
    <div id="rom-montagem" class="rom-full" hidden></div>
    <p id="rom-produto" class="footer-hint rom-full"></p></form>`;
 
@@ -622,12 +637,17 @@ export function telaRomaneios(ctx, ...args) {
      try { await enviarItem(cod, 1, null); } catch (err) { toast(err.message, true); }
      return;
     }
-    // V142: bipagem rápida — lança 1 unidade na hora, sem Lote. Os envios vão em fila (bipes seguidos não se atropelam).
+    // V143: bipagem rápida — guarda (soma o mesmo código); vai tudo junto em "Enviar tudo" ou ao Finalizar.
     if (rapida.checked && !montagem.n){
-     produtoTxt(`${cod} · lançando…`);
-     descrever(cod).then(info => { if (info?.texto) produtoTxt(`${cod} · ${info.texto}`, info.aviso); }).catch(() => {});
-     filaRapida = filaRapida.then(() => enviarItem(cod, 1, null)).catch(err => toast(`${cod}: ${err.message}`, true));
-     return filaRapida;
+     const id = selecionada().id, l = guardadosDe(id);
+     let g = l.find(x => x.codigo === cod);
+     if (!g){ g = { codigo:cod, n:0, texto:'', aviso:false }; l.push(g); }
+     g.n++; salvarGuardados(id, l); produtoTxt(`${cod} guardado (${g.n} un.)`); desenharGuardados();
+     descrever(cod).then(info => {
+      const l2 = guardadosDe(id), g2 = l2.find(x => x.codigo === cod); if (!g2 || !info) return;
+      g2.texto = info.texto || ''; g2.aviso = !!info.aviso; salvarGuardados(id, l2); desenharGuardados();
+     }).catch(() => {});
+     return;
     }
     if (montagem.n && cod !== montagem.codigo){
      toast(`Código diferente (${cod}). Lance o produto ${montagem.codigo} (${montagem.n} un.) antes de bipar outro.`, true); return; }
@@ -638,10 +658,29 @@ export function telaRomaneios(ctx, ...args) {
    }
    const limparMontagem = () => { montagem.codigo = ''; montagem.n = 0; montagem.info = null; desenharMontagem(); };
    const rapida = item.elements.rapida;
-   let filaRapida = Promise.resolve();
    rapida.onchange = () => { try { localStorage.setItem(CHAVE_RAPIDA, rapida.checked ? '1' : '0'); } catch { /* sem storage */ }
-    desenharMontagem(); codigo.focus(); };
-   item.addEventListener('click', e => { if (e.target.closest('[data-rom-limpar-bipes]')){ limparMontagem(); codigo.focus(); } });
+    desenharMontagem(); desenharGuardados(); codigo.focus(); };
+   function desenharGuardados(){
+    const box = $('#rom-guardados'), c = selecionada(); if (!box || !c) return;
+    const l = guardadosDe(c.id), un = l.reduce((s, x) => s + x.n, 0);
+    box.hidden = !l.length;
+    box.innerHTML = l.length ? `<div class="notice"><strong>Guardados (ainda não foram ao Procfit):</strong> ${l.length} produto(s) · ${un} unidade(s)
+     <ul class="rom-guardados-lista">${l.map(g => `<li${g.aviso ? ' class="danger-text"' : ''}><strong>${H(g.codigo)}</strong> · ${H(g.texto || 'consultando…')} · <strong>${g.n} un.</strong>
+      <button type="button" class="action-link danger-text" data-rom-tirar-guardado="${H(g.codigo)}">Tirar 1</button></li>`).join('')}</ul>
+     <button type="button" class="primary" data-rom-enviar-guardados>Enviar tudo ao Procfit (${l.length} produto(s), ${un} un.)</button>
+     <small class="footer-hint">Ao tocar em Finalizar, o que estiver guardado é enviado antes.</small></div>` : '';
+   }
+   item.addEventListener('click', async e => {
+    if (e.target.closest('[data-rom-limpar-bipes]')){ limparMontagem(); codigo.focus(); return; }
+    const tirar = e.target.closest('[data-rom-tirar-guardado]');
+    if (tirar){ const id = selecionada().id, l = guardadosDe(id), g = l.find(x => x.codigo === tirar.dataset.romTirarGuardado);
+     if (g){ g.n--; salvarGuardados(id, l.filter(x => x.n > 0)); } desenharGuardados(); codigo.focus(); return; }
+    const b = e.target.closest('[data-rom-enviar-guardados]');
+    if (b){ b.disabled = true; b.textContent = 'Enviando…';
+     try { await enviarGuardados(selecionada().id); toast('Bipes guardados enviados ao Procfit.'); }
+     catch (err) { toast(err.message, true); }
+     desenharGuardados(); ocupado = false; await carregar(); }
+   });
    // Leitor de mão: o ENTER do bipe soma o código (não envia).
    codigo.addEventListener('keydown', e => { if (e.key!=='Enter') return; e.preventDefault(); void bipar(codigo.value); });
    // V134: o leitor mostra "EAN · descrição" embaixo da câmera (e avisa se não é do romaneio); o texto fica no formulário.
@@ -651,7 +690,7 @@ export function telaRomaneios(ctx, ...args) {
      const c = selecionada();
      const r = await request(`/romaneios/produto?ean=${encodeURIComponent(ean)}${c ? `&conferencia_id=${encodeURIComponent(c.id)}` : ''}`);
      if (!r?.cadastrado) return { texto:'', aviso:false };
-     return { texto:`${r.descricao || 'Sem descrição'}${r.codigo_interno ? ` (cód. ${r.codigo_interno})` : ''}${r.na_lista === false ? ' — NÃO É DESTE ROMANEIO' : ''}`, aviso:r.na_lista === false };
+     return { texto:`${r.descricao || 'Sem descrição'}${r.codigo_interno ? ` (cód. ${r.codigo_interno})` : ''}${r.na_lista === false ? ' — fora da lista do site (o Procfit confere)' : ''}`, aviso:r.na_lista === false };
     })().catch(err => { consultas.delete(ean); throw err; }));
     return consultas.get(ean);
    };
@@ -673,7 +712,7 @@ export function telaRomaneios(ctx, ...args) {
      setTimeout(() => { if ($('#rom-scan')) $('#rom-scan').click(); else abrirCamera(); }, 300);
     });
    };
-   desenharMontagem();
+   desenharMontagem(); desenharGuardados();
   }
 
   /** V141: modal do lançamento — produto, quantidade bipada e Lote (opcional). confirmar(lote) envia; erro fica no modal. */
@@ -754,7 +793,10 @@ export function telaRomaneios(ctx, ...args) {
    const [rota, sucesso] = { 'rom-finalizar':['/romaneios/finalizar','Finalização pedida: o programa do PC vai ler o Diverg. e gravar.'],
     'rom-retomar':['/romaneios/retomar','Retomado.'], 'rom-cancelar':['/romaneios/cancelar', c.editar_procfit ? 'Correção cancelada: o romaneio voltou para "Com divergência".' : 'Conferência cancelada: o romaneio voltou para os pendentes.'] }[botao.id];
    const texto = botao.textContent; botao.disabled = true; botao.textContent = 'Enviando…'; avisar('');
-   try { await request(rota,{method:'POST',body:{conferencia_id:c.id}}); toast(sucesso); }
+   try {
+    if (botao.id === 'rom-finalizar' && guardadosDe(c.id).length) await enviarGuardados(c.id);   // V143: guardados vão antes
+    await request(rota,{method:'POST',body:{conferencia_id:c.id}}); toast(sucesso);
+    if (botao.id === 'rom-cancelar') salvarGuardados(c.id, []); }
    catch (err) { avisar(err.message); toast(err.message,true); }
    finally { botao.disabled = false; botao.textContent = texto; }
    ocupado = false; await carregar();

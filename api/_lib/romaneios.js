@@ -89,6 +89,7 @@ export async function agenteDaLoja(loja){
   catch { return one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,versao' }); }
  }
 }
+const agenteOnline = a => !!a?.ultimo_contato && Date.now() - Date.parse(a.ultimo_contato) < AGENTE_ONLINE_MS;
 /** V129: fila offline ligada? (sem a SQL 058: nunca) */
 export async function filaPausada(loja){
  try { return (await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'fila_pausada' }))?.fila_pausada === true; }
@@ -196,9 +197,10 @@ async function retomarSeParada(loja, confId){
 
 /** Confere um item bipado (código, quantidade, lote) e acha o produto; romaneio importado exige o produto da lista. */
 /** Grava um item na conferência (celular ou, V143, leitor do PC pelo conector — criadoPor null). */
-async function gravarItem(loja, c, body, criadoPor){
- if (![FILA,'abrindo','aberta'].includes(c.situacao)) throw bad('Esta conferência não recebe mais itens.', 409);
- if (c.finalizar_pedido_em) throw bad('A finalização deste romaneio já foi pedida: ele não recebe mais itens.', 409);
+async function gravarItem(loja, c, body, criadoPor, { envioFinal=false } = {}){
+ // V143: envio final da bipagem rápida do PC — chega junto com o pedido de finalização (o PC lança antes do Ctrl+G).
+ if (![FILA,'abrindo','aberta', ...(envioFinal ? ['finalizando'] : [])].includes(c.situacao)) throw bad('Esta conferência não recebe mais itens.', 409);
+ if (c.finalizar_pedido_em && !envioFinal) throw bad('A finalização deste romaneio já foi pedida: ele não recebe mais itens.', 409);
  const { modo, codigo, quantidade, lote, validade, codigo_interno, descricao } = await validarItem(c, body);
  // V118: vários celulares bipando juntos disputam o próximo número (seq). Tenta até 10 vezes, com uma espera
  // curta e aleatória entre as tentativas (antes eram 3 e o erro técnico "duplicate" chegava ao celular).
@@ -222,6 +224,18 @@ async function conferenciaDoPc(loja, conferenciaId){
  const c = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:'in.(abrindo,aberta)', order:'criado_em.asc' });
  if (!c) throw bad('Nenhum romaneio aberto para receber o bipe. Inicie a conferência pelo celular.', 409);
  return c;
+}
+
+/** V143: produto do cadastro (achados pelo EAN) que está na lista do romaneio: pelo código interno ou, se o cadastro
+ * tiver o EAN num código diferente do Procfit, pela descrição igual. Devolve { codigo_interno, descricao } ou null. */
+export function itemDaLista(achados, importado){
+ const lista = new Map(importado.map(x => [codigoInterno(x.codigo_interno), x]));
+ const porCodigo = achados.find(x => lista.has(codigoInterno(x.codigo_interno)));
+ if (porCodigo) return { codigo_interno:porCodigo.codigo_interno, descricao:porCodigo.descricao || lista.get(codigoInterno(porCodigo.codigo_interno))?.descricao || null };
+ const chave = s => norm(s).toUpperCase().replace(/\s+/g, ' ');
+ const descs = new Set(achados.map(x => chave(x.descricao)).filter(Boolean));
+ const porDesc = importado.find(x => descs.has(chave(x.descricao)));
+ return porDesc ? { codigo_interno:porDesc.codigo_interno, descricao:porDesc.descricao || null } : null;
 }
 
 async function validarItem(c, body){
@@ -250,16 +264,14 @@ async function validarItem(c, body){
   const p = achados[0];
   codigo_interno = p?.codigo_interno || null; descricao = p?.descricao || null;
   // V106: romaneio importado → o código interno do EAN tem de estar na lista antes de lançar no Procfit.
-  if (Array.isArray(c.importado) && c.importado.length){
-   if (!achados.length)
-    throw bad(`O EAN ${codigo} não está cadastrado no site, então não dá para conferir o código interno. Nada foi lançado.`, 422);
-   const lista = new Map(c.importado.map(x => [codigoInterno(x.codigo_interno), x]));
-   const certo = achados.find(x => lista.has(codigoInterno(x.codigo_interno)));
-   if (!certo){
-    const cods = [...new Set(achados.map(x => codigoInterno(x.codigo_interno)).filter(Boolean))].join(', ') || '?';
-    throw bad(`${descricao || 'Produto'} (cód. interno ${cods}) não é do romaneio ${c.romaneio}. Nada foi lançado.`, 422);
-   }
-   codigo_interno = certo.codigo_interno; descricao = certo.descricao || lista.get(codigoInterno(certo.codigo_interno))?.descricao || descricao;
+  // V143: o cadastro do site pode ter o EAN num código antigo/diferente do Procfit (ex.: 7899706200684 → 86078,
+  // e o romaneio tem o produto com outro código). Então: código na lista → usa; senão, descrição igual na lista →
+  // usa o código da lista; senão, vai ao Procfit sem código interno e o PRÓPRIO Procfit confere (se não for do
+  // romaneio, o programa do PC pula o item e o site mostra o erro).
+  if (Array.isArray(c.importado) && c.importado.length && achados.length){
+   const certo = itemDaLista(achados, c.importado);
+   if (certo){ codigo_interno = certo.codigo_interno; descricao = certo.descricao || descricao; }
+   else codigo_interno = null;
   }
  }
  return { modo, codigo, quantidade, lote, validade, codigo_interno, descricao };
@@ -513,10 +525,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   const confId = norm(qv('conferencia_id'));
   if (p && /^[a-f\d-]{36}$/i.test(confId)){
    const c = await one('romaneio_conferencias', { id:`eq.${confId}`, loja_id:`eq.${loja}`, select:'importado' });
-   if (Array.isArray(c?.importado) && c.importado.length){
-    const lista = new Set(c.importado.map(x => codigoInterno(x.codigo_interno)));
-    na_lista = achados.some(x => lista.has(codigoInterno(x.codigo_interno)));
-   }
+   if (Array.isArray(c?.importado) && c.importado.length) na_lista = !!itemDaLista(achados, c.importado);   // V143: também pela descrição
   }
   return { sucesso:true, ean, cadastrado:!!p, descricao:p?.descricao || null, codigo_interno:p?.codigo_interno || null, na_lista };
  }
@@ -769,7 +778,9 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   if (c.finalizar_pedido_em) throw bad('A finalização deste romaneio já foi pedida.', 409);
   const itens = await itensDe(c.id);
   if (itens.some(i => i.situacao === 'erro')) throw bad('Há item com erro. Reenvie ou retire o item antes de finalizar.', 409);
-  if (!itens.some(i => ['pendente','lancado'].includes(i.situacao))) throw bad('Registre pelo menos um item antes de finalizar.', 422);
+  // V143: com o programa do PC online, os bipes podem estar guardados nele (bipagem rápida do leitor do PC).
+  if (!itens.some(i => ['pendente','lancado'].includes(i.situacao)) && !agenteOnline(await agenteDaLoja(loja)))
+   throw bad('Registre pelo menos um item antes de finalizar.', 422);
   const quando = agora();
   await mudar(loja, c.id, [c.situacao], c.situacao === 'aberta' ? { situacao:'finalizando', finalizar_pedido_em:quando } : { finalizar_pedido_em:quando });
   await audit(actor, 'romaneio_finalizar_pedido', { romaneio:c.romaneio, antecipado:c.situacao !== 'aberta' });
@@ -1147,10 +1158,17 @@ export async function romaneiosAgente(req, pathname, body){
   return { sucesso:true };
  }
  // V143: leitor de código de barras do PC (capturado pelo conector com o PC bloqueado): 1 unidade, sem lote.
+ // conferir:true só confere o código (a bipagem rápida guarda no PC); final:true é o envio na finalização.
  if (pathname === '/agente/romaneios/bipe' && req.method === 'POST'){
-  const c = await conferenciaDoPc(loja, body?.conferencia_id);
-  const r = await gravarItem(loja, c, { codigo:body?.codigo, quantidade:1, lote:null }, null);
-  return { ...r, romaneio:c.romaneio };
+  const envioFinal = body?.final === true;
+  const c = envioFinal ? await conferencia(loja, body?.conferencia_id) : await conferenciaDoPc(loja, body?.conferencia_id);
+  const quantidade = envioFinal ? Number(body?.quantidade) : 1;
+  if (body?.conferir === true){
+   const v = await validarItem(c, { codigo:body?.codigo, quantidade:1 });
+   return { sucesso:true, conferencia_id:c.id, romaneio:c.romaneio, item:{ codigo:v.codigo, modo:v.modo, codigo_interno:v.codigo_interno, descricao:v.descricao } };
+  }
+  const r = await gravarItem(loja, c, { codigo:body?.codigo, quantidade, lote:null }, null, { envioFinal });
+  return { ...r, conferencia_id:c.id, romaneio:c.romaneio };
  }
  // V143: janelinha do conector — romaneio aberto, lista importada e itens bipados.
  if (pathname === '/agente/romaneios/painel' && req.method === 'GET'){
