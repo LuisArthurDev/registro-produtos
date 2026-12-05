@@ -774,8 +774,15 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
  if (pathname === '/romaneios/finalizar' && req.method === 'POST'){
   const c = await conferencia(loja, body.conferencia_id);
   // V118: na fila ou abrindo, a finalização fica pedida: o programa finaliza logo depois de abrir e lançar os itens.
-  if (![FILA,'abrindo','aberta'].includes(c.situacao)) throw bad('A conferência não está aberta.', 409);
-  if (c.finalizar_pedido_em) throw bad('A finalização deste romaneio já foi pedida.', 409);
+  // V143: finalização já pedida → diz o que está segurando (antes: "A conferência não está aberta.").
+  if (c.finalizar_pedido_em || c.situacao === 'finalizando'){
+   const comErro = (await itensDe(c.id)).filter(i => i.situacao === 'erro');
+   throw bad(comErro.length
+    ? `A finalização já foi pedida e está esperando o item com erro (${comErro.map(i => i.codigo).join(', ')}). Toque em Reenviar, ou lance à mão no Procfit e toque em Excluir: depois o programa finaliza sozinho.`
+    : 'A finalização deste romaneio já foi pedida: o programa do PC finaliza assim que lançar os itens.', 409);
+  }
+  if (![FILA,'abrindo','aberta'].includes(c.situacao)) throw bad(c.situacao === 'erro'
+   ? 'O programa parou por um erro: toque em Retomar (ou Excluir/Reenviar no item com erro) antes de finalizar.' : 'A conferência não está aberta.', 409);
   const itens = await itensDe(c.id);
   if (itens.some(i => i.situacao === 'erro')) throw bad('Há item com erro. Reenvie ou retire o item antes de finalizar.', 409);
   // V143: com o programa do PC online, os bipes podem estar guardados nele (bipagem rápida do leitor do PC).

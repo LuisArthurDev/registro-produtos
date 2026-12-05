@@ -256,7 +256,10 @@ export function telaRomaneios(ctx, ...args) {
     ${dados.agente?.online?'':' <strong>O programa do PC está offline: os itens ficam na fila até ele voltar.</strong>'}</p>
     ${c.situacao==='erro'?`<div class="notice warn"><strong>O programa parou.</strong> ${H(c.mensagem||'')} ${(c.itens||[]).some(i=>i.situacao==='erro')
      ? 'Toque em <strong>Excluir</strong> no item com erro e bipe de novo (ou Reenviar): o programa fecha a mensagem do Procfit (Sair) e lança outra vez.'
-     : 'Toque em Retomar: o programa fecha a mensagem do Procfit (Sair) e continua.'}</div>`:''}`;
+     : 'Toque em Retomar: o programa fecha a mensagem do Procfit (Sair) e continua.'}</div>`:''}
+    ${c.finalizar_pedido_em && c.situacao !== 'erro' && (c.itens||[]).some(i=>i.situacao==='erro')
+     ? `<div class="notice warn"><strong>A finalização está esperando o item com erro</strong> (${H((c.itens||[]).filter(i=>i.situacao==='erro').map(i=>i.codigo).join(', '))}).
+       Toque em <strong>Reenviar</strong> para tentar de novo, ou lance-o à mão no Procfit e toque em <strong>Excluir</strong>. Sem item com erro, o programa finaliza (Ctrl+G) sozinho.</div>` : ''}`;
    $('#rom-importado').innerHTML = Array.isArray(c.importado) && c.importado.length ? tabelaImportado(c.importado, c.itens, true) : '';
    const esperado = Array.isArray(c.esperado) ? c.esperado : [];
    const unidades = (c.itens||[]).filter(i=>!['cancelado','apagado'].includes(i.situacao)).reduce((s,i)=>s+Number(i.quantidade||0),0);
