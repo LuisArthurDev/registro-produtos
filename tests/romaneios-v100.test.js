@@ -250,8 +250,9 @@ test('V106: ao bipar, o código interno do EAN tem de estar na lista importada',
  }finally{e.close();}
  e=ambiente({ativa:conf('aberta',{importado:[{codigo_interno:'74747',descricao:'CETAPHIL',quantidade:2}]})});try{
   const r=await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'3401399373237',quantidade:1,lote:'L1'});
-  assert.equal(r.statusCode,422);assert.match(r.data.mensagem,/90581.*não é do romaneio 22966802/);
-  assert.ok(!e.chamadas.some(c=>c.table==='romaneio_itens'&&c.method==='POST'),'nada lançado');
+  // V143: fora da lista do site (código ou descrição) não é mais recusado: vai sem código interno e o Procfit confere.
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  assert.equal(e.chamadas.filter(c=>c.table==='romaneio_itens'&&c.method==='POST').at(-1).body.codigo_interno,null);
   const f1=await e.call('romaneios/itens','POST',{conferencia_id:CONF,codigo:'L0001661386',quantidade:1});
   assert.equal(f1.statusCode,200,'etiqueta F1 o Procfit confere');
  }finally{e.close();}

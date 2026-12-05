@@ -10,8 +10,10 @@ test('V142: check "Bipagem rápida" salvo no aparelho', () => {
  assert.match(t, /localStorage\.setItem\(CHAVE_RAPIDA/);
 });
 
-test('V142: na bipagem rápida cada bipe lança 1 unidade direto, sem o modal de Lote, em fila', () => {
- assert.match(t, /rapida\.checked && !montagem\.n\)\{[\s\S]*?filaRapida = filaRapida\.then\(\(\) => enviarItem\(cod, 1, null\)\)/);
- const submit = t.slice(t.indexOf('item.onsubmit'), t.indexOf('modalLote({'));
- assert.match(submit, /if \(rapida\.checked\)\{[\s\S]*enviarItem\(cod, n, null\)/);
+test('V143: bipagem rápida guarda os bipes (somando o mesmo código) e envia tudo de uma vez, uma linha por produto', () => {
+ assert.match(t, /rapida\.checked && !montagem\.n\)\{[\s\S]*?g\.n\+\+; salvarGuardados\(id, l\)/);
+ assert.match(t, /async function enviarGuardados\(id\)[\s\S]*?quantidade:g\.n,lote:null/);
+ assert.match(t, /data-rom-enviar-guardados/);
+ // Finalizar manda os guardados antes do pedido de finalização.
+ assert.match(t, /botao\.id === 'rom-finalizar' && guardadosDe\(c\.id\)\.length\) await enviarGuardados\(c\.id\)/);
 });
