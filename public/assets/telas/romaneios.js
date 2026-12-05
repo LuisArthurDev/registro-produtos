@@ -191,9 +191,13 @@ export function telaRomaneios(ctx, ...args) {
    <button class="primary rom-submit" type="submit">Iniciar conferência</button></form>`;
   // V141: sem campo de quantidade. Cada bipe do MESMO código soma 1 (bipar 3 vezes = 3 unidades); outro código
   // antes de lançar dá erro. "Lançar produto" abre um modal com o Lote (opcional); confirmado, a câmera reabre.
+  // V142: "Bipagem rápida" (fica salva no aparelho): sem modal de Lote, cada bipe é lançado na hora com 1 unidade.
+  const CHAVE_RAPIDA = 'rom-bipagem-rapida';
+  const bipagemRapida = () => { try { return localStorage.getItem(CHAVE_RAPIDA) === '1'; } catch { return false; } };
   const formItem = () => `<form id="rom-item" class="rom-form rom-form-item" autocomplete="off">
    <label class="rom-field rom-codigo">Código (EAN, cód. interno ou etiqueta L…)<span class="input-with-button"><input name="codigo" inputmode="text" maxlength="20" placeholder="Bipe aqui"><button type="button" class="btn-outline" id="rom-scan" title="Ler pela câmera" aria-label="Ler pela câmera">📷</button></span></label>
    <button class="primary rom-submit" type="submit" id="rom-lancar" disabled>Lançar produto</button>
+   <label class="rom-full rom-rapida"><input type="checkbox" name="rapida"${bipagemRapida() ? ' checked' : ''}> <strong>Bipagem rápida</strong> <small class="footer-hint">— cada bipe lança 1 unidade direto, sem o modal de Lote</small></label>
    <div id="rom-montagem" class="rom-full" hidden></div>
    <p id="rom-produto" class="footer-hint rom-full"></p></form>`;
 
@@ -595,6 +599,7 @@ export function telaRomaneios(ctx, ...args) {
    function desenharMontagem(){
     const box = $('#rom-montagem'), b = $('#rom-lancar'); if (!box) return;
     b.disabled = !montagem.n;
+    b.hidden = !!item.elements.rapida?.checked && !montagem.n;   // V142: na rápida o bipe já lança (o botão só some se não houver bipes juntados)
     b.textContent = montagem.n ? `Lançar produto (${montagem.n})` : 'Lançar produto';
     box.hidden = !montagem.n;
     box.innerHTML = montagem.n ? `<div class="notice${montagem.info?.aviso ? ' warn' : ''}"><strong>${H(montagem.codigo)}</strong> · ${H(montagem.info?.texto || (montagem.info === null ? 'consultando…' : 'sem cadastro no site'))}
@@ -617,6 +622,13 @@ export function telaRomaneios(ctx, ...args) {
      try { await enviarItem(cod, 1, null); } catch (err) { toast(err.message, true); }
      return;
     }
+    // V142: bipagem rápida — lança 1 unidade na hora, sem Lote. Os envios vão em fila (bipes seguidos não se atropelam).
+    if (rapida.checked && !montagem.n){
+     produtoTxt(`${cod} · lançando…`);
+     descrever(cod).then(info => { if (info?.texto) produtoTxt(`${cod} · ${info.texto}`, info.aviso); }).catch(() => {});
+     filaRapida = filaRapida.then(() => enviarItem(cod, 1, null)).catch(err => toast(`${cod}: ${err.message}`, true));
+     return filaRapida;
+    }
     if (montagem.n && cod !== montagem.codigo){
      toast(`Código diferente (${cod}). Lance o produto ${montagem.codigo} (${montagem.n} un.) antes de bipar outro.`, true); return; }
     if (!montagem.n){ montagem.codigo = cod; montagem.info = null;
@@ -625,6 +637,10 @@ export function telaRomaneios(ctx, ...args) {
     montagem.n++; produtoTxt(''); desenharMontagem();
    }
    const limparMontagem = () => { montagem.codigo = ''; montagem.n = 0; montagem.info = null; desenharMontagem(); };
+   const rapida = item.elements.rapida;
+   let filaRapida = Promise.resolve();
+   rapida.onchange = () => { try { localStorage.setItem(CHAVE_RAPIDA, rapida.checked ? '1' : '0'); } catch { /* sem storage */ }
+    desenharMontagem(); codigo.focus(); };
    item.addEventListener('click', e => { if (e.target.closest('[data-rom-limpar-bipes]')){ limparMontagem(); codigo.focus(); } });
    // Leitor de mão: o ENTER do bipe soma o código (não envia).
    codigo.addEventListener('keydown', e => { if (e.key!=='Enter') return; e.preventDefault(); void bipar(codigo.value); });
@@ -646,7 +662,11 @@ export function telaRomaneios(ctx, ...args) {
    // "Lançar produto": modal com o Lote (opcional). Confirmado, envia a quantidade bipada e reabre a câmera.
    item.onsubmit = e => { e.preventDefault();
     if (codigo.value.trim()) void bipar(codigo.value);        // digitou e tocou em Lançar sem Enter
-    if (!montagem.n){ toast('Bipe o produto antes de lançar.', true); return; }
+    if (!montagem.n){ if (!rapida.checked) toast('Bipe o produto antes de lançar.', true); return; }
+    if (rapida.checked){          // V142: bipes juntados antes de ligar a rápida vão sem o modal de Lote
+     const { codigo:cod, n } = montagem; limparMontagem();
+     enviarItem(cod, n, null).catch(err => toast(err.message, true)); return;
+    }
     modalLote({ ...montagem }, async lote => {
      await enviarItem(montagem.codigo, montagem.n, lote);
      limparMontagem(); produtoTxt('');

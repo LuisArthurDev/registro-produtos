@@ -195,6 +195,35 @@ async function retomarSeParada(loja, confId){
 }
 
 /** Confere um item bipado (código, quantidade, lote) e acha o produto; romaneio importado exige o produto da lista. */
+/** Grava um item na conferência (celular ou, V143, leitor do PC pelo conector — criadoPor null). */
+async function gravarItem(loja, c, body, criadoPor){
+ if (![FILA,'abrindo','aberta'].includes(c.situacao)) throw bad('Esta conferência não recebe mais itens.', 409);
+ if (c.finalizar_pedido_em) throw bad('A finalização deste romaneio já foi pedida: ele não recebe mais itens.', 409);
+ const { modo, codigo, quantidade, lote, validade, codigo_interno, descricao } = await validarItem(c, body);
+ // V118: vários celulares bipando juntos disputam o próximo número (seq). Tenta até 10 vezes, com uma espera
+ // curta e aleatória entre as tentativas (antes eram 3 e o erro técnico "duplicate" chegava ao celular).
+ for (let tentativa = 0; tentativa < ITEM_TENTATIVAS; tentativa++){
+  const ultimo = await one('romaneio_itens', { conferencia_id:`eq.${c.id}`, select:'seq', order:'seq.desc' });
+  try {
+   const r = await db('romaneio_itens', { method:'POST', prefer:'return=representation', body:{
+    conferencia_id:c.id, loja_id:loja, seq:(ultimo?.seq || 0) + 1, modo, codigo, quantidade, lote, validade, codigo_interno, descricao, criado_por:criadoPor } });
+   return { sucesso:true, item:r[0], semCadastro:modo === 'F2' && !descricao };
+  } catch (e) {
+   if (e.status !== 409) throw e;
+   await new Promise(ok => setTimeout(ok, 20 + Math.random() * (40 + tentativa * 40)));
+  }
+ }
+ throw bad('Muitos itens chegaram ao mesmo tempo e este não foi gravado. Bipe de novo.', 409);
+}
+
+/** V143: conferência que recebe os bipes do leitor do PC: a aberta no Procfit (ou abrindo). */
+async function conferenciaDoPc(loja, conferenciaId){
+ if (conferenciaId) return conferencia(loja, conferenciaId);
+ const c = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:'in.(abrindo,aberta)', order:'criado_em.asc' });
+ if (!c) throw bad('Nenhum romaneio aberto para receber o bipe. Inicie a conferência pelo celular.', 409);
+ return c;
+}
+
 async function validarItem(c, body){
  const { modo, codigo, interno } = modoDoCodigo(body.codigo);
  const quantidade = Number(body.quantidade);
@@ -705,26 +734,8 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   return { sucesso:true, conferencia:criada[0], fila:naFila };
  }
 
- if (pathname === '/romaneios/itens' && req.method === 'POST'){
-  const c = await conferencia(loja, body.conferencia_id);
-  if (![FILA,'abrindo','aberta'].includes(c.situacao)) throw bad('Esta conferência não recebe mais itens.', 409);
-  if (c.finalizar_pedido_em) throw bad('A finalização deste romaneio já foi pedida: ele não recebe mais itens.', 409);
-  const { modo, codigo, quantidade, lote, validade, codigo_interno, descricao } = await validarItem(c, body);
-  // V118: vários celulares bipando juntos disputam o próximo número (seq). Tenta até 10 vezes, com uma espera
-  // curta e aleatória entre as tentativas (antes eram 3 e o erro técnico "duplicate" chegava ao celular).
-  for (let tentativa = 0; tentativa < ITEM_TENTATIVAS; tentativa++){
-   const ultimo = await one('romaneio_itens', { conferencia_id:`eq.${c.id}`, select:'seq', order:'seq.desc' });
-   try {
-    const r = await db('romaneio_itens', { method:'POST', prefer:'return=representation', body:{
-     conferencia_id:c.id, loja_id:loja, seq:(ultimo?.seq || 0) + 1, modo, codigo, quantidade, lote, validade, codigo_interno, descricao, criado_por:actor.id } });
-    return { sucesso:true, item:r[0], semCadastro:modo === 'F2' && !descricao };
-   } catch (e) {
-    if (e.status !== 409) throw e;
-    await new Promise(ok => setTimeout(ok, 20 + Math.random() * (40 + tentativa * 40)));
-   }
-  }
-  throw bad('Muitos itens chegaram ao mesmo tempo e este não foi gravado. Bipe de novo.', 409);
- }
+ if (pathname === '/romaneios/itens' && req.method === 'POST')
+  return gravarItem(loja, await conferencia(loja, body.conferencia_id), body, actor.id);
 
  if (pathname === '/romaneios/itens' && req.method === 'DELETE'){
   const itemId = id(body.id, 'Item');
@@ -1134,6 +1145,21 @@ export async function romaneiosAgente(req, pathname, body){
   }
   else await notaMudar(loja, body.nota_id, ['gerando','pendente'], { situacao:'erro', mensagem:mensagem || 'O programa parou sem detalhar o motivo.' });
   return { sucesso:true };
+ }
+ // V143: leitor de código de barras do PC (capturado pelo conector com o PC bloqueado): 1 unidade, sem lote.
+ if (pathname === '/agente/romaneios/bipe' && req.method === 'POST'){
+  const c = await conferenciaDoPc(loja, body?.conferencia_id);
+  const r = await gravarItem(loja, c, { codigo:body?.codigo, quantidade:1, lote:null }, null);
+  return { ...r, romaneio:c.romaneio };
+ }
+ // V143: janelinha do conector — romaneio aberto, lista importada e itens bipados.
+ if (pathname === '/agente/romaneios/painel' && req.method === 'GET'){
+  const c = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${ATIVAS.join(',')})`, order:'criado_em.asc' });
+  if (!c) return { sucesso:true, conferencia:null };
+  return { sucesso:true, conferencia:{ id:c.id, romaneio:c.romaneio, volumes:c.volumes, situacao:c.situacao,
+   procfit_conferencia:c.procfit_conferencia || null, finalizar_pedido:!!c.finalizar_pedido_em,
+   importado:Array.isArray(c.importado) ? c.importado : [], esperado:Array.isArray(c.esperado) ? c.esperado : [] },
+   itens:await itensDe(c.id) };
  }
  // V133: itens do romaneio lidos pelo PC na "Transferencia de Produtos entre Estoque" (código interno + quantidade)
  // viram a lista da conferência, como um romaneio importado (o site mostra e confere o código ao bipar).
