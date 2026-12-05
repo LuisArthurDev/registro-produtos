@@ -1,0 +1,339 @@
+/* V139 — Conferência de Transferência (Procfit "Conferencia de Transferência na Loja"), SQL 063.
+ * Usuário (Painel Conferente, perfil admin): informa o romaneio (e, se quiser, a aba especial), bipa os códigos
+ * (EAN ou etiqueta L, 1 bipe = 1 unidade), pede o fim e marca a ocorrência aberta quando há divergência.
+ * Programa do PC: acha o Recebimento no Follow Up, abre a conferência, espelha os itens (Divergências Romaneio),
+ * lança cada código, lê as divergências, grava (Ctrl+G) e, com aba especial, lê Lote e Validade da F1-Coleta.
+ * Nada aqui mexe na Conferência de Romaneio (Checkout). */
+import { bad, norm, db, rows, one } from './supabase.js';
+import { eanValido, dataValida } from './regras.js';
+import { audit } from './acesso.js';
+import { comEans, filaPausada } from './romaneios.js';   // ciclo de import ok: só é chamado em tempo de execução
+
+export const T_ATIVAS = ['localizar','escolher','aberta','finalizando','erro','importar'];
+export const ABAS_ESPECIAIS = ['Estoque','Termolabil','Psicotropicos','Antibioticos'];
+export const T_FECHAR_MS = 30 * 60000;
+const ETIQUETA_L = /^L\d{10}$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const id = (v, nome='Identificador') => { const x = norm(v); if (!UUID.test(x)) throw bad(`${nome} inválido.`, 422); return x; };
+const agora = () => new Date().toISOString();
+const SQL = 'Rode a SQL 063 no Supabase (Conferência de Transferência).';
+/** Erro do Supabase por falta das tabelas (SQL 063 não rodada). Erros de regra (bad) não entram aqui. */
+const semTabela = e => /transf_(conferencias|itens)/.test(String(e?.message || '')) && /schema cache|does not exist|relation|not find/i.test(String(e?.message || ''));
+
+/** Código bipado: EAN (8 a 14 números) ou etiqueta L + 10 números. */
+export function codigoTransf(v){
+ const c = norm(v).toUpperCase();
+ if (ETIQUETA_L.test(c)) return { codigo:c, etiqueta:true };
+ if (eanValido(c)) return { codigo:c, etiqueta:false };
+ throw bad('Código inválido: bipe o EAN (8 a 14 números) ou a etiqueta (L + 10 números).', 422);
+}
+/** Código interno comparável: só dígitos, sem zeros à esquerda. */
+export const codInterno = v => { const s = norm(v).replace(/\.0+$/, ''); return /^\d{1,20}$/.test(s) ? s.replace(/^0+(?=\d)/, '') : ''; };
+
+/** Linhas do "Divergências Romaneio" (copiadas pelo PC) → itens do romaneio. */
+export function esperadoTransf(lista){
+ if (!Array.isArray(lista) || lista.length > 3000) throw bad('Lista do Divergências Romaneio inválida.', 422);
+ return lista.map(x => ({ produto:codInterno(x?.produto) || norm(x?.produto).slice(0, 30), descricao:norm(x?.descricao).slice(0, 200),
+  qtde:Number(x?.qtde) || 0, conf:Number(x?.conf) || 0, div:Number.isFinite(Number(x?.div)) ? Number(x.div) : (Number(x?.conf) || 0) - (Number(x?.qtde) || 0) }))
+  .filter(x => x.produto);
+}
+/** Recebimentos achados no Follow Up (mais de um = a pessoa escolhe). */
+function opcoesValidas(lista){
+ if (!Array.isArray(lista) || !lista.length || lista.length > 20) throw bad('Lista de Recebimentos inválida.', 422);
+ return lista.map(x => ({ recebimento:norm(x?.recebimento).replace(/\D/g, '').slice(0, 20), nf:norm(x?.nf).slice(0, 30),
+  status:norm(x?.status).slice(0, 60), data:norm(x?.data).slice(0, 20), registro:norm(x?.registro).slice(0, 20) })).filter(x => x.recebimento);
+}
+/** "dd/mm/aaaa", "mm/aaaa" (F1-Coleta: último dia do mês) ou ISO → "aaaa-mm-dd"; inválida → null. */
+export function dataIso(v){
+ const s = norm(v); let m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+ const mes = s.match(/^(\d{2})\/(\d{4})$/);
+ if (mes){
+  const n = Number(mes[1]); if (n < 1 || n > 12) return null;
+  const dia = new Date(Date.UTC(Number(mes[2]), n, 0)).getUTCDate();
+  m = [s, String(dia), mes[1], mes[2]];
+ }
+ const iso = m ? `${m[3]}-${m[2]}-${m[1]}` : (s.match(/^\d{4}-\d{2}-\d{2}/) || [''])[0];
+ return iso && dataValida(iso) ? iso : null;
+}
+/** Linhas da F1-Coleta (EAN, lote, validade) → lançamentos agrupados (mesmo EAN + lote + validade somam). */
+export function agruparAba(lidos){
+ const m = new Map(), ignorados = [];
+ for (const x of Array.isArray(lidos) ? lidos.slice(0, 5000) : []){
+  const ean = norm(x?.ean).replace(/\D/g, ''), lote = norm(x?.lote).toUpperCase().slice(0, 100), validade = dataIso(x?.validade);
+  const qtd = Math.max(1, Math.round(Number(x?.quantidade) || 1));
+  if (!eanValido(ean) || !lote || !validade){ ignorados.push({ ean, lote, validade:norm(x?.validade), motivo:!eanValido(ean) ? 'sem EAN' : !lote ? 'sem lote' : 'sem validade' }); continue; }
+  const k = `${ean}|${lote}|${validade}`;
+  const a = m.get(k) || { ean, lote, validade, quantidade:0, descricao:norm(x?.descricao).slice(0, 200) };
+  a.quantidade += qtd; m.set(k, a);
+ }
+ return { grupos:[...m.values()], ignorados };
+}
+
+async function conf(loja, confId){
+ const c = await one('transf_conferencias', { id:`eq.${id(confId,'Conferência')}`, loja_id:`eq.${loja}` });
+ if (!c) throw bad('Conferência de transferência não encontrada nesta loja.', 404);
+ return c;
+}
+async function mudar(loja, confId, de, para){
+ const r = await db('transf_conferencias', { method:'PATCH', prefer:'return=representation',
+  params:{ id:`eq.${confId}`, loja_id:`eq.${loja}`, situacao:`in.(${de.join(',')})` }, body:{ ...para, atualizado_em:agora() } });
+ if (!r?.length) throw bad('A conferência mudou de situação. Atualize a tela.', 409);
+ return r[0];
+}
+const itensDe = confId => rows('transf_itens', { conferencia_id:`eq.${confId}`, order:'seq.asc',
+ select:'id,seq,codigo,codigo_interno,descricao,situacao,mensagem,criado_em,processado_em' }, 3000, 5);
+
+// ------------------------------------------------------------------ usuário (site)
+export async function transfUsuario(req, actor, pathname, body, query){
+ const loja = actor.loja_id;
+ try { return await rotaUsuario(req, actor, loja, pathname, body, query); }
+ catch (e) { if (semTabela(e)) throw bad(SQL, 409); throw e; }
+}
+
+async function rotaUsuario(req, actor, loja, pathname, body, query){
+ if (pathname === '/romaneios/transf' && req.method === 'GET'){
+  const lista = await rows('transf_conferencias', { loja_id:`eq.${loja}`, limpo_em:'is.null', order:'criado_em.desc', select:'*' }, 200, 1);
+  const ativa = lista.find(c => T_ATIVAS.includes(c.situacao)) || null;
+  const [itens, ag, pausada] = await Promise.all([ativa ? itensDe(ativa.id) : [],
+   one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,versao' }).catch(() => null), filaPausada(loja).catch(() => false)]);
+  const agente = { configurado:!!ag, versao:ag?.versao || null, ultimo_contato:ag?.ultimo_contato || null,
+   online:!!ag?.ultimo_contato && Date.now() - Date.parse(ag.ultimo_contato) <= 20000, fila_pausada:pausada };
+  // Ocorrências por abrir ficam no topo até alguém marcar "Ocorrência aberta".
+  return { sucesso:true, agente, ativa:ativa ? { ...ativa, itens } : null, abas:ABAS_ESPECIAIS,
+   ocorrencias:lista.filter(c => c.situacao === 'ocorrencia'),
+   historico:lista.filter(c => !T_ATIVAS.includes(c.situacao)).slice(0, 60) };
+ }
+ if (pathname === '/romaneios/transf/itens' && req.method === 'GET'){
+  const c = await conf(loja, query?.get?.('conferencia_id') ?? query?.conferencia_id);
+  return { sucesso:true, conferencia:c, itens:await itensDe(c.id) };
+ }
+ if (pathname === '/romaneios/transf' && req.method === 'POST'){
+  const romaneio = norm(body.romaneio).replace(/\D/g, '');
+  if (!/^\d{1,20}$/.test(romaneio)) throw bad('Informe o número do romaneio (somente números).', 422);
+  const aba = norm(body.aba_especial) || null;
+  if (aba && !ABAS_ESPECIAIS.includes(aba)) throw bad('Aba especial inválida.', 422);
+  const ja = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, select:'romaneio' });
+  if (ja) throw bad(`Já há uma conferência de transferência em andamento (romaneio ${ja.romaneio}). Finalize ou cancele antes.`, 409);
+  let r;
+  try { r = await db('transf_conferencias', { method:'POST', prefer:'return=representation',
+   body:{ loja_id:loja, romaneio, aba_especial:aba, criado_por:actor.id, criado_em:agora() } }); }
+  catch (e) { if (e.status === 409) throw bad('Já há uma conferência de transferência em andamento nesta loja.', 409); throw e; }
+  await audit(actor, 'transf_iniciar', { romaneio, aba_especial:aba });
+  return { sucesso:true, conferencia:r[0] };
+ }
+ if (pathname === '/romaneios/transf/escolher' && req.method === 'POST'){   // romaneio com mais de um Recebimento
+  const c = await conf(loja, body.id);
+  const receb = norm(body.recebimento).replace(/\D/g, '');
+  if (c.situacao !== 'escolher') throw bad('Esta conferência não está esperando a escolha do Recebimento.', 409);
+  if (!(c.recebimentos || []).some(x => x.recebimento === receb)) throw bad('Recebimento fora da lista do Follow Up.', 422);
+  await mudar(loja, c.id, ['escolher'], { situacao:'localizar', recebimento:receb, mensagem:null });
+  return { sucesso:true };
+ }
+ if (pathname === '/romaneios/transf/itens' && req.method === 'POST'){
+  const c = await conf(loja, body.conferencia_id);
+  if (!['localizar','escolher','aberta','erro'].includes(c.situacao) || c.finalizar_pedido_em)
+   throw bad('Esta conferência não recebe mais códigos.', 409);
+  const { codigo, etiqueta } = codigoTransf(body.codigo);
+  let produto = null;
+  if (!etiqueta) produto = (await rows('produtos', { ean:`eq.${codigo}`, select:'codigo_interno,descricao' }, 5, 1))[0] || null;
+  const ci = codInterno(produto?.codigo_interno);
+  for (let t = 0; t < 10; t++){
+   const ultimo = await one('transf_itens', { conferencia_id:`eq.${c.id}`, select:'seq', order:'seq.desc' });
+   try {
+    const r = await db('transf_itens', { method:'POST', prefer:'return=representation', body:{ conferencia_id:c.id, loja_id:loja,
+     seq:(ultimo?.seq || 0) + 1, codigo, codigo_interno:ci || null, descricao:produto?.descricao || null, criado_por:actor.id } });
+    const lista = Array.isArray(c.esperado) && c.esperado.length ? new Set(c.esperado.map(x => codInterno(x.produto))) : null;
+    return { sucesso:true, item:r[0], etiqueta, cadastrado:!!produto, na_lista:lista && ci ? lista.has(ci) : null };
+   } catch (e) {
+    if (e.status !== 409) throw e;
+    await new Promise(ok => setTimeout(ok, 20 + Math.random() * (40 + t * 40)));
+   }
+  }
+  throw bad('Muitos códigos chegaram ao mesmo tempo e este não foi gravado. Bipe de novo.', 409);
+ }
+ if (pathname === '/romaneios/transf/itens' && req.method === 'DELETE'){
+  const r = await db('transf_itens', { method:'PATCH', prefer:'return=representation',
+   params:{ id:`eq.${id(body.id,'Item')}`, loja_id:`eq.${loja}`, situacao:'in.(pendente,erro)' }, body:{ situacao:'cancelado', processado_em:agora() } });
+  if (!r?.length) throw bad('Este código já foi lançado no Procfit e não pode ser retirado.', 409);
+  return { sucesso:true };
+ }
+ if (pathname === '/romaneios/transf/reenviar' && req.method === 'POST'){
+  const r = await db('transf_itens', { method:'PATCH', prefer:'return=representation',
+   params:{ id:`eq.${id(body.id,'Item')}`, loja_id:`eq.${loja}`, situacao:'eq.erro' }, body:{ situacao:'pendente', mensagem:null } });
+  if (!r?.length) throw bad('O código não está com erro.', 409);
+  return { sucesso:true };
+ }
+ if (pathname === '/romaneios/transf/finalizar' && req.method === 'POST'){
+  const c = await conf(loja, body.id);
+  await mudar(loja, c.id, ['aberta'], { situacao:'finalizando', finalizar_pedido_em:agora(), mensagem:null });
+  await audit(actor, 'transf_finalizar', { romaneio:c.romaneio });
+  return { sucesso:true };
+ }
+ if (pathname === '/romaneios/transf/retomar' && req.method === 'POST'){
+  const c = await conf(loja, body.id);
+  const volta = !c.procfit_conferencia ? 'localizar' : c.finalizar_pedido_em ? 'finalizando' : 'aberta';
+  await mudar(loja, c.id, ['erro'], { situacao:volta, mensagem:null });
+  return { sucesso:true, situacao:volta };
+ }
+ if (pathname === '/romaneios/transf/cancelar' && req.method === 'POST'){
+  const c = await conf(loja, body.id);
+  // Já aberta no Procfit (tem número): o PC aperta o X e confirma (os dados não gravados são perdidos).
+  const noProcfit = !!c.procfit_conferencia && !['ocorrencia','concluida','importar'].includes(c.situacao);   // importar: conferência antiga, já gravada
+  await mudar(loja, c.id, T_ATIVAS, { situacao:'cancelada', fechar_procfit:noProcfit,
+   mensagem:noProcfit ? 'Cancelada no site. O programa do PC vai apertar o X no Procfit.' : 'Cancelada no site.' });
+  await db('transf_itens', { method:'PATCH', params:{ conferencia_id:`eq.${c.id}`, situacao:'in.(pendente,erro)' }, body:{ situacao:'cancelado' } });
+  await audit(actor, 'transf_cancelar', { romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia || null });
+  return { sucesso:true };
+ }
+ if (pathname === '/romaneios/transf/ocorrencia' && req.method === 'POST'){
+  const c = await conf(loja, body.id);
+  await mudar(loja, c.id, ['ocorrencia'], { situacao:'concluida', ocorrencia_em:agora(), ocorrencia_por:actor.id });
+  await audit(actor, 'transf_ocorrencia_aberta', { romaneio:c.romaneio });
+  return { sucesso:true };
+ }
+ if (pathname === '/romaneios/transf/importar' && req.method === 'POST'){   // romaneio já conferido no Procfit
+  const c = await conf(loja, body.id);
+  if (c.situacao !== 'importar') throw bad('Esta conferência não está esperando a escolha do mapa.', 409);
+  const aba = body.aba ? norm(body.aba) : null;
+  if (aba && !ABAS_ESPECIAIS.includes(aba)) throw bad('Mapa inválido.', 422);
+  const aba_resultado = aba ? await lancarAba(loja, { ...c, aba_especial:aba }, c.aba_lidos || []) : null;
+  const divergencias = (c.esperado || []).filter(x => Number(x.div) !== 0);
+  await mudar(loja, c.id, ['importar'], { situacao:divergencias.length ? 'ocorrencia' : 'concluida', aba_especial:aba,
+   aba_resultado, divergencias, finalizado_em:agora(), mensagem:aba ? null : 'Romaneio já conferido no Procfit: itens salvos só no site.' });
+  await audit(actor, 'transf_importar', { romaneio:c.romaneio, aba, procfit_conferencia:c.procfit_conferencia });
+  return { sucesso:true, aba:aba_resultado ? { lancados:aba_resultado.lancados.length, recusados:aba_resultado.recusados.length } : null };
+ }
+ if (pathname === '/romaneios/transf/limpar' && req.method === 'POST'){
+  await db('transf_conferencias', { method:'PATCH', params:{ loja_id:`eq.${loja}`, situacao:'in.(concluida,cancelada)', limpo_em:'is.null' }, body:{ limpo_em:agora() } });
+  return { sucesso:true };
+ }
+ throw bad('Rota da Conferência de Transferência não encontrada.', 404);
+}
+
+// ------------------------------------------------------------------ programa do PC
+/** Próxima ação da Conferência de Transferência (null = nada dela agora). */
+export function proximaTransf(c, itens){
+ if (!c) return null;
+ const t = { id:c.id, romaneio:c.romaneio, recebimento:c.recebimento || null, procfit_conferencia:c.procfit_conferencia || null,
+  aba_especial:c.aba_especial || null };
+ if (c.situacao === 'erro') return { acao:'nada', ativa:true, transf:true, pausado:true, mensagem:c.mensagem };
+ if (['escolher','importar'].includes(c.situacao)) return null;      // esperando a pessoa: o PC fica livre
+ if (c.situacao === 'localizar') return { acao:'transf_abrir', ativa:true, transf:t };
+ const pend = itens.filter(i => i.situacao === 'pendente').sort((a, b) => a.seq - b.seq)[0];
+ // codigo_interno: se o Procfit recusar o EAN (ex.: "produto não está no romaneio"), o PC tenta pelo código interno.
+ if (pend) return { acao:'transf_item', ativa:true, transf:t, item:{ id:pend.id, seq:pend.seq, codigo:pend.codigo, codigo_interno:pend.codigo_interno || null } };
+ if (c.situacao === 'finalizando' && !itens.some(i => i.situacao === 'erro')) return { acao:'transf_finalizar', ativa:true, transf:t };
+ return { acao:'nada', ativa:true, transf:true };
+}
+
+/** Chamado pelo proximoAgente quando não há Conferência de Romaneio (Checkout) em andamento. */
+export async function proximoTransfAgente(loja){
+ try {
+  const desde = new Date(Date.now() - T_FECHAR_MS).toISOString();
+  const f = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:'eq.cancelada', fechar_procfit:'eq.true',
+   atualizado_em:`gte.${desde}`, order:'atualizado_em.asc', select:'id,romaneio,procfit_conferencia' });
+  if (f) return { acao:'transf_fechar', ativa:false, transf:f };
+  const c = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, order:'criado_em.asc' });
+  if (!c) return null;
+  const itens = ['aberta','finalizando'].includes(c.situacao) ? await itensDe(c.id) : [];
+  return proximaTransf(c, itens);
+ } catch (e) { if (semTabela(e)) return null; throw e; }             // antes da SQL 063: só não existe
+}
+
+/** Lança na aba especial o que foi lido na F1-Coleta (como o próprio conferente que abriu a conferência). */
+/** Linhas da F1-Coleta trazem o código interno (Produto): o EAN vem do cadastro. Com mais de um EAN no cadastro,
+ * vale o que foi bipado nesta conferência; senão o 1º. */
+export function eanDaLinha(x, eansCad, bipados){
+ const proprio = norm(x?.ean).replace(/\D/g, '');
+ if (eanValido(proprio)) return proprio;
+ const lista = (eansCad || []).filter(e => eanValido(e));
+ return lista.find(e => bipados?.has(e)) || lista[0] || '';
+}
+
+async function lancarAba(loja, c, lidos){
+ lidos = Array.isArray(lidos) ? lidos.slice(0, 5000) : [];
+ const comCad = await comEans(lidos.map(x => ({ ...x, codigo_interno:x?.produto })));
+ const bip = await rows('transf_itens', { conferencia_id:`eq.${c.id}`, situacao:'eq.lancado', select:'codigo' }, 2000, 3).catch(() => []);
+ const bipados = new Set((bip || []).map(x => norm(x.codigo)));
+ const { grupos, ignorados } = agruparAba(comCad.map(x => ({ ...x, ean:eanDaLinha(x, x.eans, bipados) })));
+ const hoje = new Date().toLocaleDateString('en-CA', { timeZone:'America/Sao_Paulo' });
+ const lancados = [], recusados = [...ignorados];
+ for (const [n, g] of grupos.entries()){
+  if (g.validade <= hoje){ recusados.push({ ...g, motivo:'validade vencida (hoje ou antes)' }); continue; }
+  try {
+   const r = await db('rpc/gravar_lancamento', { method:'POST', body:{ p_request_id:`transf-${c.id}-${n + 1}`, p_usuario_id:c.criado_por,
+    p_loja_id:loja, p_mapa_nome:c.aba_especial, p_tipo_mapa:c.aba_especial, p_ean:g.ean, p_lote:g.lote, p_validade:g.validade,
+    p_quantidade:g.quantidade, p_confirmar_duplicado:true } });
+   if (r?.status === 'saved') lancados.push(g);                    // reenvio com o mesmo request_id não duplica
+   else recusados.push({ ...g, motivo:r?.message || r?.status || 'não gravado' });
+  } catch (e) { recusados.push({ ...g, motivo:String(e?.message || e).slice(0, 200) }); }
+ }
+ return { aba:c.aba_especial, lancados, recusados, em:agora() };
+}
+
+export async function transfAgente(loja, pathname, body){
+ if (pathname !== '/agente/romaneios/transf') throw bad('Rota não encontrada.', 404);
+ const etapa = norm(body.etapa), mensagem = norm(body.mensagem).slice(0, 1500) || null;
+ const c = await conf(loja, body.id);
+ if (etapa === 'recebimentos'){                                     // mais de um Recebimento: a pessoa escolhe no site
+  const opcoes = opcoesValidas(body.opcoes);
+  await mudar(loja, c.id, ['localizar'], { situacao:'escolher', recebimentos:opcoes,
+   mensagem:`O romaneio ${c.romaneio} tem ${opcoes.length} Recebimentos no Follow Up. Escolha qual conferir.` });
+  return { sucesso:true };
+ }
+ if (etapa === 'aberta'){
+  const receb = norm(body.recebimento).replace(/\D/g, '').slice(0, 20) || null;
+  const num = norm(body.procfit_conferencia).replace(/\D/g, '').slice(0, 20) || null;
+  const esperado = body.esperado !== undefined ? esperadoTransf(body.esperado) : null;
+  await mudar(loja, c.id, ['localizar'], { situacao:'aberta', recebimento:receb, procfit_conferencia:num, mensagem:null,
+   ...(esperado ? { esperado, esperado_em:agora() } : {}) });
+  return { sucesso:true };
+ }
+ if (etapa === 'ja_conferida'){                                      // o Procfit disse "Romaneio já informado na Conferência:N"
+  const receb = norm(body.recebimento).replace(/\D/g, '').slice(0, 20) || null;
+  const num = norm(body.procfit_conferencia).replace(/\D/g, '').slice(0, 20) || null;
+  const lidos = Array.isArray(body.lidos) ? body.lidos.slice(0, 5000) : [];
+  const esperado = body.esperado !== undefined ? esperadoTransf(body.esperado) : null;
+  await mudar(loja, c.id, ['localizar'], { situacao:'importar', recebimento:receb, procfit_conferencia:num, aba_lidos:lidos,
+   ...(esperado ? { esperado, esperado_em:agora() } : {}),
+   mensagem:`O romaneio ${c.romaneio} já foi conferido no Procfit (conferência ${num}). Escolha em qual mapa importar os produtos, ou nenhum.` });
+  return { sucesso:true };
+ }
+ if (etapa === 'item'){
+  const itemId = id(body.item_id, 'Item');
+  const r = await db('transf_itens', { method:'PATCH', prefer:'return=representation',
+   params:{ id:`eq.${itemId}`, conferencia_id:`eq.${c.id}`, situacao:'eq.pendente' },
+   body:body.sucesso === true ? { situacao:'lancado', processado_em:agora(), mensagem,   // ex.: "lançado pelo código interno"
+     ...(norm(body.descricao) ? { descricao:norm(body.descricao).slice(0, 200) } : {}) }
+    : { situacao:'erro', processado_em:agora(), mensagem:mensagem || 'O Procfit não aceitou o código.' } });
+  if (!r?.length) return { sucesso:true, ignorado:'o código mudou de situação (retirado no site?)' };
+  return { sucesso:true };
+ }
+ if (etapa === 'esperado'){
+  await db('transf_conferencias', { method:'PATCH', params:{ id:`eq.${c.id}`, loja_id:`eq.${loja}` },
+   body:{ esperado:esperadoTransf(body.esperado), esperado_em:agora(), atualizado_em:agora() } });
+  return { sucesso:true };
+ }
+ if (etapa === 'fim'){                                              // Divergências lidas e Ctrl+G feito
+  const esperado = body.esperado !== undefined ? esperadoTransf(body.esperado) : (c.esperado || []);
+  const divergencias = esperado.filter(x => Number(x.div) !== 0);
+  let aba_resultado = null;
+  if (c.aba_especial && Array.isArray(body.lidos)) aba_resultado = await lancarAba(loja, c, body.lidos);
+  else if (c.aba_especial) aba_resultado = { aba:c.aba_especial, lancados:[], recusados:[], erro:mensagem || 'O PC não leu Lote e Validade da F1-Coleta.', em:agora() };
+  await mudar(loja, c.id, ['finalizando'], { situacao:divergencias.length ? 'ocorrencia' : 'concluida', finalizado_em:agora(),
+   esperado, esperado_em:agora(), divergencias, mensagem:null,
+   ...(c.aba_especial ? { aba_lidos:Array.isArray(body.lidos) ? body.lidos.slice(0, 5000) : null, aba_resultado } : {}) });
+  return { sucesso:true, divergencias:divergencias.length, aba:aba_resultado ? { lancados:aba_resultado.lancados.length, recusados:aba_resultado.recusados.length } : null };
+ }
+ if (etapa === 'erro'){
+  await mudar(loja, c.id, ['localizar','aberta','finalizando'], { situacao:'erro', mensagem:mensagem || 'O programa do PC parou sem detalhar o motivo.' });
+  return { sucesso:true };
+ }
+ if (etapa === 'fechado'){                                          // X do cancelamento apertado (ou não)
+  await db('transf_conferencias', { method:'PATCH', params:{ id:`eq.${c.id}`, loja_id:`eq.${loja}`, situacao:'eq.cancelada' },
+   body:{ fechar_procfit:false, atualizado_em:agora(), mensagem:body.sucesso === true ? `Cancelada no site; X apertado no Procfit.${mensagem ? ' ' + mensagem : ''}`
+    : `Cancelada no site, mas o programa do PC não apertou o X: ${mensagem || 'motivo não informado'}. Confira o Procfit.` } });
+  return { sucesso:true };
+ }
+ throw bad('Etapa inválida.', 422);
+}

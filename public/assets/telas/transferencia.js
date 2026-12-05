@@ -1,0 +1,271 @@
+/* V139 — Conferência de Transferência (recebimento na loja, Procfit "Conferencia de Transferência na Loja").
+ * Informe o romaneio (e, se quiser, a aba especial); o programa do PC acha o Recebimento no Follow Up, abre a conferência
+ * e espelha os itens. Cada código bipado (EAN ou etiqueta L) é lançado direto no Procfit (1 bipe = 1 unidade).
+ * No fim o PC lê o Divergências Romaneio e grava (Ctrl+G); com divergência, o site pede para abrir a ocorrência.
+ * A tela se atualiza sozinha a cada 3 s. */
+const ETIQUETA_L = /^L\d{10}$/i;
+export const codigoInterno = v => { const s = String(v ?? '').trim().replace(/\.0+$/, ''); return /^\d{1,20}$/.test(s) ? s.replace(/^0+(?=\d)/, '') : ''; };
+export const ABA_NOME = { Estoque:'Estoque', Termolabil:'Termolábil', Psicotropicos:'Psicotrópicos', Antibioticos:'Antibióticos' };
+const SIT = { localizar:['Procurando no Procfit…','amber'], escolher:['Escolha o Recebimento','amber'], aberta:['Recebendo códigos','green'],
+ finalizando:['Finalizando (Ctrl+G)…','amber'], ocorrencia:['Abrir ocorrência','red'], concluida:['Concluída','green'], erro:['Parado: conferir no PC','red'],
+ cancelada:['Cancelada',''], importar:['Já conferido: escolha o mapa','blue'] };
+const ITEM = { pendente:['Enviando…','amber'], lancado:['No Procfit','green'], erro:['Erro','red'], cancelado:['Retirado',''] };
+
+/** Conferido no site por código interno (lançados + enviando) contra a lista do romaneio. */
+export function contagemTransf(esperado, itens){
+ const bip = new Map();
+ for (const i of itens || []) if (['lancado','pendente'].includes(i.situacao) && i.codigo_interno){
+  const k = codigoInterno(i.codigo_interno); bip.set(k, (bip.get(k) || 0) + 1); }
+ return (Array.isArray(esperado) ? esperado : []).map(e => { const k = codigoInterno(e.produto);
+  return { ...e, produto:k || e.produto, bipado:bip.get(k) || 0 }; });
+}
+
+export function telaTransferencia(ctx){
+ const { $, H, abrirScannerEAN, confirmDialog, dtBR, header, pill, request, state, table, toast } = ctx;
+ if (window.__transfTimer) clearInterval(window.__transfTimer);
+ let dados = null, continuo = false, ocupado = false, vistas = new Set(JSON.parse(sessionStorage.getItem('transf-ocorrencias-vistas') || '[]'));
+ const aba = n => n ? ABA_NOME[n] || n : 'Nenhuma aba';
+ $('#content').innerHTML = header('Conferência de Transferência','Recebimento na loja: bipe os códigos; o programa do PC lança direto no Procfit (Conferencia de Transferência na Loja).','<span id="tr-agente"></span>')+
+ `<div id="tr-root" class="rom-root">
+  <section class="card card-pad rom-card" id="tr-ocorrencias" hidden></section>
+  <section class="card card-pad rom-card" id="tr-ativa"></section>
+  <section class="card card-pad rom-card">
+   <div class="rom-head"><div><h2>Histórico</h2><p class="footer-hint">Conferências concluídas e canceladas.</p></div>
+    <div class="rom-head-actions"><button id="tr-limpar" class="btn-outline" type="button">Limpar concluídas</button></div></div>
+   <div id="tr-historico"></div><div id="tr-detalhe"></div></section>
+  <dialog id="tr-dialog" class="modal"><form method="dialog" class="card card-pad"><h2 id="tr-dialog-titulo"></h2><div id="tr-dialog-corpo"></div>
+   <div class="rom-head-actions"><button class="primary" value="ok">Entendi</button></div></form></dialog>
+  <dialog id="tr-importar" class="modal"><form method="dialog" class="card card-pad"><h2 id="tr-importar-titulo"></h2><div id="tr-importar-corpo"></div>
+   <label>Importar os produtos no mapa<select id="tr-importar-aba"><option value="">Nenhum (só salvar no site)</option>
+    ${Object.keys(ABA_NOME).map(a => `<option value="${H(a)}">${H(ABA_NOME[a])}</option>`).join('')}</select></label>
+   <div class="rom-head-actions"><button class="btn-outline" value="depois">Depois</button><button class="primary" value="importar">Confirmar</button></div></form></dialog></div>`;
+
+ const tabelaDiverg = lista => table(['Produto','Descrição','No romaneio','Conferido','Divergência'],
+  (lista || []).map(x => `<tr><td>${H(x.produto)}</td><td>${H(x.descricao || '')}</td><td>${H(x.qtde)}</td><td>${H(x.conf)}</td>
+   <td>${pill(Number(x.div) > 0 ? `+${x.div} (a mais)` : `${x.div} (falta)`, Number(x.div) > 0 ? 'amber' : 'red')}</td></tr>`));
+ const resultadoAba = r => !r ? '' : `<div class="notice ${r.recusados?.length || r.erro ? 'warn' : ''}"><strong>Aba ${H(aba(r.aba))}:</strong>
+  ${r.lancados?.length || 0} lançamento(s)${r.recusados?.length ? `, ${r.recusados.length} não entraram` : ''}.${r.erro ? ' ' + H(r.erro) : ''}
+  ${r.recusados?.length ? `<ul>${r.recusados.slice(0, 30).map(x => `<li>${H(x.ean || '?')} lote ${H(x.lote || '—')} val. ${H(x.validade || '—')}: ${H(x.motivo)}</li>`).join('')}</ul>` : ''}</div>`;
+
+ function modalOcorrencia(c){
+  $('#tr-dialog-titulo').textContent = `Romaneio ${c.romaneio}: divergência — abra uma ocorrência`;
+  $('#tr-dialog-corpo').innerHTML = `<p>A conferência foi gravada no Procfit (Ctrl+G) com ${c.divergencias?.length || 0} produto(s) com diferença.
+   Abra a ocorrência e depois toque em <strong>Ocorrência aberta</strong> no quadro vermelho.</p>${tabelaDiverg(c.divergencias)}`;
+  const d = $('#tr-dialog'); if (!d.open) d.showModal();
+ }
+
+ // Itens já conferidos no Procfit (F1-Coleta lida pelo PC) de um romaneio que já tinha conferência.
+ const tabelaLidos = lidos => table(['Produto','Validade','Lote','Qtde'], (lidos || []).map(x =>
+  `<tr><td>${H(x.produto)}</td><td>${H(x.validade || '—')}</td><td>${H(x.lote || '—')}</td><td>${H(x.quantidade)}</td></tr>`));
+ const importVistos = new Set();
+ function modalImportar(c, forcar){
+  if (!forcar && importVistos.has(c.id)) return;
+  importVistos.add(c.id);
+  const d = $('#tr-importar'); if (d.open) return;
+  const lidos = c.aba_lidos || [], unid = lidos.reduce((s, x) => s + Number(x.quantidade || 0), 0);
+  $('#tr-importar-titulo').textContent = `Romaneio ${c.romaneio} já conferido no Procfit`;
+  $('#tr-importar-corpo').innerHTML = `<p>A conferência <strong>${H(c.procfit_conferencia || '—')}</strong> já existia. O programa do PC leu
+   ${lidos.length} linha(s) conferida(s) (${unid} unidade(s)). Escolha o mapa para importar os produtos com lote e validade, ou <strong>Nenhum</strong> para só salvar no site.</p>
+   ${tabelaLidos(lidos)}`;
+  $('#tr-importar-aba').value = c.aba_especial || '';
+  d.onclose = () => { if (d.returnValue !== 'importar') return;
+   const aba = $('#tr-importar-aba').value || null;
+   acao('/romaneios/transf/importar', { id:c.id, aba }, aba ? `Importando no mapa ${ABA_NOME[aba]}…` : 'Itens salvos no site (nenhum mapa).'); };
+  d.showModal();
+ }
+
+ function desenharAgente(){
+  const a = dados?.agente || {};
+  const status = !a.configurado ? pill('Programa do PC: sem chave (aba Romaneios)','') :
+   a.online ? pill('Programa do PC: online','green') : pill(`Programa do PC: offline${a.ultimo_contato ? ' · visto ' + dtBR(a.ultimo_contato) : ''}`,'red');
+  // Fila offline (a mesma da aba Romaneios): o PC fica livre; tudo o que for feito aqui espera até "Enviar fila".
+  const fila = !a.configurado ? '' : a.fila_pausada
+   ? ` ${pill('Fila offline: PC livre','amber')} <button type="button" class="primary rom-fila-btn" data-tr-fila="enviar">Enviar fila</button>`
+   : ` <button type="button" class="btn-outline rom-fila-btn" data-tr-fila="pausar">Pausar Conector</button>`;
+  $('#tr-agente').innerHTML = status + fila;
+ }
+ $('#tr-agente').addEventListener('click', async e => {
+  const b = e.target.closest('[data-tr-fila]'); if (!b) return;
+  const pausar = b.dataset.trFila === 'pausar';
+  if (!await confirmDialog(pausar ? 'Pausar o Conector (fila offline)' : 'Enviar fila ao Conector', pausar
+   ? 'O programa do PC termina o passo que está fazendo e deixa o computador livre. Pode continuar: começar a conferência e bipar os códigos. Tudo fica guardado no site e vai ao Procfit quando você tocar em Enviar fila. Continuar?'
+   : 'O programa do PC volta a trabalhar e faz, em ordem, tudo o que ficou na fila (abre a conferência e lança os códigos bipados). O PC fica bloqueado enquanto isso. Continuar?')) return;
+  try { await request('/romaneios/fila',{method:'POST',body:{pausar}}); toast(pausar ? 'Conector pausado: o site guarda a fila.' : 'Fila enviada ao Conector.'); }
+  catch (err) { toast(err.message, true); }
+  carregar();
+ });
+
+ function desenharOcorrencias(){
+  const lista = dados?.ocorrencias || [], box = $('#tr-ocorrencias');
+  box.hidden = !lista.length;
+  box.innerHTML = lista.map(c => `<div class="notice danger"><div class="rom-head"><div><h2>Abrir ocorrência — romaneio ${H(c.romaneio)}</h2>
+   <p class="footer-hint">Recebimento ${H(c.recebimento || '—')} · conferência Procfit ${H(c.procfit_conferencia || '—')} · gravada ${dtBR(c.finalizado_em)}</p></div>
+   <div class="rom-head-actions"><button type="button" class="primary" data-tr-ocorrencia="${H(c.id)}">Ocorrência aberta</button></div></div>
+   ${tabelaDiverg(c.divergencias)}${resultadoAba(c.aba_resultado)}</div>`).join('');
+  // Modal uma vez por conferência (por aba do navegador).
+  const nova = lista.find(c => !vistas.has(c.id));
+  if (nova){ vistas.add(nova.id); sessionStorage.setItem('transf-ocorrencias-vistas', JSON.stringify([...vistas])); modalOcorrencia(nova); }
+ }
+
+ function desenharAtiva(){
+  const c = dados?.ativa, box = $('#tr-ativa');
+  if (!c){
+   if (box.dataset.modo === 'nova') return;                         // não apaga o que está sendo digitado
+   box.dataset.modo = 'nova';
+   box.innerHTML = `<h2>Nova conferência de transferência</h2>
+    <form id="tr-nova" class="form-grid">
+     <label>Romaneio<input name="romaneio" inputmode="numeric" pattern="\\d{1,20}" required autocomplete="off" placeholder="Ex.: 23047269"></label>
+     <label>Os produtos entram em alguma aba especial?<select name="aba_especial">
+      <option value="">Nenhuma aba (só conferir no Procfit)</option>
+      ${(dados?.abas || Object.keys(ABA_NOME)).map(a => `<option value="${H(a)}">${H(aba(a))}</option>`).join('')}</select></label>
+     <button class="primary" type="submit">Começar</button></form>
+    <p class="footer-hint">O programa do PC procura o Recebimento no Follow Up dos Romaneios (destino da loja, do dia 1º do mês passado até hoje),
+     abre a conferência no Procfit e mostra aqui os itens do romaneio. Com aba especial, no fim ele lê o Lote e a Validade da F1-Coleta e lança na aba.</p>`;
+   $('#tr-nova').onsubmit = async e => { e.preventDefault(); const f = e.currentTarget, b = f.querySelector('[type=submit]'); b.disabled = true;
+    try { await request('/romaneios/transf',{method:'POST',body:{romaneio:f.elements.romaneio.value.trim(), aba_especial:f.elements.aba_especial.value || null}});
+     toast('Conferência criada. O programa do PC vai procurar o Recebimento e abrir no Procfit.'); box.dataset.modo = ''; }
+    catch (err) { toast(err.message,true); b.disabled = false; return; }
+    await carregar(); };
+   return;
+  }
+  const foco = document.activeElement?.id === 'tr-codigo', valor = $('#tr-codigo')?.value || '';
+  box.dataset.modo = 'ativa';
+  const [txt, cor] = SIT[c.situacao] || [c.situacao, ''];
+  const itens = c.itens || [];
+  const recebe = ['localizar','escolher','aberta','erro'].includes(c.situacao) && !c.finalizar_pedido_em;
+  const lista = contagemTransf(c.esperado, itens);
+  const total = lista.reduce((s, x) => s + Number(x.qtde || 0), 0), feitos = lista.reduce((s, x) => s + Math.min(x.bipado, Number(x.qtde || 0)), 0);
+  const etiquetas = itens.filter(i => ETIQUETA_L.test(i.codigo) && ['lancado','pendente'].includes(i.situacao)).length;
+  box.innerHTML = `<div class="rom-head"><div><h2>Romaneio ${H(c.romaneio)} ${pill(txt, cor)}</h2>
+    <p class="footer-hint">Recebimento ${H(c.recebimento || '—')} · conferência Procfit ${H(c.procfit_conferencia || '—')} · aba especial: <strong>${H(aba(c.aba_especial))}</strong> · criada ${dtBR(c.criado_em)}</p></div>
+   <div class="rom-head-actions">
+    ${c.situacao === 'aberta' ? '<button id="tr-finalizar" class="primary" type="button">Finalizar</button>' : ''}
+    ${c.situacao === 'erro' ? '<button id="tr-retomar" class="primary" type="button">Retomar</button>' : ''}
+    <button id="tr-cancelar" class="btn-outline danger" type="button">Cancelar</button></div></div>
+   ${c.mensagem ? `<div class="notice ${c.situacao === 'erro' ? 'danger' : ''}">${H(c.mensagem)}</div>` : ''}
+   ${c.situacao === 'escolher' ? `<div class="notice warn"><p>Escolha o Recebimento deste romaneio:</p>${table(['Recebimento','NF','Status','Data receb.',''],
+    (c.recebimentos || []).map(r => `<tr><td>${H(r.recebimento)}</td><td>${H(r.nf)}</td><td>${H(r.status)}</td><td>${H(r.data)}</td>
+     <td><button type="button" class="primary" data-tr-escolher="${H(r.recebimento)}">Conferir este</button></td></tr>`))}</div>` : ''}
+   ${c.situacao === 'importar' ? `<div class="notice"><div class="rom-head"><div><h3>Itens já conferidos no Procfit · ${(c.aba_lidos || []).length} linha(s)</h3></div>
+     <div class="rom-head-actions"><button type="button" class="primary" data-tr-importar="1">Escolher mapa</button></div></div>${tabelaLidos(c.aba_lidos)}</div>` : ''}
+   ${dados?.agente?.fila_pausada && ['localizar','aberta','finalizando'].includes(c.situacao) ? '<p class="footer-hint"><strong>Fila offline:</strong> o Conector está pausado. Pode bipar: os códigos ficam guardados e vão ao Procfit quando você tocar em <strong>Enviar fila</strong>.</p>' : ''}
+   ${recebe ? `<form id="tr-item" class="form-grid rom-item-form" autocomplete="off">
+     <label>Código (EAN ou etiqueta L)<input id="tr-codigo" name="codigo" required inputmode="text" autocomplete="off" placeholder="Bipe ou digite"></label>
+     <button id="tr-scan" class="btn-outline" type="button">Câmera</button>
+     <button class="primary" type="submit">Enviar</button>
+     <label class="toolbar-checkbox"><input type="checkbox" id="tr-continuo" ${continuo ? 'checked' : ''}> Reabrir a câmera depois de cada bipe</label></form>
+    <p id="tr-produto" class="footer-hint"></p>` : ''}
+   ${lista.length ? `<h3>Itens do romaneio · ${feitos}/${total} unidade(s) bipada(s)${etiquetas ? ` · ${etiquetas} etiqueta(s) L (o Procfit identifica o produto)` : ''}</h3>
+    ${table(['Produto','Descrição','Bipado / No romaneio'], lista.map(x => { const q = Number(x.qtde || 0), k = x.bipado === q ? 'green' : x.bipado > q ? 'amber' : x.bipado ? '' : 'red';
+     return `<tr><td>${H(x.produto)}</td><td>${H(x.descricao || '')}</td><td>${pill(`${x.bipado} / ${q}`, k)}</td></tr>`; }))}`
+    : (c.situacao === 'localizar' ? '<p class="footer-hint">Os itens do romaneio aparecem aqui quando o PC abrir a conferência no Procfit. Já pode bipar: os códigos ficam na fila.</p>' : '')}
+   <h3>Bipagens · ${itens.filter(i => i.situacao !== 'cancelado').length}</h3>
+   ${table(['#','Código','Produto','Situação','Ações'], itens.slice().reverse().map(i => { const [t, k] = ITEM[i.situacao] || [i.situacao, ''];
+    return `<tr><td>${H(i.seq)}</td><td>${H(i.codigo)}</td><td>${H(i.descricao || (ETIQUETA_L.test(i.codigo) ? 'Etiqueta (Procfit identifica)' : 'Sem cadastro no site'))}</td>
+     <td>${pill(t, k)}${i.mensagem ? `<br><small>${H(i.mensagem)}</small>` : ''}</td>
+     <td class="row-actions">${i.situacao === 'erro' ? `<button type="button" class="action-link" data-tr-reenviar="${H(i.id)}">Reenviar</button>` : ''}
+      ${['pendente','erro'].includes(i.situacao) ? `<button type="button" class="action-link danger-text" data-tr-retirar="${H(i.id)}">Retirar</button>` : ''}</td></tr>`; }))}`;
+  const cod = $('#tr-codigo');
+  if (cod){ cod.value = valor; if (foco) cod.focus(); ligarItem(c); }
+  if (c.situacao === 'importar') modalImportar(c);                    // abre sozinho uma vez
+ }
+
+ // Descrição do EAN (cadastro do site) e aviso se não é do romaneio.
+ const consultas = new Map();
+ const descrever = ean => {
+  if (!consultas.has(ean)) consultas.set(ean, (async () => {
+   const r = await request(`/romaneios/produto?ean=${encodeURIComponent(ean)}`);
+   if (!r?.cadastrado) return { texto:'', aviso:false };
+   const esp = dados?.ativa?.esperado, na = Array.isArray(esp) && esp.length ? esp.some(x => codigoInterno(x.produto) === codigoInterno(r.codigo_interno)) : null;
+   return { texto:`${r.descricao || 'Sem descrição'}${r.codigo_interno ? ` (cód. ${r.codigo_interno})` : ''}${na === false ? ' — NÃO É DESTE ROMANEIO' : ''}`, aviso:na === false };
+  })().catch(err => { consultas.delete(ean); throw err; }));
+  return consultas.get(ean);
+ };
+
+ function abrirCamera(){
+  const cod = $('#tr-codigo'); if (!cod) return;
+  try { abrirScannerEAN({ input:cod, descrever, onDetected:ean => {
+   descrever(ean).then(info => { const p = $('#tr-produto'); if (p){ p.textContent = `${ean} · ${info.texto || 'sem cadastro no site'}`; p.classList.toggle('danger-text', !!info.aviso); } }).catch(() => {});
+   $('#tr-item')?.requestSubmit(); } }); }
+  catch (e) { toast(e.message, true); }
+ }
+ // Depois de cada bipe pela câmera, reabre o leitor assim que ele fechar (fluxo contínuo).
+ function reabrirCamera(){
+  if (!continuo) return;
+  let n = 0; const t = setInterval(() => {
+   if (++n > 40 || !$('#tr-codigo')){ clearInterval(t); return; }
+   if (document.querySelector('dialog[open]')) return;              // leitor (ou outra janela) ainda aberto
+   clearInterval(t); abrirCamera();
+  }, 250);
+ }
+
+ function ligarItem(c){
+  const f = $('#tr-item'); if (!f) return;
+  $('#tr-scan').onclick = () => { consultas.clear(); abrirCamera(); };
+  $('#tr-continuo').onchange = e => { continuo = e.target.checked; };
+  f.onsubmit = async e => { e.preventDefault();
+   const codigo = f.elements.codigo.value.trim().toUpperCase(); if (!codigo) return;
+   const b = f.querySelector('[type=submit]'); b.disabled = true;
+   try {
+    const r = await request('/romaneios/transf/itens',{method:'POST',body:{conferencia_id:c.id, codigo}});
+    toast(r.na_lista === false ? 'Enviado ao Procfit — atenção: este produto NÃO está na lista do romaneio.' : r.etiqueta ? 'Etiqueta enviada ao Procfit.' : 'Código enviado ao Procfit.', r.na_lista === false);
+    f.elements.codigo.value = '';
+   } catch (err) { toast(err.message, true); }
+   finally { b.disabled = false; }
+   await carregar();
+   if (document.activeElement?.tagName !== 'INPUT') $('#tr-codigo')?.focus();
+   reabrirCamera();
+  };
+ }
+
+ function desenharHistorico(){
+  const h = dados?.historico || [];
+  $('#tr-historico').innerHTML = table(['Romaneio','Situação','Recebimento','Aba','Divergências','Quando',''], h.map(c => { const [t, k] = SIT[c.situacao] || [c.situacao, ''];
+   return `<tr><td>${H(c.romaneio)}</td><td>${pill(t, k)}</td><td>${H(c.recebimento || '—')}</td><td>${H(aba(c.aba_especial))}</td>
+    <td>${(c.divergencias || []).length}</td><td>${dtBR(c.finalizado_em || c.atualizado_em)}</td>
+    <td><button type="button" class="action-link" data-tr-ver="${H(c.id)}">Ver</button></td></tr>`; }));
+ }
+
+ async function carregar(){
+  if (ocupado) return; ocupado = true;
+  try { dados = await request('/romaneios/transf'); }
+  catch (e) { const b = $('#tr-ativa'); if (b){ b.innerHTML = `<div class="notice danger">${H(e.message)}</div>`; b.dataset.modo = ''; } return; }
+  finally { ocupado = false; }
+  if (!document.querySelector('#tr-root')) return;                   // saiu da tela durante a consulta
+  desenharAgente(); desenharOcorrencias(); desenharAtiva(); desenharHistorico();
+ }
+ const acao = async (rota, body, ok) => { try { await request(rota,{method:'POST',body}); if (ok) toast(ok); } catch (e) { toast(e.message, true); } await carregar(); };
+
+ $('#tr-root').addEventListener('click', async e => {
+  const c = dados?.ativa, t = e.target;
+  const oc = t.closest('[data-tr-ocorrencia]');
+  if (oc){ if (!await confirmDialog('Ocorrência aberta','Confirma que a ocorrência desta divergência já foi aberta?')) return;
+   return acao('/romaneios/transf/ocorrencia',{id:oc.dataset.trOcorrencia},'Ocorrência registrada como aberta.'); }
+  if (t.closest('[data-tr-importar]') && c) return modalImportar(c, true);
+  const esc = t.closest('[data-tr-escolher]');
+  if (esc && c) return acao('/romaneios/transf/escolher',{id:c.id, recebimento:esc.dataset.trEscolher},'Recebimento escolhido: o programa do PC vai abrir no Procfit.');
+  const ree = t.closest('[data-tr-reenviar]'); if (ree) return acao('/romaneios/transf/reenviar',{id:ree.dataset.trReenviar},'Código reenviado ao Procfit.');
+  const ret = t.closest('[data-tr-retirar]');
+  if (ret){ try { await request('/romaneios/transf/itens',{method:'DELETE',body:{id:ret.dataset.trRetirar}}); toast('Código retirado.'); } catch (err) { toast(err.message, true); } return carregar(); }
+  if (t.closest('#tr-finalizar') && c){
+   if (!await confirmDialog('Finalizar conferência','O programa do PC lança os códigos que faltam, abre o Divergências Romaneio, volta e grava com Ctrl+G.'
+    + (c.aba_especial ? ` Depois lê Lote e Validade da F1-Coleta e lança na aba ${aba(c.aba_especial)}.` : '') + ' Se houver divergência, o site pede para abrir a ocorrência. Continuar?')) return;
+   return acao('/romaneios/transf/finalizar',{id:c.id},'Finalização pedida ao programa do PC.'); }
+  if (t.closest('#tr-retomar') && c) return acao('/romaneios/transf/retomar',{id:c.id},'Conferência retomada.');
+  if (t.closest('#tr-cancelar') && c){
+   if (!await confirmDialog('Cancelar conferência', c.procfit_conferencia ? 'A conferência já está aberta no Procfit: o programa do PC vai apertar o X e confirmar (nada é gravado). Continuar?' : 'Cancelar esta conferência?')) return;
+   return acao('/romaneios/transf/cancelar',{id:c.id},'Conferência cancelada.'); }
+  const ver = t.closest('[data-tr-ver]');
+  if (ver){ const h = (dados?.historico || []).find(x => x.id === ver.dataset.trVer); if (!h) return;
+   $('#tr-detalhe').innerHTML = `<div class="notice"><h3>Romaneio ${H(h.romaneio)}</h3>${h.mensagem ? `<p>${H(h.mensagem)}</p>` : ''}
+    ${(h.divergencias || []).length ? tabelaDiverg(h.divergencias) : '<p>Sem divergência.</p>'}${h.ocorrencia_em ? `<p>Ocorrência aberta em ${dtBR(h.ocorrencia_em)}.</p>` : ''}${resultadoAba(h.aba_resultado)}
+    ${(h.aba_lidos || []).length ? `<h4>Itens conferidos no Procfit</h4>${tabelaLidos(h.aba_lidos)}` : ''}</div>`; }
+ });
+ $('#tr-limpar').onclick = async () => { if (!await confirmDialog('Limpar histórico','Tirar da lista as conferências concluídas e canceladas?')) return; acao('/romaneios/transf/limpar',{},'Histórico limpo.'); };
+
+ carregar();
+ window.__transfTimer = setInterval(() => {
+  if (!document.querySelector('#tr-root') || state.route !== 'conf-transferencia'){ clearInterval(window.__transfTimer); return; }
+  if (!document.hidden && !document.querySelector('dialog[open]')) carregar();
+ }, 3000);
+}

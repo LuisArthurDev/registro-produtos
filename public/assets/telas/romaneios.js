@@ -555,8 +555,13 @@ export function telaRomaneios(ctx, ...args) {
   async function carregar(){
    if (ocupado) return;
    ocupado = true;
-   try { dados = await request('/romaneios'); desenharAgente(); desenharLogin(); desenharAtiva(); desenharPendentes(); desenharNota(); desenharAjustes(); desenharLista(); }
-   catch (e) { toast(e.message, true); }
+   try {
+    dados = await request('/romaneios');
+    // V139: a resposta pode chegar depois de trocar de tela (atualização a cada 3 s): sem a tela, não desenha
+    // (antes dava "Cannot set properties of null (setting 'innerHTML')").
+    if (!document.querySelector('#rom-root')) return;
+    desenharAgente(); desenharLogin(); desenharAtiva(); desenharPendentes(); desenharNota(); desenharAjustes(); desenharLista(); }
+   catch (e) { if (document.querySelector('#rom-root')) toast(e.message, true); }
    finally { ocupado = false; }
   }
   const acao = async (rota, body, sucesso) => { try { await request(rota,{method:'POST',body}); if (sucesso) toast(sucesso); } catch (e) { toast(e.message,true); } await carregar(); };
@@ -775,6 +780,7 @@ export function telaRomaneios(ctx, ...args) {
    clearTimeout(retTimer);
    try {
     retDados = await request('/romaneios/retiradas');
+    if (!box?.isConnected) return;                                   // V139: saiu da tela durante a consulta
     const lista = retDados.retiradas || [];
     box.innerHTML = !lista.length ? '<div class="notice">Nenhum Depósito de Faturamento nos últimos 60 dias.</div>' :
      table(['','Data','Depósito Faturamento','Destino','Romaneios','Volumes','NF-e','Ações'], lista.map(n => `<tr>
@@ -794,7 +800,7 @@ export function telaRomaneios(ctx, ...args) {
     // Enquanto o PC verifica uma NF-e ou imprime, a lista se atualiza sozinha.
     const andando = lista.some(n => ['verificar','verificando'].includes(n.nfe_situacao)) || (retDados.impressoes || []).some(i => IMP_ANDANDO.includes(i.situacao));
     if (andando) retTimer = setTimeout(() => { if (!$('#rom-retiradas')?.hidden) carregarRetiradas(); }, 5000);
-   } catch (err) { box.innerHTML = `<div class="notice warn">${H(err.message)}</div>`; }
+   } catch (err) { if (box?.isConnected) box.innerHTML = `<div class="notice warn">${H(err.message)}</div>`; }
   }
   /** V129/V130: pede ao PC que junte os documentos dos Depósitos `ids` (Romaneio Inverso > NF-e de cada romaneio) num PDF.
    *  Nada vai para a impressora aqui: com o PDF pronto, a pessoa visualiza, escolhe a impressora e aperta Imprimir. */

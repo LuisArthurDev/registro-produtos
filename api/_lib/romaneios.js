@@ -6,6 +6,7 @@ import { randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:
 import { bad, norm, sha, db, rows, one, urlBase, secret } from './supabase.js';
 import { eanValido, dataValida } from './regras.js';
 import { audit } from './acesso.js';
+import { transfUsuario, transfAgente, proximoTransfAgente } from './transferencia.js';   // V139
 
 export const ATIVAS = ['abrindo','aberta','finalizando','erro'];
 const FEITAS = ['finalizada','divergencia','cancelada'];
@@ -89,7 +90,7 @@ async function agenteDaLoja(loja){
  }
 }
 /** V129: fila offline ligada? (sem a SQL 058: nunca) */
-async function filaPausada(loja){
+export async function filaPausada(loja){
  try { return (await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'fila_pausada' }))?.fila_pausada === true; }
  catch (e) { if (e.status !== 400) throw e; return false; }
 }
@@ -469,6 +470,8 @@ export function nfeResultado(motivo){
 export async function romaneiosUsuario(req, actor, pathname, body, query){
  if (actor.perfil !== 'admin' || !actor.loja_id) throw bad('Conferência de Romaneio: acesso do conferente da loja.', 403);
  const loja = actor.loja_id;
+ // V139: Conferência de Transferência (recebimento na loja) — módulo próprio.
+ if (pathname === '/romaneios/transf' || pathname.startsWith('/romaneios/transf/')) return transfUsuario(req, actor, pathname, body, query);
 
  // V134: leitor da câmera mostra a descrição do EAN (e se o produto é do romaneio) antes de bipar.
  if (pathname === '/romaneios/produto' && req.method === 'GET'){
@@ -991,6 +994,12 @@ async function proximoAgente(loja){
    atualizado_em:`gte.${desde()}`, order:'atualizado_em.asc', select:'id' });
   if (fNota) return { sucesso:true, acao:'fechar', ativa:false, fechar:{ alvo:'nota', id:fNota.id } };
   let conf = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${ATIVAS.join(',')})`, order:'criado_em.asc' });
+  // V139: sem Conferência de Romaneio (Checkout) em andamento, a Conferência de Transferência vem antes da fila,
+  // das alterações, notas e impressões (o PC trabalha numa coisa de cada vez).
+  if (!conf){
+   const t = await proximoTransfAgente(loja);
+   if (t) return { sucesso:true, ...t };
+  }
   if (!conf){
    // V118: nada no Procfit → o mais antigo da fila passa a "abrindo" (antes da nota: romaneio tem prioridade).
    const prox = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`eq.${FILA}`, order:'criado_em.asc' });
@@ -1043,6 +1052,7 @@ export function itensDoPc(esperado, itens){
 
 export async function romaneiosAgente(req, pathname, body){
  const loja = await autenticarAgente(req);
+ if (pathname === '/agente/romaneios/transf' && req.method === 'POST') return transfAgente(loja, pathname, body);   // V139
  if (pathname === '/agente/romaneios/proximo' && req.method === 'GET'){
   // V137: toda resposta leva bloquear_pc ("Conferir no PC" no site desliga o bloqueio de teclado/mouse).
   const [r, bloquear_pc] = await Promise.all([proximoAgente(loja), bloquearPc(loja)]);
