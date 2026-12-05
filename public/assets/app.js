@@ -21,7 +21,8 @@ import { prazoInsuficienteParaQueima, limiteMinimoQueima } from './queima-xls.js
 import { lerArquivoQueimaOds } from './queima-ods.js';
 import { lerRelatorioQueimaXlsx } from './queima-relatorio-xlsx.js';
 import { executarQueimaEmLotes } from './queima-conciliacao-lotes.js';
-import { abrirScannerEAN, fecharScanner } from './scanner.js?v=134';
+import { abrirScannerEAN, fecharScanner } from './scanner.js?v=139';
+import { iniciarSomBipe } from './som.js';
 import { mascararValidade, validadeParaISO } from './validade.js';
 import { elegivelTentativaVenda } from './tentativa.js';
 import { associarPush, ativarPush, desassociarPush, recusarPush, escolhaPush, transferirEscolhaParaConta, prepararPush, diagnosticarPush } from './push.js';
@@ -44,6 +45,7 @@ import { telaTransferencia } from './telas/transferencia.js?v=139';
 import { lerArquivoRomaneios } from './romaneio-importacao.js';
 /* Registro de Validades — frontend unificado. Não armazene chaves administrativas aqui. */
 iniciarTabelasResponsivas();
+iniciarSomBipe();   // V139: bipe ao ler código (câmera e leitor físico) em todo o site
 const $=s=>document.querySelector(s);
 const H=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const TOKEN_KEY='rv_session', PENDING_KEY='rv_pending_launch', STORE_KEY='rv_loja';

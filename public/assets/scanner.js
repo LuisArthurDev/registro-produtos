@@ -3,6 +3,7 @@
  * Não envia imagens ou vídeo ao servidor e nunca grava o produto sozinho.
  * API nativa primeiro; html5-qrcode (versão fixada) para Safari/iOS e outros navegadores.
  */
+import { tocarBipe } from './som.js';
 const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'];
 const LIBRARY_URLS = [
   'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js',
@@ -138,6 +139,7 @@ function reconhecer(session, raw){
     session.onDetected?.(ean);
     input.focus({preventScroll:true});
   }
+  tocarBipe();
   try{navigator.vibrate?.(60);}catch{}
   if(!session.descrever){void fecharScanner();return;}
   // V134: mostra o produto lido embaixo do leitor por um instante antes de fechar.
