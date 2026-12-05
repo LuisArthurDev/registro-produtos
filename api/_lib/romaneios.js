@@ -266,12 +266,12 @@ async function validarItem(c, body){
   // V106: romaneio importado → o código interno do EAN tem de estar na lista antes de lançar no Procfit.
   // V143: o cadastro do site pode ter o EAN num código antigo/diferente do Procfit (ex.: 7899706200684 → 86078,
   // e o romaneio tem o produto com outro código). Então: código na lista → usa; senão, descrição igual na lista →
-  // usa o código da lista; senão, vai ao Procfit sem código interno e o PRÓPRIO Procfit confere (se não for do
-  // romaneio, o programa do PC pula o item e o site mostra o erro).
+  // usa o código da lista; senão, vai ao Procfit com o código do cadastro e o PRÓPRIO Procfit confere (se não for do
+  // romaneio, o programa do PC pula o item e o site mostra o erro). O código do cadastro fica: é com ele que o
+  // programa do PC tenta de novo quando o Procfit diz "Ean Não Cadastrado".
   if (Array.isArray(c.importado) && c.importado.length && achados.length){
    const certo = itemDaLista(achados, c.importado);
    if (certo){ codigo_interno = certo.codigo_interno; descricao = certo.descricao || descricao; }
-   else codigo_interno = null;
   }
  }
  return { modo, codigo, quantidade, lote, validade, codigo_interno, descricao };

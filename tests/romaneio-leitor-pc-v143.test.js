@@ -24,6 +24,7 @@ test('V143: EAN com código diferente no cadastro do site acha o produto da list
   { codigo_interno:'91985', descricao:'BASE LIQ MAYBELLINE FIT ME FPS-22 361 30ML' });
  assert.equal(itemDaLista([{ codigo_interno:'1', descricao:'OUTRO' }], lista), null);
  assert.equal(itemDaLista([{ codigo_interno:'091985', descricao:'X' }], lista).codigo_interno, '091985');
- // fora da lista não é mais recusado no site: vai sem código interno e o Procfit confere
- assert.match(t, /if \(certo\)\{ codigo_interno = certo\.codigo_interno; descricao = certo\.descricao \|\| descricao; \}\s*else codigo_interno = null;/);
+ // fora da lista não é mais recusado no site: vai com o código do cadastro e o Procfit confere
+ assert.match(t, /if \(certo\)\{ codigo_interno = certo\.codigo_interno; descricao = certo\.descricao \|\| descricao; \}\s*\}/);
+ assert.doesNotMatch(t, /else codigo_interno = null;/);
 });
