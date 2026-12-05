@@ -35,9 +35,17 @@ export const codInterno = v => { const s = norm(v).replace(/\.0+$/, ''); return 
 /** Linhas do "Divergências Romaneio" (copiadas pelo PC) → itens do romaneio. */
 export function esperadoTransf(lista){
  if (!Array.isArray(lista) || lista.length > 3000) throw bad('Lista do Divergências Romaneio inválida.', 422);
- return lista.map(x => ({ produto:codInterno(x?.produto) || norm(x?.produto).slice(0, 30), descricao:norm(x?.descricao).slice(0, 200),
+ const linhas = lista.map(x => ({ produto:codInterno(x?.produto) || norm(x?.produto).slice(0, 30), descricao:norm(x?.descricao).slice(0, 200),
   qtde:Number(x?.qtde) || 0, conf:Number(x?.conf) || 0, div:Number.isFinite(Number(x?.div)) ? Number(x.div) : (Number(x?.conf) || 0) - (Number(x?.qtde) || 0) }))
   .filter(x => x.produto);
+ // V141: o mesmo produto em mais de uma linha vira uma linha só (quantidades somadas): bipa-se o total.
+ const m = new Map();
+ for (const x of linhas){
+  const ja = m.get(x.produto);
+  if (ja){ ja.qtde += x.qtde; ja.conf += x.conf; ja.div += x.div; if (!ja.descricao) ja.descricao = x.descricao; }
+  else m.set(x.produto, { ...x });
+ }
+ return [...m.values()];
 }
 /** Recebimentos achados no Follow Up (mais de um = a pessoa escolhe). */
 function opcoesValidas(lista){

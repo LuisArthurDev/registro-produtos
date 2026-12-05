@@ -51,6 +51,17 @@ export const ESTILO_RETIRADA = `
 }`;
 const ITEM = { pendente:['Enviando…','amber'], lancado:['No Procfit','green'], erro:['Erro','red'], cancelado:['Retirado',''],
  apagar:['Apagando no Procfit…','amber'], apagado:['Apagado',''] };
+/** V141: lista do romaneio com o mesmo código interno em mais de uma linha → uma linha só, quantidades somadas. */
+export function juntarImportado(lista){
+ const m = new Map();
+ for (const x of Array.isArray(lista) ? lista : []){
+  const k = codigoInterno(x?.codigo_interno) || String(x?.codigo_interno ?? ''), ja = m.get(k);
+  if (ja){ ja.quantidade = Number(ja.quantidade || 0) + Number(x.quantidade || 0); ja.validade = ja.validade || x.validade || null;
+   ja.descricao = ja.descricao || x.descricao; ja.eans = [...new Set([...(ja.eans || []), ...(x.eans || [])])]; }
+  else m.set(k, { ...x });
+ }
+ return [...m.values()];
+}
 /** V128: códigos internos com item a mais — no Diverg. do Procfit (Conferido > Esperado) ou acima da lista importada. */
 export function codigosAMais(c){
  const out = new Set();
@@ -178,11 +189,12 @@ export function telaRomaneios(ctx, ...args) {
    <label class="rom-field">Romaneio<input name="romaneio" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" required autocomplete="off" placeholder="Ex.: 22966802"></label>
    <label class="rom-field">Volumes<input name="volumes" type="number" inputmode="numeric" min="1" max="9999" step="1" required placeholder="1"></label>
    <button class="primary rom-submit" type="submit">Iniciar conferência</button></form>`;
+  // V141: sem campo de quantidade. Cada bipe do MESMO código soma 1 (bipar 3 vezes = 3 unidades); outro código
+  // antes de lançar dá erro. "Lançar produto" abre um modal com o Lote (opcional); confirmado, a câmera reabre.
   const formItem = () => `<form id="rom-item" class="rom-form rom-form-item" autocomplete="off">
-   <label class="rom-field rom-qtd">Quantidade<input name="quantidade" type="number" inputmode="numeric" min="1" max="999999" step="1" value="1" required></label>
-   <label class="rom-field rom-codigo">Código (EAN, cód. interno ou etiqueta L…)<span class="input-with-button"><input name="codigo" inputmode="text" maxlength="20" required placeholder="Bipe aqui"><button type="button" class="btn-outline" id="rom-scan" title="Ler pela câmera" aria-label="Ler pela câmera">📷</button></span></label>
-   <label class="rom-field rom-lote" data-rom-f2>Lote <small class="footer-hint">(opcional)</small><input name="lote" maxlength="100"></label>
-   <button class="primary rom-submit" type="submit">Adicionar item</button>
+   <label class="rom-field rom-codigo">Código (EAN, cód. interno ou etiqueta L…)<span class="input-with-button"><input name="codigo" inputmode="text" maxlength="20" placeholder="Bipe aqui"><button type="button" class="btn-outline" id="rom-scan" title="Ler pela câmera" aria-label="Ler pela câmera">📷</button></span></label>
+   <button class="primary rom-submit" type="submit" id="rom-lancar" disabled>Lançar produto</button>
+   <div id="rom-montagem" class="rom-full" hidden></div>
    <p id="rom-produto" class="footer-hint rom-full"></p></form>`;
 
   // V118: o romaneio no Procfit (ativa) + os da fila. O celular bipa no escolhido; o padrão é o mais novo.
@@ -431,7 +443,8 @@ export function telaRomaneios(ctx, ...args) {
   // ------------------------------------------------ V106: romaneios importados (pendentes)
   /** Lista importada × itens bipados (soma por código interno).
    * V114: só conta como conferido o que o Procfit confirmou (No Procfit). Item com erro nunca dá OK; enviando aparece à parte. */
-  function tabelaImportado(importado, itens, ocultavel = false){
+  function tabelaImportado(importadoBruto, itens, ocultavel = false){
+   const importado = juntarImportado(importadoBruto);   // V141: mesmo produto em várias linhas = uma linha, soma
    const soma = { lancado:new Map(), pendente:new Map(), erro:new Map() };
    for (const i of itens || []){
     const m = soma[i.situacao === 'apagar' ? 'lancado' : i.situacao]; if (!m || !i.codigo_interno) continue;
@@ -576,14 +589,45 @@ export function telaRomaneios(ctx, ...args) {
     ocupado = false; await carregar(); };
    const item = document.querySelector('#rom-item');
    if (!item) return;
-   const codigo = item.elements.codigo, f2 = [...item.querySelectorAll('[data-rom-f2]')];
-   const ajustar = () => { const etiqueta = modoDoCodigo(codigo.value)==='F1';
-    f2.forEach(l=>{l.hidden=etiqueta;l.querySelector('input').required=false;});   // V136: lote opcional
-    $('#rom-produto').textContent = etiqueta ? 'Etiqueta: o Procfit preenche produto e lote (F1).' : ''; $('#rom-produto').classList.remove('danger-text'); };
-   codigo.addEventListener('input', ajustar);
-   // Leitor de mão: o ENTER do bipe vai para o lote (EAN) ou envia direto (etiqueta).
-   codigo.addEventListener('keydown', e => { if (e.key!=='Enter') return; e.preventDefault(); ajustar();
-    if (modoDoCodigo(codigo.value)==='F1') item.requestSubmit(); else item.elements.lote.focus(); });
+   const codigo = item.elements.codigo;
+   const montagem = { codigo:'', n:0, info:null };            // V141: bipes do mesmo produto ainda não lançados
+   const produtoTxt = (t, aviso=false) => { const p = $('#rom-produto'); if (p){ p.textContent = t; p.classList.toggle('danger-text', !!aviso); } };
+   function desenharMontagem(){
+    const box = $('#rom-montagem'), b = $('#rom-lancar'); if (!box) return;
+    b.disabled = !montagem.n;
+    b.textContent = montagem.n ? `Lançar produto (${montagem.n})` : 'Lançar produto';
+    box.hidden = !montagem.n;
+    box.innerHTML = montagem.n ? `<div class="notice${montagem.info?.aviso ? ' warn' : ''}"><strong>${H(montagem.codigo)}</strong> · ${H(montagem.info?.texto || (montagem.info === null ? 'consultando…' : 'sem cadastro no site'))}
+     · <strong>${montagem.n} unidade(s)</strong> <button type="button" class="action-link danger-text" data-rom-limpar-bipes>Limpar</button>
+     <br><small class="footer-hint">Bipe o mesmo produto de novo para somar. Outro código só depois de lançar este.</small></div>` : '';
+   }
+   async function enviarItem(cod, quantidade, lote){
+    const r = await request('/romaneios/itens',{method:'POST',body:{conferencia_id:selecionada().id,codigo:cod,quantidade,lote:lote || null}});
+    toast(r.semCadastro ? 'Item enviado (EAN sem cadastro no site; o Procfit confere).' : 'Item enviado ao Procfit.');
+    ocupado = false; await carregar();
+   }
+   // Um bipe (leitor de mão, digitado + Enter ou câmera).
+   async function bipar(raw){
+    const cod = String(raw || '').trim().toUpperCase(); codigo.value = '';
+    if (!cod) return;
+    if (modoDoCodigo(cod) === 'F1'){
+     // Etiqueta L: vai direto (o Procfit preenche produto e lote na F1), mas não no meio de outro produto.
+     if (montagem.n){ toast(`Lance o produto ${montagem.codigo} (${montagem.n} un.) antes de bipar a etiqueta.`, true); return; }
+     produtoTxt(`${cod} · etiqueta (o Procfit identifica o produto)`);
+     try { await enviarItem(cod, 1, null); } catch (err) { toast(err.message, true); }
+     return;
+    }
+    if (montagem.n && cod !== montagem.codigo){
+     toast(`Código diferente (${cod}). Lance o produto ${montagem.codigo} (${montagem.n} un.) antes de bipar outro.`, true); return; }
+    if (!montagem.n){ montagem.codigo = cod; montagem.info = null;
+     descrever(cod).then(info => { if (montagem.codigo === cod){ montagem.info = info || { texto:'' }; desenharMontagem(); } })
+      .catch(() => { if (montagem.codigo === cod){ montagem.info = { texto:'' }; desenharMontagem(); } }); }
+    montagem.n++; produtoTxt(''); desenharMontagem();
+   }
+   const limparMontagem = () => { montagem.codigo = ''; montagem.n = 0; montagem.info = null; desenharMontagem(); };
+   item.addEventListener('click', e => { if (e.target.closest('[data-rom-limpar-bipes]')){ limparMontagem(); codigo.focus(); } });
+   // Leitor de mão: o ENTER do bipe soma o código (não envia).
+   codigo.addEventListener('keydown', e => { if (e.key!=='Enter') return; e.preventDefault(); void bipar(codigo.value); });
    // V134: o leitor mostra "EAN · descrição" embaixo da câmera (e avisa se não é do romaneio); o texto fica no formulário.
    const consultas = new Map();
    const descrever = ean => {
@@ -595,26 +639,46 @@ export function telaRomaneios(ctx, ...args) {
     })().catch(err => { consultas.delete(ean); throw err; }));
     return consultas.get(ean);
    };
-   // V140: a câmera também lê a etiqueta L (F1): vai direto, sem lote/validade, como no Enter do leitor.
-   $('#rom-scan').onclick = () => { try { consultas.clear(); abrirScannerEAN({input:codigo,descrever,etiquetas:true,onDetected:ean=>{ajustar();
-    if (modoDoCodigo(ean)==='F1'){ const p = $('#rom-produto'); if (p){ p.textContent = `${ean} · etiqueta (o Procfit identifica o produto)`; p.classList.remove('danger-text'); }
-     item.requestSubmit(); return; }
-    descrever(ean).then(info => { if (codigo.value.trim() !== ean) return; const p = $('#rom-produto');
-     p.textContent = `${ean} · ${info.texto || 'sem cadastro no site'}`; p.classList.toggle('danger-text', !!info.aviso); }).catch(() => {});
-    item.elements.lote.focus();}}); } catch (e) { toast(e.message,true); } };
-   item.onsubmit = async e => { e.preventDefault(); if (!item.reportValidity()) return;
-    const etiqueta = modoDoCodigo(codigo.value)==='F1';
-    const btn = item.querySelector('[type=submit]'); btn.disabled = true;
-    try {
-     const r = await request('/romaneios/itens',{method:'POST',body:{conferencia_id:selecionada().id,codigo:codigo.value.trim(),quantidade:Number(item.elements.quantidade.value),
-      lote:etiqueta?null:item.elements.lote.value.trim()}});
-     toast(r.semCadastro?'Item enviado (EAN sem cadastro no site; o Procfit confere).':'Item enviado ao Procfit.');
-     item.reset(); ajustar(); item.elements.quantidade.focus(); item.elements.quantidade.select();
-    } catch (err) { toast(err.message,true); }
-    finally { btn.disabled = false; }
-    await carregar();
+   // V140: a câmera também lê a etiqueta L (F1). V141: cada leitura conta como um bipe (soma ao mesmo produto).
+   const abrirCamera = () => { try { consultas.clear(); abrirScannerEAN({input:codigo,descrever,etiquetas:true,onDetected:ean=>{ void bipar(ean); }}); }
+    catch (e) { toast(e.message,true); } };
+   $('#rom-scan').onclick = abrirCamera;
+   // "Lançar produto": modal com o Lote (opcional). Confirmado, envia a quantidade bipada e reabre a câmera.
+   item.onsubmit = e => { e.preventDefault();
+    if (codigo.value.trim()) void bipar(codigo.value);        // digitou e tocou em Lançar sem Enter
+    if (!montagem.n){ toast('Bipe o produto antes de lançar.', true); return; }
+    modalLote({ ...montagem }, async lote => {
+     await enviarItem(montagem.codigo, montagem.n, lote);
+     limparMontagem(); produtoTxt('');
+     setTimeout(() => { if ($('#rom-scan')) $('#rom-scan').click(); else abrirCamera(); }, 300);
+    });
    };
-   ajustar();
+   desenharMontagem();
+  }
+
+  /** V141: modal do lançamento — produto, quantidade bipada e Lote (opcional). confirmar(lote) envia; erro fica no modal. */
+  function modalLote(m, confirmar){
+   let d = document.querySelector('#rom-lote-dialog');
+   if (!d){
+    d = document.createElement('dialog'); d.id = 'rom-lote-dialog'; d.className = 'dialog rom-modal';
+    d.setAttribute('aria-labelledby', 'rom-lote-titulo');
+    document.body.append(d);
+   }
+   d.innerHTML = `<form method="dialog" class="form-grid" autocomplete="off">
+    <div class="modal-head"><strong id="rom-lote-titulo">Lançar produto</strong></div>
+    <p><strong>${H(m.codigo)}</strong> · ${H(m.info?.texto || 'sem cadastro no site')}<br><strong>${H(m.n)} unidade(s)</strong></p>
+    <label class="rom-field">Lote <small class="footer-hint">(opcional)</small><input name="lote" maxlength="100" autocomplete="off"></label>
+    <p class="danger-text" data-rom-lote-erro hidden></p>
+    <div class="form-actions"><button type="button" class="btn-outline" data-rom-lote-cancelar>Cancelar</button>
+     <button type="submit" class="primary">Confirmar lançamento</button></div></form>`;
+   const f = d.querySelector('form'), erro = d.querySelector('[data-rom-lote-erro]');
+   d.querySelector('[data-rom-lote-cancelar]').onclick = () => d.close();
+   f.onsubmit = async e => { e.preventDefault();
+    const b = f.querySelector('[type=submit]'); b.disabled = true; erro.hidden = true;
+    try { await confirmar(f.elements.lote.value.trim()); d.close(); }
+    catch (err) { erro.textContent = err.message; erro.hidden = false; b.disabled = false; }
+   };
+   d.showModal(); f.elements.lote.focus();
   }
 
   $('#rom-ativa').addEventListener('click', async e => {

@@ -16,8 +16,12 @@ export function contagemTransf(esperado, itens){
  const bip = new Map();
  for (const i of itens || []) if (['lancado','pendente'].includes(i.situacao) && i.codigo_interno){
   const k = codigoInterno(i.codigo_interno); bip.set(k, (bip.get(k) || 0) + 1); }
- return (Array.isArray(esperado) ? esperado : []).map(e => { const k = codigoInterno(e.produto);
-  return { ...e, produto:k || e.produto, bipado:bip.get(k) || 0 }; });
+ // V141: o mesmo produto em mais de uma linha aparece uma vez só, com a quantidade somada.
+ const m = new Map();
+ for (const e of Array.isArray(esperado) ? esperado : []){ const k = codigoInterno(e.produto) || e.produto, ja = m.get(k);
+  if (ja) ja.qtde = Number(ja.qtde || 0) + Number(e.qtde || 0);
+  else m.set(k, { ...e, produto:k, qtde:Number(e.qtde || 0), bipado:bip.get(k) || 0 }); }
+ return [...m.values()];
 }
 
 export function telaTransferencia(ctx){

@@ -978,8 +978,15 @@ export function proximaAcao(conf, itens){
 function esperadoValido(lista){
  if (lista === undefined) return undefined;
  if (!Array.isArray(lista) || lista.length > 2000) throw bad('Lista do Diverg. inválida.', 422);
- return lista.map(x => ({ produto:norm(x?.produto).slice(0, 30), descricao:norm(x?.descricao).slice(0, 200),
-  qtde:Number(x?.qtde) || 0, conf:Number(x?.conf) || 0 }));
+ // V141: o mesmo produto em mais de uma linha (lotes diferentes) vira uma linha só, com as quantidades somadas.
+ const m = new Map();
+ for (const x of lista){
+  const produto = norm(x?.produto).slice(0, 30), k = codigoInterno(produto) || produto;
+  const qtde = Number(x?.qtde) || 0, conf = Number(x?.conf) || 0, ja = m.get(k);
+  if (ja){ ja.qtde += qtde; ja.conf += conf; if (!ja.descricao) ja.descricao = norm(x?.descricao).slice(0, 200); }
+  else m.set(k, { produto, descricao:norm(x?.descricao).slice(0, 200), qtde, conf });
+ }
+ return [...m.values()];
 }
 
 async function proximoAgente(loja){
