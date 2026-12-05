@@ -19,12 +19,21 @@ export function normalizarEAN(texto) {
   return /^\d{8,14}$/.test(codigo) ? codigo : '';
 }
 
+// V140: etiqueta "L" + 10 números (Romaneios e Transferência). Só com a opção etiquetas; o Lançamentos não lê.
+export const ETIQUETA_L = /^L\d{10}$/;
+export function normalizarCodigo(texto, etiquetas=false) {
+  const ean = normalizarEAN(texto);
+  if (ean || !etiquetas) return ean;
+  const c = String(texto ?? '').trim().replace(/^\*|\*$/g, '').toUpperCase();   // Code 39 pode vir com * nas pontas
+  return ETIQUETA_L.test(c) ? c : '';
+}
+
 // Leitura em vários frames: não aceitar a primeira decodificação isolada.
 // O checksum não é suficiente: 80050087 e 80052487 são ambos EAN-8 válidos.
 export const LEITURAS_MINIMAS = 4;
 export const TEMPO_MINIMO_MS = 350;
-export function registrarLeituraConsecutiva(estado, raw, agora=Date.now()) {
-  const codigo=normalizarEAN(raw);
+export function registrarLeituraConsecutiva(estado, raw, agora=Date.now(), etiquetas=false) {
+  const codigo=normalizarCodigo(raw, etiquetas);
   if(!codigo) {estado.codigo='';estado.contagem=0;return {codigo:'',confirmado:false,contagem:0};}
   if(estado.codigo!==codigo || agora-(estado.ultimoInstante??agora)>1700) {
     estado.codigo=codigo;estado.contagem=1;estado.inicio=agora;
@@ -112,13 +121,19 @@ export async function fecharScanner(){
 
 function reconhecer(session, raw){
   if(active!==session||session.cancelled||session.detected||session.confirmando)return;
-  const ean=normalizarEAN(raw);
+  const ean=normalizarCodigo(raw, session.etiquetas);
   if(!ean){setStatus('Código inválido. Centralize o código e aproxime a câmera, com boa iluminação.');return;}
+  const etiqueta=ETIQUETA_L.test(ean);
   const now=Date.now();
   // Evita abrir a confirmação continuamente após o operador rejeitar uma leitura.
   if(session.rejeitado===ean && now<session.rejeitadoAte)return;
-  if(session.descrever&&session.ultimoEan!==ean){session.ultimoEan=ean;setProduto(ean,undefined);void consultar(session,ean);}
-  const leitura=registrarLeituraConsecutiva(session.consenso,ean,now);
+  if(session.descrever&&session.ultimoEan!==ean){
+    session.ultimoEan=ean;
+    // V140: etiqueta L não tem cadastro no site: o Procfit identifica o produto.
+    if(etiqueta)setProduto(ean,{texto:'etiqueta (o Procfit identifica o produto)'});
+    else{setProduto(ean,undefined);void consultar(session,ean);}
+  }
+  const leitura=registrarLeituraConsecutiva(session.consenso,ean,now,session.etiquetas);
   if(!leitura.confirmado){setStatus('Confirmando leitura: '+ean+' ('+leitura.contagem+'/'+LEITURAS_MINIMAS+'). Mantenha a câmera parada.');return;}
   if(ean.length===8){
     session.confirmando=true;
@@ -145,7 +160,8 @@ function reconhecer(session, raw){
   // V134: mostra o produto lido embaixo do leitor por um instante antes de fechar.
   setStatus('Código lido.');
   void (async()=>{
-    const info=await Promise.race([consultar(session,ean),new Promise(r=>setTimeout(()=>r(null),2000))]);
+    const info=etiqueta?{texto:'etiqueta (o Procfit identifica o produto)'}
+      :await Promise.race([consultar(session,ean),new Promise(r=>setTimeout(()=>r(null),2000))]);
     if(active!==session)return;
     setProduto(ean,info);
     await new Promise(r=>setTimeout(r,1300));
@@ -212,14 +228,14 @@ async function iniciarAlternativo(session){
   }
 }
 
-export function abrirScannerEAN({input,onDetected,descrever}={}){
+export function abrirScannerEAN({input,onDetected,descrever,etiquetas=false}={}){
   if(!input?.isConnected)throw new Error('Campo EAN não está disponível.');
   if(!globalThis.isSecureContext||!navigator.mediaDevices?.getUserMedia){
     throw new Error('A câmera precisa de HTTPS e de um navegador que permita acesso à câmera.');
   }
   if(active||dialog()?.open)return;
   const d=dialog();if(!d)throw new Error('Janela do scanner não foi encontrada.');
-  const session={id:++generation,input,onDetected,cancelled:false,detected:false,stopping:false,stream:null,video:null,html5:null,html5Started:false,frame:null,consenso:{},confirmando:false,rejeitado:null,rejeitadoAte:0,descrever:typeof descrever==='function'?descrever:null,descs:new Map(),ultimoEan:''};
+  const session={id:++generation,input,onDetected,cancelled:false,detected:false,stopping:false,stream:null,video:null,html5:null,html5Started:false,frame:null,consenso:{},confirmando:false,rejeitado:null,rejeitadoAte:0,descrever:typeof descrever==='function'?descrever:null,descs:new Map(),ultimoEan:'',etiquetas:!!etiquetas};
   active=session;
   view().replaceChildren();view().removeAttribute('style');setStatus('Preparando câmera…');setProduto('');
   d.showModal();

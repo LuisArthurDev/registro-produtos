@@ -9,8 +9,15 @@ const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 test('V139: código bipado aceita EAN e etiqueta L; recusa o resto', () => {
  assert.deepEqual(codigoTransf(' 7897383900163 '), { codigo:'7897383900163', etiqueta:false });
  assert.deepEqual(codigoTransf('l0001561463'), { codigo:'L0001561463', etiqueta:true });
- assert.throws(() => codigoTransf('12345'), /Código inválido/);
  assert.throws(() => codigoTransf('L123'), /Código inválido/);
+ assert.throws(() => codigoTransf('0'), /Código inválido/);
+ assert.throws(() => codigoTransf('ABC'), /Código inválido/);
+});
+
+test('V140: código interno digitado (até 7 números) é aceito na Transferência', () => {
+ assert.deepEqual(codigoTransf('12345'), { codigo:'12345', etiqueta:false, interno:true });
+ assert.deepEqual(codigoTransf('0087055'), { codigo:'87055', etiqueta:false, interno:true });
+ assert.match(read('supabase/065_transf_codigo_interno_v140.sql'), /transf_itens_codigo_check CHECK \(length\(codigo\) BETWEEN 1 AND 20\)/);
 });
 
 test('V139: Divergências Romaneio vira a lista do romaneio (código sem zeros, divergência calculada)', () => {

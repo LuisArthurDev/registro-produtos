@@ -187,7 +187,7 @@ export function telaTransferencia(ctx){
      <div class="rom-head-actions"><button type="button" class="primary" data-tr-importar="1">Escolher mapa</button></div></div>${tabelaLidos(c.aba_lidos)}</div>` : ''}
    ${dados?.agente?.fila_pausada && ['localizar','aberta','finalizando'].includes(c.situacao) ? '<p class="footer-hint"><strong>Fila offline:</strong> o Conector está pausado. Pode bipar: os códigos ficam guardados e vão ao Procfit quando você tocar em <strong>Enviar fila</strong>.</p>' : ''}
    ${recebe ? `<form id="tr-item" class="form-grid rom-item-form" autocomplete="off">
-     <label>Código (EAN ou etiqueta L)<input id="tr-codigo" name="codigo" required inputmode="text" autocomplete="off" placeholder="Bipe ou digite"></label>
+     <label>Código (EAN, cód. interno ou etiqueta L)<input id="tr-codigo" name="codigo" required inputmode="text" autocomplete="off" placeholder="Bipe ou digite"></label>
      <button id="tr-scan" class="btn-outline" type="button">Câmera</button>
      <button class="primary" type="submit">Enviar</button>
      <label class="toolbar-checkbox"><input type="checkbox" id="tr-continuo" ${continuo ? 'checked' : ''}> Reabrir a câmera depois de cada bipe</label></form>
@@ -221,8 +221,9 @@ export function telaTransferencia(ctx){
 
  function abrirCamera(){
   const cod = $('#tr-codigo'); if (!cod) return;
-  try { abrirScannerEAN({ input:cod, descrever, onDetected:ean => {
-   descrever(ean).then(info => { const p = $('#tr-produto'); if (p){ p.textContent = `${ean} · ${info.texto || 'sem cadastro no site'}`; p.classList.toggle('danger-text', !!info.aviso); } }).catch(() => {});
+  try { abrirScannerEAN({ input:cod, descrever, etiquetas:true, onDetected:ean => {   // V140: lê também a etiqueta L
+   if (ETIQUETA_L.test(ean)){ const p = $('#tr-produto'); if (p){ p.textContent = `${ean} · etiqueta (o Procfit identifica o produto)`; p.classList.remove('danger-text'); } }
+   else descrever(ean).then(info => { const p = $('#tr-produto'); if (p){ p.textContent = `${ean} · ${info.texto || 'sem cadastro no site'}`; p.classList.toggle('danger-text', !!info.aviso); } }).catch(() => {});
    $('#tr-item')?.requestSubmit(); } }); }
   catch (e) { toast(e.message, true); }
  }

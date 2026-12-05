@@ -20,12 +20,14 @@ const SQL = 'Rode a SQL 063 no Supabase (Conferência de Transferência).';
 /** Erro do Supabase por falta das tabelas (SQL 063 não rodada). Erros de regra (bad) não entram aqui. */
 const semTabela = e => /transf_(conferencias|itens)/.test(String(e?.message || '')) && /schema cache|does not exist|relation|not find/i.test(String(e?.message || ''));
 
-/** Código bipado: EAN (8 a 14 números) ou etiqueta L + 10 números. */
+/** Código bipado: EAN (8 a 14 números), etiqueta L + 10 números ou (V140) código interno digitado (1 a 7 números),
+ * usado quando o Procfit não acha o EAN (SQL 065). */
 export function codigoTransf(v){
  const c = norm(v).toUpperCase();
  if (ETIQUETA_L.test(c)) return { codigo:c, etiqueta:true };
  if (eanValido(c)) return { codigo:c, etiqueta:false };
- throw bad('Código inválido: bipe o EAN (8 a 14 números) ou a etiqueta (L + 10 números).', 422);
+ if (/^\d{1,7}$/.test(c) && Number(c) > 0) return { codigo:c.replace(/^0+/, ''), etiqueta:false, interno:true };
+ throw bad('Código inválido: bipe o EAN (8 a 14 números), digite o código interno (até 7 números) ou a etiqueta (L + 10 números).', 422);
 }
 /** Código interno comparável: só dígitos, sem zeros à esquerda. */
 export const codInterno = v => { const s = norm(v).replace(/\.0+$/, ''); return /^\d{1,20}$/.test(s) ? s.replace(/^0+(?=\d)/, '') : ''; };
@@ -132,10 +134,14 @@ async function rotaUsuario(req, actor, loja, pathname, body, query){
   const c = await conf(loja, body.conferencia_id);
   if (!['localizar','escolher','aberta','erro'].includes(c.situacao) || c.finalizar_pedido_em)
    throw bad('Esta conferência não recebe mais códigos.', 409);
-  const { codigo, etiqueta } = codigoTransf(body.codigo);
+  const { codigo, etiqueta, interno } = codigoTransf(body.codigo);
   let produto = null;
-  if (!etiqueta) produto = (await rows('produtos', { ean:`eq.${codigo}`, select:'codigo_interno,descricao' }, 5, 1))[0] || null;
-  const ci = codInterno(produto?.codigo_interno);
+  if (interno){   // V140: código interno digitado; descrição pelo cadastro (com ou sem zeros à esquerda)
+   const variantes = [codigo, ...Array.from({ length:Math.max(0, 8 - codigo.length) }, (_, n) => codigo.padStart(codigo.length + n + 1, '0'))];
+   produto = (await rows('produtos', { codigo_interno:`in.(${variantes.join(',')})`, select:'codigo_interno,descricao' }, 20, 1))[0] || null;
+  }
+  else if (!etiqueta) produto = (await rows('produtos', { ean:`eq.${codigo}`, select:'codigo_interno,descricao' }, 5, 1))[0] || null;
+  const ci = interno ? codigo : codInterno(produto?.codigo_interno);
   for (let t = 0; t < 10; t++){
    const ultimo = await one('transf_itens', { conferencia_id:`eq.${c.id}`, select:'seq', order:'seq.desc' });
    try {

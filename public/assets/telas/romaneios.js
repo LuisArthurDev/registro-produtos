@@ -595,7 +595,10 @@ export function telaRomaneios(ctx, ...args) {
     })().catch(err => { consultas.delete(ean); throw err; }));
     return consultas.get(ean);
    };
-   $('#rom-scan').onclick = () => { try { consultas.clear(); abrirScannerEAN({input:codigo,descrever,onDetected:ean=>{ajustar();
+   // V140: a câmera também lê a etiqueta L (F1): vai direto, sem lote/validade, como no Enter do leitor.
+   $('#rom-scan').onclick = () => { try { consultas.clear(); abrirScannerEAN({input:codigo,descrever,etiquetas:true,onDetected:ean=>{ajustar();
+    if (modoDoCodigo(ean)==='F1'){ const p = $('#rom-produto'); if (p){ p.textContent = `${ean} · etiqueta (o Procfit identifica o produto)`; p.classList.remove('danger-text'); }
+     item.requestSubmit(); return; }
     descrever(ean).then(info => { if (codigo.value.trim() !== ean) return; const p = $('#rom-produto');
      p.textContent = `${ean} · ${info.texto || 'sem cadastro no site'}`; p.classList.toggle('danger-text', !!info.aviso); }).catch(() => {});
     item.elements.lote.focus();}}); } catch (e) { toast(e.message,true); } };
