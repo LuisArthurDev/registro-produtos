@@ -70,7 +70,7 @@ export function decifrarLogin(texto){
 const LOGIN_LIMPO = { login_pedido_em:null, login_usuario:null, login_mensagem:null, login_senha:null, login_senha_em:null };
 const recente = (quando, ms) => !!quando && Date.now() - Date.parse(quando) < ms;
 
-function estadoAgente(a){
+export function estadoAgente(a){
  if (!a) return { configurado:false, online:false, ultimo_contato:null, login:null };
  const ms = a.ultimo_contato ? Date.now() - Date.parse(a.ultimo_contato) : Infinity;
  const login = recente(a.login_pedido_em, LOGIN_PEDIDO_MS) ? { pedido_em:a.login_pedido_em, usuario:a.login_usuario || '',
@@ -79,7 +79,7 @@ function estadoAgente(a){
   fila_pausada:a.fila_pausada === true, fila_pausada_em:a.fila_pausada_em || null, bloqueio_desligado:a.bloqueio_desligado === true };
 }
 /** V117: antes da SQL 053 as colunas login_* não existem: lê sem elas para a aba continuar funcionando. V129: fila offline (SQL 058). */
-async function agenteDaLoja(loja){
+export async function agenteDaLoja(loja){
  const base = 'ultimo_contato,versao,login_pedido_em,login_usuario,login_mensagem,login_senha_em';
  try { return await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:base + ',fila_pausada,fila_pausada_em,bloqueio_desligado' }); }
  catch {}

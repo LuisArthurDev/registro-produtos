@@ -7,7 +7,7 @@
 import { bad, norm, db, rows, one } from './supabase.js';
 import { eanValido, dataValida } from './regras.js';
 import { audit } from './acesso.js';
-import { comEans, filaPausada } from './romaneios.js';   // ciclo de import ok: só é chamado em tempo de execução
+import { comEans, agenteDaLoja, estadoAgente } from './romaneios.js';   // ciclo de import ok: só é chamado em tempo de execução
 
 export const T_ATIVAS = ['localizar','escolher','aberta','finalizando','erro','importar'];
 export const ABAS_ESPECIAIS = ['Estoque','Termolabil','Psicotropicos','Antibioticos'];
@@ -94,10 +94,9 @@ async function rotaUsuario(req, actor, loja, pathname, body, query){
  if (pathname === '/romaneios/transf' && req.method === 'GET'){
   const lista = await rows('transf_conferencias', { loja_id:`eq.${loja}`, limpo_em:'is.null', order:'criado_em.desc', select:'*' }, 200, 1);
   const ativa = lista.find(c => T_ATIVAS.includes(c.situacao)) || null;
-  const [itens, ag, pausada] = await Promise.all([ativa ? itensDe(ativa.id) : [],
-   one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,versao' }).catch(() => null), filaPausada(loja).catch(() => false)]);
-  const agente = { configurado:!!ag, versao:ag?.versao || null, ultimo_contato:ag?.ultimo_contato || null,
-   online:!!ag?.ultimo_contato && Date.now() - Date.parse(ag.ultimo_contato) <= 20000, fila_pausada:pausada };
+  // Mesmo estado do programa do PC da aba Romaneios: online, fila offline e pedido de login do Procfit.
+  const [itens, ag] = await Promise.all([ativa ? itensDe(ativa.id) : [], agenteDaLoja(loja).catch(() => null)]);
+  const agente = estadoAgente(ag);
   // Ocorrências por abrir ficam no topo até alguém marcar "Ocorrência aberta".
   return { sucesso:true, agente, ativa:ativa ? { ...ativa, itens } : null, abas:ABAS_ESPECIAIS,
    ocorrencias:lista.filter(c => c.situacao === 'ocorrencia'),

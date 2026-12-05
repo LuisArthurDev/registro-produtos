@@ -27,6 +27,7 @@ export function telaTransferencia(ctx){
  const aba = n => n ? ABA_NOME[n] || n : 'Nenhuma aba';
  $('#content').innerHTML = header('Conferência de Transferência','Recebimento na loja: bipe os códigos; o programa do PC lança direto no Procfit (Conferencia de Transferência na Loja).','<span id="tr-agente"></span>')+
  `<div id="tr-root" class="rom-root">
+  <section class="card card-pad rom-card rom-login-card" id="tr-login" hidden></section>
   <section class="card card-pad rom-card" id="tr-ocorrencias" hidden></section>
   <section class="card card-pad rom-card" id="tr-ativa"></section>
   <section class="card card-pad rom-card">
@@ -84,6 +85,42 @@ export function telaTransferencia(ctx){
    : ` <button type="button" class="btn-outline rom-fila-btn" data-tr-fila="pausar">Pausar Conector</button>`;
   $('#tr-agente').innerHTML = status + fila;
  }
+ // O programa do PC abriu o Procfit e está na tela de login: pede usuário e senha aqui também (como na aba Romaneios;
+ // mesmo pedido, mesmas rotas — a senha vai só para o programa do PC e não fica guardada).
+ let chaveLogin = '';
+ function desenharLogin(){
+  const box = $('#tr-login'), l = dados?.agente?.login;
+  const chave = l ? `${l.pedido_em}|${l.mensagem || ''}|${l.enviado}` : '';
+  if (chave === chaveLogin) return;                                  // não redesenha (apagaria a senha sendo digitada)
+  chaveLogin = chave; box.hidden = !l;
+  if (!l){ box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="rom-head"><div><h2>🔒 O Procfit pediu login</h2>
+    <p class="footer-hint">O programa do PC abriu o Procfit e está na tela de login. Informe o usuário e a senha do Procfit: a senha vai só para o programa do PC e é apagada logo depois de usada.</p></div></div>
+   ${l.mensagem ? `<div class="notice warn">${H(l.mensagem)}</div>` : ''}
+   ${l.enviado ? '<p class="footer-hint"><strong>Enviado. O programa do PC está fazendo o login…</strong></p>' : ''}
+   <form id="tr-login-form" class="rom-form" autocomplete="off">
+    <label class="rom-field">Usuário do Procfit<input name="usuario" maxlength="60" required value="${H(l.usuario || '')}" autocomplete="off"></label>
+    <label class="rom-field">Senha do Procfit<input name="senha" type="password" maxlength="100" required autocomplete="new-password"></label>
+    <button class="primary rom-submit" type="submit">Entrar no Procfit</button>
+    <button class="btn-outline" type="button" id="tr-login-cancelar">Cancelar</button></form>`;
+  const f = $('#tr-login-form');
+  if (!l.usuario) f.elements.usuario.focus(); else f.elements.senha.focus();
+  f.onsubmit = async e => {
+   e.preventDefault(); if (!f.reportValidity()) return;
+   const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Enviando…';
+   try { await request('/romaneios/login',{method:'POST',body:{usuario:f.elements.usuario.value.trim(), senha:f.elements.senha.value}});
+    f.elements.senha.value = ''; toast('Login enviado ao programa do PC.'); }
+   catch (err) { toast(err.message,true); }
+   finally { btn.disabled = false; btn.textContent = 'Entrar no Procfit'; }
+   chaveLogin = ''; await carregar();
+  };
+  $('#tr-login-cancelar').onclick = async () => {
+   if (!await confirmDialog('Cancelar login','O programa do PC vai parar e avisar que o Procfit ficou sem login. Continuar?')) return;
+   try { await request('/romaneios/login/cancelar',{method:'POST',body:{}}); } catch (err) { toast(err.message,true); }
+   chaveLogin = ''; await carregar();
+  };
+ }
+
  $('#tr-agente').addEventListener('click', async e => {
   const b = e.target.closest('[data-tr-fila]'); if (!b) return;
   const pausar = b.dataset.trFila === 'pausar';
@@ -232,7 +269,7 @@ export function telaTransferencia(ctx){
   catch (e) { const b = $('#tr-ativa'); if (b){ b.innerHTML = `<div class="notice danger">${H(e.message)}</div>`; b.dataset.modo = ''; } return; }
   finally { ocupado = false; }
   if (!document.querySelector('#tr-root')) return;                   // saiu da tela durante a consulta
-  desenharAgente(); desenharOcorrencias(); desenharAtiva(); desenharHistorico();
+  desenharAgente(); desenharLogin(); desenharOcorrencias(); desenharAtiva(); desenharHistorico();
  }
  const acao = async (rota, body, ok) => { try { await request(rota,{method:'POST',body}); if (ok) toast(ok); } catch (e) { toast(e.message, true); } await carregar(); };
 
