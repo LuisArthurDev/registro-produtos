@@ -53,6 +53,16 @@ test('V145: "Conferir no PC" religa sozinho ao começar, pedir a finalização o
  assert.equal((api.match(/await religarBloqueio\(loja\);/g) || []).length, 4);   // + Ctrl+Enter no PC (V145)
 });
 
+test('V145: ocorrência da transferência exige e guarda o número (SQL 067)', () => {
+ assert.match(api, /if \(!numero\) throw bad\('Informe o número da ocorrência\.', 422\)/);
+ assert.match(api, /ocorrencia_numero:numero/);
+ const sql = readFileSync(new URL('../supabase/067_transf_ocorrencia_numero_v145.sql', import.meta.url), 'utf8');
+ assert.match(sql, /add column if not exists ocorrencia_numero text/);
+ const tela = readFileSync(new URL('../public/assets/telas/transferencia.js', import.meta.url), 'utf8');
+ assert.match(tela, /data-tr-oc-numero=/);
+ assert.match(tela, /\{id:oc\.dataset\.trOcorrencia, numero\}/);
+});
+
 test('V145: Ctrl+Enter no PC pede a finalização pela mesma regra do celular', () => {
  const rom = readFileSync(new URL('../api/_lib/romaneios.js', import.meta.url), 'utf8');
  assert.match(rom, /'\/romaneios\/finalizar' && req\.method === 'POST'\)\s*return pedirFinalizacao\(loja, await conferencia\(loja, body\.conferencia_id\), actor\)/);

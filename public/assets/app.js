@@ -40,8 +40,8 @@ import { telaHistoricoPaginado } from './telas/historicoPaginado.js';
 import { telaGeneric } from './telas/generic.js';
 import { telaTransferenciasPainel } from './telas/transferenciasPainel.js';
 import { telaPerdas } from './telas/perdas.js';
-import { telaRomaneios } from './telas/romaneios.js?v=139';
-import { telaTransferencia } from './telas/transferencia.js?v=144';
+import { telaRomaneios } from './telas/romaneios.js?v=146';
+import { telaTransferencia } from './telas/transferencia.js?v=145';
 import { lerArquivoRomaneios } from './romaneio-importacao.js';
 /* Registro de Validades — frontend unificado. Não armazene chaves administrativas aqui. */
 iniciarTabelasResponsivas();

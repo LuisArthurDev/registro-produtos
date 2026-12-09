@@ -55,7 +55,7 @@ export function telaTransferencia(ctx){
  function modalOcorrencia(c){
   $('#tr-dialog-titulo').textContent = `Romaneio ${c.romaneio}: divergência — abra uma ocorrência`;
   $('#tr-dialog-corpo').innerHTML = `<p>A conferência foi gravada no Procfit (Ctrl+G) com ${c.divergencias?.length || 0} produto(s) com diferença.
-   Abra a ocorrência e depois toque em <strong>Ocorrência aberta</strong> no quadro vermelho.</p>${tabelaDiverg(c.divergencias)}`;
+   ${c.aba_especial ? 'Os itens já foram lançados no mapa. ' : ''}Abra a ocorrência e depois digite o <strong>número da ocorrência</strong> no quadro vermelho e toque em <strong>Salvar nº da ocorrência</strong>.</p>${tabelaDiverg(c.divergencias)}`;
   const d = $('#tr-dialog'); if (!d.open) d.showModal();
  }
 
@@ -138,11 +138,17 @@ export function telaTransferencia(ctx){
 
  function desenharOcorrencias(){
   const lista = dados?.ocorrencias || [], box = $('#tr-ocorrencias');
+  // V145: a tela se atualiza sozinha; guarda o nº que está sendo digitado (e o cursor) antes de redesenhar.
+  const digitado = {}; box.querySelectorAll('[data-tr-oc-numero]').forEach(i => { digitado[i.dataset.trOcNumero] = i.value; });
+  const focado = document.activeElement?.dataset?.trOcNumero;
   box.hidden = !lista.length;
   box.innerHTML = lista.map(c => `<div class="notice danger"><div class="rom-head"><div><h2>Abrir ocorrência — romaneio ${H(c.romaneio)}</h2>
    <p class="footer-hint">Recebimento ${H(c.recebimento || '—')} · conferência Procfit ${H(c.procfit_conferencia || '—')} · gravada ${dtBR(c.finalizado_em)}</p></div>
-   <div class="rom-head-actions"><button type="button" class="primary" data-tr-ocorrencia="${H(c.id)}">Ocorrência aberta</button></div></div>
+   <div class="rom-head-actions"><input type="text" inputmode="numeric" maxlength="40" placeholder="Nº da ocorrência" aria-label="Número da ocorrência"
+    data-tr-oc-numero="${H(c.id)}" style="max-width:170px"><button type="button" class="primary" data-tr-ocorrencia="${H(c.id)}">Salvar nº da ocorrência</button></div></div>
    ${tabelaDiverg(c.divergencias)}${resultadoAba(c.aba_resultado)}</div>`).join('');
+  box.querySelectorAll('[data-tr-oc-numero]').forEach(i => { if (digitado[i.dataset.trOcNumero]) i.value = digitado[i.dataset.trOcNumero];
+   if (i.dataset.trOcNumero === focado){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } });
   // Modal uma vez por conferência (por aba do navegador).
   const nova = lista.find(c => !vistas.has(c.id));
   if (nova){ vistas.add(nova.id); sessionStorage.setItem('transf-ocorrencias-vistas', JSON.stringify([...vistas])); modalOcorrencia(nova); }
@@ -287,8 +293,11 @@ export function telaTransferencia(ctx){
  $('#tr-root').addEventListener('click', async e => {
   const c = dados?.ativa, t = e.target;
   const oc = t.closest('[data-tr-ocorrencia]');
-  if (oc){ if (!await confirmDialog('Ocorrência aberta','Confirma que a ocorrência desta divergência já foi aberta?')) return;
-   return acao('/romaneios/transf/ocorrencia',{id:oc.dataset.trOcorrencia},'Ocorrência registrada como aberta.'); }
+  if (oc){
+   const campo = $(`[data-tr-oc-numero="${oc.dataset.trOcorrencia}"]`), numero = (campo?.value || '').trim();
+   if (!numero){ toast('Digite o número da ocorrência.', true); campo?.focus(); return; }
+   if (!await confirmDialog('Ocorrência aberta',`Salvar a ocorrência nº ${numero} para este romaneio?`)) return;
+   return acao('/romaneios/transf/ocorrencia',{id:oc.dataset.trOcorrencia, numero},`Ocorrência nº ${numero} registrada.`); }
   if (t.closest('[data-tr-importar]') && c) return modalImportar(c, true);
   const esc = t.closest('[data-tr-escolher]');
   if (esc && c) return acao('/romaneios/transf/escolher',{id:c.id, recebimento:esc.dataset.trEscolher},'Recebimento escolhido: o programa do PC vai abrir no Procfit.');
@@ -316,7 +325,7 @@ export function telaTransferencia(ctx){
   const ver = t.closest('[data-tr-ver]');
   if (ver){ const h = (dados?.historico || []).find(x => x.id === ver.dataset.trVer); if (!h) return;
    $('#tr-detalhe').innerHTML = `<div class="notice"><h3>Romaneio ${H(h.romaneio)}</h3>${h.mensagem ? `<p>${H(h.mensagem)}</p>` : ''}
-    ${(h.divergencias || []).length ? tabelaDiverg(h.divergencias) : '<p>Sem divergência.</p>'}${h.ocorrencia_em ? `<p>Ocorrência aberta em ${dtBR(h.ocorrencia_em)}.</p>` : ''}${resultadoAba(h.aba_resultado)}
+    ${(h.divergencias || []).length ? tabelaDiverg(h.divergencias) : '<p>Sem divergência.</p>'}${h.ocorrencia_em ? `<p>Ocorrência ${h.ocorrencia_numero ? `nº <strong>${H(h.ocorrencia_numero)}</strong> ` : ''}aberta em ${dtBR(h.ocorrencia_em)}.</p>` : ''}${resultadoAba(h.aba_resultado)}
     ${(h.aba_lidos || []).length ? `<h4>Itens conferidos no Procfit</h4>${tabelaLidos(h.aba_lidos)}` : ''}</div>`; }
  });
  $('#tr-limpar').onclick = async () => { if (!await confirmDialog('Limpar histórico','Tirar da lista as conferências concluídas e canceladas?')) return; acao('/romaneios/transf/limpar',{},'Histórico limpo.'); };

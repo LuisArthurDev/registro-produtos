@@ -118,6 +118,22 @@ async function login(body,req) {
   await db('sessoes',{method:'POST',body:{token_hash:sha(token),usuario_id:user.id,expira_em:new Date(Date.now()+(manter?30*24:8)*3600000).toISOString(),manter_conectado:manter},prefer:'return=minimal'});
   return {sucesso:true,token,usuario:cleanUser(user)};
 }
+/** V146: confirma a senha (PIN) de login de quem já está logado, antes de uma ação sensível. Mesmo limite do login:
+ *  5 erros bloqueiam 15 minutos. Erro = 422 (401/403 fariam o site achar que a sessão caiu). */
+export async function confirmarSenha(actor,senha){
+  if(actor.bloqueado_ate && Date.parse(actor.bloqueado_ate)>Date.now())
+    throw bad('Senha temporariamente bloqueada por muitas tentativas. Tente de novo mais tarde.',429);
+  const pin=String(senha??'');
+  if(!/^\d{6,12}$/.test(pin)||!validarPin(pin,actor.pin_hash)){
+    const tentativas=(Number(actor.tentativas)||0)+1;
+    await db('usuarios',{method:'PATCH',params:{id:`eq.${actor.id}`},body:{
+      tentativas:tentativas>=5?0:tentativas,
+      bloqueado_ate:tentativas>=5?new Date(Date.now()+15*60000).toISOString():null
+    }});
+    throw bad(tentativas>=5?'Muitas tentativas. Aguarde 15 minutos.':'Senha incorreta.',tentativas>=5?429:422);
+  }
+  if(Number(actor.tentativas)) await db('usuarios',{method:'PATCH',params:{id:`eq.${actor.id}`},body:{tentativas:0,bloqueado_ate:null}});
+}
 // Alternar perfis na mesma conta: confirma o PIN atual para elevar uma sessão a Geral.
 // O navegador jamais determina qual ID ou loja ganha permissão.
 async function alternarModo(actor,sessao,body){

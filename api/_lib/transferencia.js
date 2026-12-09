@@ -207,8 +207,12 @@ async function rotaUsuario2(req, actor, loja, pathname, body){
  }
  if (pathname === '/romaneios/transf/ocorrencia' && req.method === 'POST'){
   const c = await conf(loja, body.id);
-  await mudar(loja, c.id, ['ocorrencia'], { situacao:'concluida', ocorrencia_em:agora(), ocorrencia_por:actor.id });
-  await audit(actor, 'transf_ocorrencia_aberta', { romaneio:c.romaneio });
+  // V145: o número da ocorrência é obrigatório.
+  const numero = norm(body.numero).slice(0, 40);
+  if (!numero) throw bad('Informe o número da ocorrência.', 422);
+  try { await mudar(loja, c.id, ['ocorrencia'], { situacao:'concluida', ocorrencia_em:agora(), ocorrencia_por:actor.id, ocorrencia_numero:numero }); }
+  catch (e) { if (/ocorrencia_numero/.test(String(e?.message || e?.detail || ''))) throw bad('Rode a SQL 067 (número da ocorrência) no Supabase.', 409); throw e; }
+  await audit(actor, 'transf_ocorrencia_aberta', { romaneio:c.romaneio, numero });
   return { sucesso:true };
  }
  if (pathname === '/romaneios/transf/importar' && req.method === 'POST'){   // romaneio já conferido no Procfit

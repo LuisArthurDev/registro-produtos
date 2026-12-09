@@ -5,7 +5,7 @@
 import { randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import { bad, norm, sha, db, rows, one, urlBase, secret } from './supabase.js';
 import { eanValido, dataValida } from './regras.js';
-import { audit } from './acesso.js';
+import { audit, confirmarSenha } from './acesso.js';
 import { transfUsuario, transfAgente, proximoTransfAgente, transfPainel, transfBipe, transfFinalizarPc } from './transferencia.js';   // V139
 
 export const ATIVAS = ['abrindo','aberta','finalizando','erro'];
@@ -338,6 +338,9 @@ const NOTA_COLS = 'id,situacao,romaneios,mensagem,criado_em,lancada_em,concluida
 const NOTA_COLS_RETIRADA = NOTA_COLS + ',deposito_faturamento,destino,destino_nome';
 // V129 (SQL 058): Motivo da NF-e lido no Procfit. Só "104-Lote processado" (processada) entra na Retirada e imprime.
 const NOTA_COLS_V129 = NOTA_COLS_RETIRADA + ',nfe_situacao,nfe_motivo,nfe_mensagem,nfe_verificada_em';
+// V146 (SQL 068): romaneio do Siga — nota feita fora do Procfit, só para a Retirada (sem documentos).
+const NOTA_COLS_V146 = NOTA_COLS_V129 + ',origem,nota_numero,volumes_siga';
+export const ehSiga = n => n?.origem === 'siga';
 export const NFE_ESPERA_MS = 60000;              // o PC verifica o Motivo ~1 min depois de gravar a nota
 /** Pede ao PC para ler o Motivo da NF-e (sem a SQL 058 só não marca). */
 async function nfeVerificar(loja, notaId, depoisMs = 0){
@@ -358,16 +361,21 @@ async function notasDaLoja(loja, extra = {}, limite = 10){
  // As mais recentes, até `limite` (rows() com 1 página dava 413 quando a loja chegava a `limite` notas).
  const buscar = select => db('romaneio_notas', { params:{ loja_id:`eq.${loja}`, order:'criado_em.desc', select, ...extra, limit:limite } });
  let r;
- try { r = await buscar(NOTA_COLS_V129); }
- catch (e0) {
-  if (e0.status !== 400) throw e0;
-  try { r = await buscar(NOTA_COLS_RETIRADA); }
-  catch (e) { if (e.status !== 400) throw e; r = await buscar(NOTA_COLS); }
+ try { r = await buscar(NOTA_COLS_V146); }
+ catch (e00) {
+  if (e00.status !== 400) throw e00;
+  try { r = await buscar(NOTA_COLS_V129); }
+  catch (e0) {
+   if (e0.status !== 400) throw e0;
+   try { r = await buscar(NOTA_COLS_RETIRADA); }
+   catch (e) { if (e.status !== 400) throw e; r = await buscar(NOTA_COLS); }
+  }
  }
  return Array.isArray(r) ? r : [];
 }
 /** Romaneios da nota com os volumes da conferência finalizada de cada um. */
 async function volumesDaNota(loja, nota){
+ if (ehSiga(nota)) return (nota.romaneios || []).map(r => ({ romaneio:String(r), volumes:Number(nota.volumes_siga || 0) }));
  const confs = await rows('romaneio_conferencias', { loja_id:`eq.${loja}`, nota_id:`eq.${nota.id}`, select:'romaneio,volumes' }, 500, 2);
  const vol = new Map(confs.map(c => [String(c.romaneio), Number(c.volumes || 0)]));
  return (nota.romaneios || []).map(r => ({ romaneio:String(r), volumes:vol.get(String(r)) || 0 }));
@@ -383,6 +391,8 @@ async function notaMudar(loja, notaId, de, para){
 // ---------------------------------------------------------------- V129: StandBy da NF-e e Imprimir documentos
 /** Depósito pronto para a Retirada e os documentos: nota gravada e NF-e com "104-Lote processado". */
 export const nfePronta = n => ['lancada','concluida'].includes(n?.situacao) && n?.nfe_situacao === 'processada';
+/** V146: entra na Retirada (Siga: sempre, já vem com a nota gerada). */
+export const retiradaPronta = n => ehSiga(n) ? n?.situacao === 'concluida' : nfePronta(n);
 const IMP_COLS = 'id,notas,impressora,situacao,mensagem,progresso,paginas,arquivo,criado_em,atualizado_em,feita_em';
 /* V130: Imprimir documentos em duas etapas. 1) o PC coleta no Procfit e junta tudo num PDF só (sobe para o Storage,
  * sem imprimir) → "pronta"; 2) a pessoa visualiza o PDF no site, escolhe a impressora e aperta Imprimir → o PC imprime.
@@ -447,6 +457,38 @@ async function limparPdfsVencidos(loja){
   body:{ arquivo:null, mensagem:'PDF apagado 24 h depois da impressão.', atualizado_em:agora() } });
  return velhos.length;
 }
+/** V146: nº da nota do Siga no formato 000.000.000 (aceita também só os 9 dígitos). */
+export function notaSiga(v){
+ const d = String(v ?? '').trim();
+ if (/^\d{3}\.\d{3}\.\d{3}$/.test(d)) return d;
+ if (/^\d{9}$/.test(d)) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}`;
+ return null;
+}
+/** V146: Romaneio do Siga. Confere a senha de login; o romaneio tem de ser novo no site. Vira uma nota já gerada
+ *  (concluída) que só aparece na Retirada e nunca gera documentos (sem NF-e para verificar, sem Imprimir documentos). */
+async function romaneioSiga(actor, loja, body){
+ const romaneio = norm(body?.romaneio).replace(/\D/g, '');
+ const nota = notaSiga(body?.nota);
+ const volumes = body?.volumes === undefined || body?.volumes === null || body?.volumes === '' ? null : Number(body.volumes);
+ if (!/^\d{1,15}$/.test(romaneio)) throw bad('Digite o número do romaneio.', 422);
+ if (!nota) throw bad('Digite o número da nota no formato 000.000.000.', 422);
+ if (volumes !== null && !(Number.isInteger(volumes) && volumes >= 0 && volumes <= 9999)) throw bad('Volumes: digite um número de 0 a 9999.', 422);
+ await confirmarSenha(actor, body?.senha);
+ // Romaneio novo: não pode já estar no site (conferência ou nota).
+ const conf = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, romaneio:`eq.${romaneio}`, limpo_em:'is.null',
+  situacao:'not.in.(cancelada)', select:'id,situacao' });
+ if (conf) throw bad(`O romaneio ${romaneio} já está no site (conferência ${conf.situacao}). O do Siga tem de ser um romaneio novo.`, 409);
+ const ja = await one('romaneio_notas', { loja_id:`eq.${loja}`, romaneios:`cs.{${romaneio}}`, situacao:'not.in.(cancelada,apagada)', select:'id' });
+ if (ja) throw bad(`O romaneio ${romaneio} já está numa nota do site. O do Siga tem de ser um romaneio novo.`, 409);
+ let r;
+ try { r = (await db('romaneio_notas', { method:'POST', prefer:'return=representation', body:{ loja_id:loja, romaneios:[romaneio],
+  situacao:'concluida', origem:'siga', nota_numero:nota, volumes_siga:volumes, criado_por:actor.id, lancada_em:agora(), concluida_em:agora(),
+  mensagem:`Romaneio do Siga: nota ${nota} já gerada no Siga.` } }))[0]; }
+ catch (e) { if (e.status === 400) throw bad('Rode a SQL 068 (Romaneio do Siga) no Supabase.', 409); throw e; }
+ await audit(actor, 'romaneio_siga', { romaneio, nota, volumes });
+ return { sucesso:true, nota:r };
+}
+
 async function impressaoPedir(actor, loja, body){
  const ids = body?.notas;
  if (!Array.isArray(ids) || !ids.length || ids.length > 100) throw bad('Escolha de 1 a 100 Depósitos de Faturamento.', 422);
@@ -454,6 +496,8 @@ async function impressaoPedir(actor, loja, body){
  // V130: aqui o PC só coleta e junta; a impressora é escolhida depois de visualizar o PDF.
  const notas = await notasDaLoja(loja, { id:`in.(${lista.join(',')})` }, 100);
  if (notas.length !== lista.length) throw bad('Algum Depósito de Faturamento não foi encontrado nesta loja. Atualize a tela.', 404);
+ const siga = notas.find(ehSiga);
+ if (siga) throw bad(`O romaneio ${(siga.romaneios || []).join(', ')} é do Siga (nota ${siga.nota_numero || '—'}): ele não gera documentos. Desmarque-o.`, 409);
  const ruim = notas.find(n => !nfePronta(n));
  if (ruim) throw bad(`O Depósito de Faturamento${ruim.deposito_faturamento ? ' ' + ruim.deposito_faturamento : ''} está em StandBy `
   + '(NF-e sem "104-Lote processado"): não dá para imprimir os documentos.', 409);
@@ -545,7 +589,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
    buscar(cols + ',editar_procfit,editado_em,ajuste,ajuste_situacao,ajuste_mensagem,ajuste_pedido_em,ajuste_feito_em')
     .catch(e => { if (e.status !== 400) throw e; return buscar(cols); }),
    agenteDaLoja(loja),
-   notasDaLoja(loja)
+   notasDaLoja(loja, {}, 30).then(l => l.filter(n => !ehSiga(n)).slice(0, 10))   // V146: Siga só aparece na Retirada
   ]);
   const ativa = lista.find(c => ATIVAS.includes(c.situacao)) || null;
   const [itens, importadoAtiva] = ativa ? await Promise.all([itensDe(ativa.id), comEans(ativa.importado)]) : [[], null];
@@ -612,7 +656,8 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
     deposito_faturamento:n.deposito_faturamento || null, destino:n.destino || null, destino_nome:n.destino_nome || null,
     romaneios:linhas.length, volumes:linhas.reduce((s, l) => s + l.volumes, 0), minha:n.criado_por === actor.id,
     nfe_situacao:n.nfe_situacao || null, nfe_motivo:n.nfe_motivo || null, nfe_mensagem:n.nfe_mensagem || null,
-    nfe_verificada_em:n.nfe_verificada_em || null, pronta:nfePronta(n) };
+    nfe_verificada_em:n.nfe_verificada_em || null, pronta:retiradaPronta(n),
+    siga:ehSiga(n), nota_numero:n.nota_numero || null, documentos:!ehSiga(n) && nfePronta(n) };
   }));
   return { sucesso:true, retiradas:lista, impressoes, guarda_horas:GUARDA_MS / 3600000,
    impressoras:Array.isArray(agente?.impressoras) ? agente.impressoras : [], impressora_padrao:agente?.impressora_padrao || null };
@@ -624,7 +669,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   if (!ids.length || ids.length > 100) throw bad('Escolha de 1 a 100 Depósitos de Faturamento.', 422);
   const notas = await notasDaLoja(loja, { id:`in.(${ids.map(x => id(x, 'Nota')).join(',')})` }, 100);
   if (notas.length !== ids.length) throw bad('Algum Depósito de Faturamento não foi encontrado nesta loja. Atualize a tela.', 404);
-  const ruim = notas.find(n => !nfePronta(n));
+  const ruim = notas.find(n => !retiradaPronta(n));
   if (ruim) throw bad(`O Depósito de Faturamento${ruim.deposito_faturamento ? ' ' + ruim.deposito_faturamento : ''} está em StandBy `
    + '(NF-e sem "104-Lote processado"): não entra na retirada.', 409);
   notas.sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)));
@@ -638,10 +683,13 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
    destino:ultimo.destino || null, destino_nome:ultimo.destino_nome || null,
    linhas, total:linhas.reduce((s, l) => s + l.volumes, 0) } };
  }
+ // V146: Romaneio do Siga — confirma a senha de login e registra como nota já gerada (só Retirada, sem documentos).
+ if (pathname === '/romaneios/siga' && req.method === 'POST') return romaneioSiga(actor, loja, body);
  // V129: ler de novo o Motivo da NF-e no Procfit (Depósito em StandBy ou ainda não verificado).
  if (pathname === '/romaneios/notas/verificar' && req.method === 'POST'){
-  const n = await one('romaneio_notas', { id:`eq.${id(body.id,'Depósito')}`, loja_id:`eq.${loja}`, select:'id,situacao' });
+  const n = (await notasDaLoja(loja, { id:`eq.${id(body.id,'Depósito')}` }, 1))[0];
   if (!n || !['lancada','concluida'].includes(n.situacao)) throw bad('Depósito de Faturamento não encontrado. Atualize a tela.', 404);
+  if (ehSiga(n)) throw bad('Romaneio do Siga: a nota já foi gerada no Siga, não há NF-e para verificar no Procfit.', 409);
   try { await db('romaneio_notas', { method:'PATCH', params:{ id:`eq.${n.id}`, loja_id:`eq.${loja}` },
    body:{ nfe_situacao:'verificar', nfe_mensagem:null, nfe_verificar_em:agora() } }); }
   catch (e) { throw sql058(e); }
