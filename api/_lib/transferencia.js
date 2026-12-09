@@ -302,6 +302,19 @@ export async function transfPainel(loja){
    itens:await itensDe(c.id) };
  } catch (e) { if (semTabela(e)) return null; throw e; }
 }
+/** V145: Ctrl+Enter no teclado do PC = Finalizar a Conferência de Transferência em andamento (null = nenhuma). */
+export async function transfFinalizarPc(loja){
+ let c;
+ try { c = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, order:'criado_em.asc' }); }
+ catch (e) { if (semTabela(e)) return null; throw e; }
+ if (!c) return null;
+ if (c.situacao === 'finalizando') throw bad('A finalização já foi pedida: o programa do PC grava assim que lançar os códigos.', 409);
+ if (c.situacao === 'erro') throw bad('A conferência está parada por um erro: toque em Retomar no site antes de finalizar.', 409);
+ if (c.situacao !== 'aberta') throw bad('A conferência ainda não está aberta no Procfit.', 409);
+ await mudar(loja, c.id, ['aberta'], { situacao:'finalizando', finalizar_pedido_em:agora(), mensagem:null });
+ await religarBloqueio(loja);
+ return { sucesso:true, tipo:'transf', romaneio:c.romaneio };
+}
 /** V144: código do leitor do PC (capturado pelo conector com o PC bloqueado) → 1 unidade, como um bipe do celular. */
 export async function transfBipe(loja, codigo){
  const c = await transfRecebendo(loja);

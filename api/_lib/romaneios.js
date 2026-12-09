@@ -6,7 +6,7 @@ import { randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:
 import { bad, norm, sha, db, rows, one, urlBase, secret } from './supabase.js';
 import { eanValido, dataValida } from './regras.js';
 import { audit } from './acesso.js';
-import { transfUsuario, transfAgente, proximoTransfAgente, transfPainel, transfBipe } from './transferencia.js';   // V139
+import { transfUsuario, transfAgente, proximoTransfAgente, transfPainel, transfBipe, transfFinalizarPc } from './transferencia.js';   // V139
 
 export const ATIVAS = ['abrindo','aberta','finalizando','erro'];
 const FEITAS = ['finalizada','divergencia','cancelada'];
@@ -778,8 +778,13 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   return { sucesso:true, item:r[0], retomada:await retomarSeParada(loja, c.id) };
  }
 
- if (pathname === '/romaneios/finalizar' && req.method === 'POST'){
-  const c = await conferencia(loja, body.conferencia_id);
+ if (pathname === '/romaneios/finalizar' && req.method === 'POST')
+  return pedirFinalizacao(loja, await conferencia(loja, body.conferencia_id), actor);
+ return romaneiosUsuario2(req, actor, loja, pathname, body, query);
+}
+
+/** Pedido de finalização (celular ou, V145, Ctrl+Enter no PC pelo conector — actor null). */
+async function pedirFinalizacao(loja, c, actor){
   // V118: na fila ou abrindo, a finalização fica pedida: o programa finaliza logo depois de abrir e lançar os itens.
   // V143: finalização já pedida → diz o que está segurando (antes: "A conferência não está aberta.").
   if (c.finalizar_pedido_em || c.situacao === 'finalizando'){
@@ -797,9 +802,12 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
    throw bad('Registre pelo menos um item antes de finalizar.', 422);
   const quando = agora();
   await mudar(loja, c.id, [c.situacao], c.situacao === 'aberta' ? { situacao:'finalizando', finalizar_pedido_em:quando } : { finalizar_pedido_em:quando });
-  await audit(actor, 'romaneio_finalizar_pedido', { romaneio:c.romaneio, antecipado:c.situacao !== 'aberta' }); await religarBloqueio(loja);
+  if (actor) await audit(actor, 'romaneio_finalizar_pedido', { romaneio:c.romaneio, antecipado:c.situacao !== 'aberta' });
+  await religarBloqueio(loja);
   return { sucesso:true, antecipado:c.situacao !== 'aberta' };
- }
+}
+
+async function romaneiosUsuario2(req, actor, loja, pathname, body, query){
 
  // V128: corrigir um romaneio com Diverg. → volta a ser conferido. O programa do PC abre a conferência que já existe
  // no Procfit (lupa → Consulta pelo romaneio → dois cliques → lápis amarelo → 6 TABs) e daí em diante é igual a uma conferência nova.
@@ -1186,6 +1194,14 @@ export async function romaneiosAgente(req, pathname, body){
  }
  // V144: leitor do PC na Conferência de Transferência: cada bipe = 1 unidade (como o celular).
  if (pathname === '/agente/romaneios/transf-bipe' && req.method === 'POST') return transfBipe(loja, body?.codigo);
+ // V145: Ctrl+Enter no teclado do PC = Finalizar (a Conferência de Romaneio em andamento; senão a de Transferência).
+ if (pathname === '/agente/romaneios/finalizar-pc' && req.method === 'POST'){
+  const c = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${ATIVAS.join(',')})`, order:'criado_em.asc' });
+  if (c) return { ...(await pedirFinalizacao(loja, c, null)), tipo:'romaneio', romaneio:c.romaneio };
+  const t = await transfFinalizarPc(loja);
+  if (t) return t;
+  throw bad('Nenhuma conferência em andamento para finalizar.', 409);
+ }
  // V143: janelinha do conector — romaneio aberto, lista importada e itens bipados.
  if (pathname === '/agente/romaneios/painel' && req.method === 'GET'){
   const c = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${ATIVAS.join(',')})`, order:'criado_em.asc' });

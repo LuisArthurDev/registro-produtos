@@ -50,7 +50,15 @@ test('V145: "Conferir no PC" religa sozinho ao começar, pedir a finalização o
  const rom = readFileSync(new URL('../api/_lib/romaneios.js', import.meta.url), 'utf8');
  assert.match(rom, /export async function religarBloqueio\(loja\)/);
  assert.equal((rom.match(/await religarBloqueio\(loja\);/g) || []).length, 6);
- assert.equal((api.match(/await religarBloqueio\(loja\);/g) || []).length, 3);
+ assert.equal((api.match(/await religarBloqueio\(loja\);/g) || []).length, 4);   // + Ctrl+Enter no PC (V145)
+});
+
+test('V145: Ctrl+Enter no PC pede a finalização pela mesma regra do celular', () => {
+ const rom = readFileSync(new URL('../api/_lib/romaneios.js', import.meta.url), 'utf8');
+ assert.match(rom, /'\/romaneios\/finalizar' && req\.method === 'POST'\)\s*return pedirFinalizacao\(loja, await conferencia\(loja, body\.conferencia_id\), actor\)/);
+ assert.match(rom, /'\/agente\/romaneios\/finalizar-pc' && req\.method === 'POST'/);
+ assert.match(rom, /return \{ \.\.\.\(await pedirFinalizacao\(loja, c, null\)\), tipo:'romaneio'/);
+ assert.match(api, /export async function transfFinalizarPc\(loja\)/);
 });
 
 test('V144: etapa sincronizar no agente e botão "Conferir no PC" na tela', () => {
