@@ -50,7 +50,8 @@ test('V139: próxima ação do PC — localizar → códigos pendentes → final
  assert.equal(r.acao, 'transf_item'); assert.equal(r.item.codigo, 'L0001561463'); assert.equal(r.transf.procfit_conferencia, '3149733');
  assert.equal(proximaTransf({ ...base, situacao:'finalizando' }, itens).acao, 'transf_item');   // pendentes antes do fim
  assert.equal(proximaTransf({ ...base, situacao:'finalizando' }, [itens[1]]).acao, 'transf_finalizar');
- assert.equal(proximaTransf({ ...base, situacao:'finalizando' }, [{ ...itens[0], situacao:'erro' }]).acao, 'nada');
+ // V153: código com erro (pulado pelo Procfit) não impede mais a finalização.
+ assert.equal(proximaTransf({ ...base, situacao:'finalizando' }, [{ ...itens[0], situacao:'erro' }]).acao, 'transf_finalizar');
  assert.equal(proximaTransf({ ...base, situacao:'erro', mensagem:'x' }, []).pausado, true);
 });
 

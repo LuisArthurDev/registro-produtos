@@ -187,6 +187,11 @@ export async function gravarTransfItem(loja, c, codigoBruto, criadoPor){
 
 async function rotaUsuario2(req, actor, loja, pathname, body){
  if (pathname === '/romaneios/transf/reenviar' && req.method === 'POST'){
+  // V153: depois de pedir a finalização o código com erro fica de fora (não volta para a fila).
+  const it = await one('transf_itens', { id:`eq.${id(body.id,'Item')}`, loja_id:`eq.${loja}`, select:'conferencia_id' });
+  const cf = it && await one('transf_conferencias', { id:`eq.${it.conferencia_id}`, loja_id:`eq.${loja}`, select:'situacao,finalizar_pedido_em' });
+  if (cf && (cf.finalizar_pedido_em || !['localizar','aberta','erro'].includes(cf.situacao)))
+   throw bad('A finalização já foi pedida: este código ficou de fora. Se precisar, lance direto no Procfit.', 409);
   const r = await db('transf_itens', { method:'PATCH', prefer:'return=representation',
    params:{ id:`eq.${id(body.id,'Item')}`, loja_id:`eq.${loja}`, situacao:'eq.erro' }, body:{ situacao:'pendente', mensagem:null } });
   if (!r?.length) throw bad('O código não está com erro.', 409);
@@ -298,7 +303,9 @@ function proximaTransfAcao(c, itens){
  const pend = itens.filter(i => i.situacao === 'pendente').sort((a, b) => a.seq - b.seq)[0];
  // codigo_interno: se o Procfit recusar o EAN (ex.: "produto não está no romaneio"), o PC tenta pelo código interno.
  if (pend) return { acao:'transf_item', ativa:true, transf:t, item:{ id:pend.id, seq:pend.seq, codigo:pend.codigo, codigo_interno:pend.codigo_interno || null } };
- if (c.situacao === 'finalizando' && !itens.some(i => i.situacao === 'erro')) return { acao:'transf_finalizar', ativa:true, transf:t };
+ // V153: código recusado pelo Procfit (Erro = pulado) não impede a finalização: ele fica de fora e o
+ // Divergências Romaneio mostra a diferença.
+ if (c.situacao === 'finalizando') return { acao:'transf_finalizar', ativa:true, transf:t };
  return { acao:'nada', ativa:true, transf:true };
 }
 
