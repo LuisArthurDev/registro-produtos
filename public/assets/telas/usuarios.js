@@ -1,6 +1,26 @@
 /* Tela "usuarios" — separada de app.js na V93, com o código da tela INALTERADO.
  * As dependências chegam do app.js por parâmetro (mesmo padrão de organizacao-secoes.js e visualizacao.js).
  * Lista gerada por análise de escopo: só constantes e funções do app.js, nunca variáveis mutáveis. */
+/* V144: troca de mapas. Mesma chave do SQL 066: lower(btrim(...)). */
+export const chaveTroca = v => String(v ?? '').trim().toLowerCase();
+/** Seções e grupos presentes nos mapas dos dois (itens e unidades de cada um). */
+export function classesTroca(registros){
+ const juntar = campo => { const m = new Map();
+  for (const r of registros || []){ const k = chaveTroca(r[campo]); if (!k) continue;
+   const x = m.get(k) || { nome:String(r[campo]).trim(), a:{ itens:0, un:0 }, b:{ itens:0, un:0 } };
+   const lado = r.dono === 'a' ? x.a : x.b; lado.itens++; lado.un += Number(r.quantidade) || 0; m.set(k, x); }
+  return [...m.values()].sort((p, q) => p.nome.localeCompare(q.nome, 'pt-BR')); };
+ return { secoes:juntar('secao'), grupos:juntar('grupo') };
+}
+/** O que cada um recebe com a escolha atual (seção OU grupo marcado; mapa inteiro = tudo). */
+export function resumoTroca(registros, { todo, secoes = [], grupos = [] }){
+ const s = new Set(secoes.map(chaveTroca)), g = new Set(grupos.map(chaveTroca));
+ const vai = (registros || []).filter(r => todo || s.has(chaveTroca(r.secao)) || g.has(chaveTroca(r.grupo)));
+ const de = d => vai.filter(r => r.dono === d);
+ const un = l => l.reduce((t, r) => t + (Number(r.quantidade) || 0), 0);
+ return { deA:de('a').length, deB:de('b').length, unA:un(de('a')), unB:un(de('b')) };
+}
+
 export function telaUsuarios(ctx, ...args) {
   const { $, H, abrirAtribuicaoPorSecao, confirmDialog, dataBR, dtBR, empty, getMaps, header, isAdmin, openPinReset, pill, printableTable, renderRoute, request, state, table, toast } = ctx;
 async function usuarios(){
@@ -22,7 +42,7 @@ async function usuarios(){
  const semResponsavel=mapasAtivos.filter(x=>x.tipo_mapa==='funcionario'&&!x.funcionario_id&&x.mapa_nome==='Sem responsável').length;
  const opUsuario=u=>`<option value="${H(u.id)}">${H(u.nome)}${u.ativo?'':' (inativo)'}</option>`;
  $('#content').innerHTML=header('Funcionários','Edite nomes, transfira lançamentos de qualquer mês e organize as seções sem alterar mapas operacionais.',
- '<button class="primary" id="staff-move-open" type="button">Transferir lançamentos</button><button class="btn-outline" id="staff-sug-secoes" type="button" data-icon-keep-label>Sugestões sem responsável</button>')+
+ '<button class="primary" id="staff-move-open" type="button">Transferir lançamentos</button><button class="btn-outline" id="staff-swap-open" type="button" data-icon-keep-label>Trocar mapas</button><button class="btn-outline" id="staff-sug-secoes" type="button" data-icon-keep-label>Sugestões sem responsável</button>')+
  `<section class="card card-pad"><div class="filter-row"><input id="staff-search" class="wide" placeholder="Buscar funcionário"><select id="staff-filter"><option value="">Todos</option><option value="ativo">Ativos</option><option value="inativo">Inativos</option><option value="com">Com lançamentos</option><option value="sem">Sem lançamentos</option></select><button class="btn-outline" id="staff-print" type="button">Imprimir</button></div>
  <p id="staff-total" class="footer-hint"></p><div class="notice" style="margin-bottom:14px"><strong>Lançamentos sem responsável:</strong> ${semResponsavel}. Utilize <strong>Transferir lançamentos</strong> para atribuí-los a um novo funcionário.</div><p id="staff-ciclo" class="footer-hint">${ciclo?.inicio?`<strong>Mapa do ciclo:</strong> ${dataBR(ciclo.inicio)} a ${dataBR(ciclo.fim)}. Quando o funcionário sinalizar que terminou, use <strong>Aceitar</strong> ou <strong>Recusar</strong>; também é possível <strong>Concluir mapa</strong> direto.${aguardandoAceite?` <strong class="ciclo-aguardando">${aguardandoAceite} mapa(s) aguardando seu aceite.</strong>`:''}`:`Mapa do ciclo indisponível: ${H(ciclo?.erro||'sem resposta do servidor')}.`}</p><div id="staff-list"></div></section>
  <section class="card card-pad secondary-card"><h2>Adicionar funcionário</h2><form id="user-form" class="form-grid"><label>Nome<input name="nome" maxlength="120" required></label><label>Matrícula (opcional)<input name="matricula" inputmode="numeric" pattern="[0-9]{1,20}" placeholder="0154575"></label><label>PIN inicial<input required type="password" name="pin" inputmode="numeric" pattern="[0-9]{6,12}" autocomplete="new-password"></label><div class="form-actions"><button class="primary">Cadastrar funcionário</button></div></form></section>
@@ -41,7 +61,16 @@ async function usuarios(){
  <label class="checkbox-label"><input id="staff-move-all" type="checkbox">Transferir <strong>todos</strong> os lançamentos filtrados por mês, seção ou grupo (mesmo os que não aparecem na prévia)</label>
  <div class="staff-move-items" id="staff-move-items"></div>
  <p id="staff-move-error" role="alert" class="error-note" hidden></p>
- <div class="dialog-actions"><button class="btn-outline" type="button" data-close-staff>Cancelar</button><button class="primary" id="staff-move-confirm" type="button">Transferir selecionados</button></div></div></dialog>`;
+ <div class="dialog-actions"><button class="btn-outline" type="button" data-close-staff>Cancelar</button><button class="primary" id="staff-move-confirm" type="button">Transferir selecionados</button></div></div></dialog>
+ <dialog id="staff-swap-dialog" class="dialog operational-dialog staff-move-dialog"><div class="dialog-inner"><h2>Trocar mapas entre funcionários</h2><p class="footer-hint">Troca definitiva de seções: o que é do primeiro vai para o segundo e o que é do segundo vai para o primeiro, ao mesmo tempo. Quantidade, lote, validade e mês não mudam.</p>
+ <div class="form-grid"><label>Funcionário X<select id="staff-swap-a"><option value="">Escolha</option>${ativos.map(opUsuario).join('')}</select></label>
+ <label>Funcionário Y<select id="staff-swap-b"><option value="">Escolha</option>${ativos.map(opUsuario).join('')}</select></label>
+ <label>O que trocar<select id="staff-swap-mode"><option value="todo">O mapa inteiro</option><option value="partes">Só algumas seções / grupos</option></select></label></div>
+ <label class="checkbox-label"><input id="staff-swap-board" type="checkbox" checked>Trocar também no quadro <strong>Seções por Grupo</strong> (no mapa inteiro: todos os grupos dos dois; por partes: os grupos marcados)</label>
+ <p id="staff-swap-summary" class="footer-hint" role="status">Escolha os dois funcionários.</p>
+ <div id="staff-swap-items"></div>
+ <p id="staff-swap-error" role="alert" class="error-note" hidden></p>
+ <div class="dialog-actions"><button class="btn-outline" type="button" data-close-staff>Cancelar</button><button class="primary" id="staff-swap-confirm" type="button">Trocar</button></div></div></dialog>`;
  const render=()=>{const q=$('#staff-search').value.toLowerCase().trim(),f=$('#staff-filter').value;
   const filtrados=usuarios.filter(u=>u.nome.toLowerCase().includes(q)&&(f==='ativo'?u.ativo:f==='inativo'?!u.ativo:f==='com'?quantidadeUsuario(u)>0:f==='sem'?quantidadeUsuario(u)===0:true));
   $('#staff-total').textContent=`${filtrados.length} funcionário(s) · ${usuarios.length} conta(s) cadastrada(s) nesta loja.`;
@@ -63,7 +92,7 @@ async function usuarios(){
         +botaoCiclo('negar',u.id,'Recusar','Recusar a sinalização: o funcionário é avisado para revisar o mapa');
     return botaoCiclo('concluir',u.id,'Concluir mapa','Marcar o mapa deste funcionário como finalizado no ciclo atual');
   };
-  $('#staff-list').innerHTML=table(['Funcionário','Matrícula','Loja','Lançamentos','Mapa do ciclo','Situação','Celular próprio','Ações'],filtrados.map(u=>`<tr><td>${H(u.nome)}</td><td>${H(u.matricula||'—')}</td><td>${H(u.loja_id)}</td><td>${quantidadeUsuario(u)}</td><td>${situacaoCiclo(u)}</td><td>${pill(u.ativo?'Ativo':'Inativo',u.ativo?'green':'red')}</td><td>${H(u.celular_proprio?'Sim':'Não')}</td><td class="row-actions" data-acoes-visiveis="0">${acaoCiclo(u)}<button class="action-link" data-staff-matricula="${H(u.id)}">Matrícula</button><button class="action-link" data-staff-rename="${H(u.id)}">Editar nome</button><button class="action-link" data-staff-move="${H(u.id)}">Transferir lançamentos</button><button class="action-link danger-text" data-staff-delete="${H(u.id)}">Excluir</button><button class="action-link" data-user="${H(u.id)}" data-flag="ativo">${u.ativo?'Inativar':'Ativar'}</button><button class="action-link" data-user="${H(u.id)}" data-flag="celular_proprio">${u.celular_proprio?'Bloquear':'Permitir'} celular</button><button class="action-link" data-pin="${H(u.id)}">Redefinir PIN</button></td></tr>`));};
+  $('#staff-list').innerHTML=table(['Funcionário','Matrícula','Loja','Lançamentos','Mapa do ciclo','Situação','Celular próprio','Ações'],filtrados.map(u=>`<tr><td>${H(u.nome)}</td><td>${H(u.matricula||'—')}</td><td>${H(u.loja_id)}</td><td>${quantidadeUsuario(u)}</td><td>${situacaoCiclo(u)}</td><td>${pill(u.ativo?'Ativo':'Inativo',u.ativo?'green':'red')}</td><td>${H(u.celular_proprio?'Sim':'Não')}</td><td class="row-actions" data-acoes-visiveis="0">${acaoCiclo(u)}<button class="action-link" data-staff-matricula="${H(u.id)}">Matrícula</button><button class="action-link" data-staff-rename="${H(u.id)}">Editar nome</button><button class="action-link" data-staff-move="${H(u.id)}">Transferir lançamentos</button>${u.ativo?`<button class="action-link" data-staff-swap="${H(u.id)}">Trocar mapa</button>`:''}<button class="action-link danger-text" data-staff-delete="${H(u.id)}">Excluir</button><button class="action-link" data-user="${H(u.id)}" data-flag="ativo">${u.ativo?'Inativar':'Ativar'}</button><button class="action-link" data-user="${H(u.id)}" data-flag="celular_proprio">${u.celular_proprio?'Bloquear':'Permitir'} celular</button><button class="action-link" data-pin="${H(u.id)}">Redefinir PIN</button></td></tr>`));};
  $('#staff-search').oninput=render;$('#staff-filter').onchange=render;render();
  $('#staff-print').onclick=()=>printableTable('#staff-list',()=>$('#staff-list').innerHTML);
  document.querySelectorAll('[data-close-staff]').forEach(x=>x.onclick=()=>x.closest('dialog').close());
@@ -137,6 +166,52 @@ async function usuarios(){
   }catch(err){$('#staff-move-error').textContent=err.message;$('#staff-move-error').hidden=false;}
   finally{btn.disabled=false;}
  };
+ // V144: trocar mapas entre dois funcionários (mapa inteiro ou por seção/grupo).
+ const swapDlg=$('#staff-swap-dialog'),swapA=$('#staff-swap-a'),swapB=$('#staff-swap-b'),swapModo=$('#staff-swap-mode');
+ let swapRegs=[],swapChave='';const swapSec=new Set(),swapGru=new Set();
+ const nomeDe=id=>usuarios.find(u=>u.id===id)?.nome||'?';
+ const swapErro=msg=>{$('#staff-swap-error').textContent=msg||'';$('#staff-swap-error').hidden=!msg;};
+ function abrirTroca(usuario=null){swapA.value=usuario?.id||'';swapB.value='';swapModo.value='todo';$('#staff-swap-board').checked=true;
+  swapRegs=[];swapChave='';swapSec.clear();swapGru.clear();swapErro('');desenharTroca();swapDlg.showModal();}
+ async function consultarTroca(){
+  const a=swapA.value,b=swapB.value;swapErro('');
+  if(!a||!b||a===b){swapRegs=[];swapChave='';desenharTroca();return;}
+  const chave=a+'|'+b;$('#staff-swap-summary').textContent='Consultando os mapas dos dois…';
+  try{const r=await request('/usuarios/troca-mapas?a='+encodeURIComponent(a)+'&b='+encodeURIComponent(b));
+   if(swapA.value+'|'+swapB.value!==chave)return;                    // trocou a escolha durante a consulta
+   swapRegs=r.registros||[];swapChave=chave;swapSec.clear();swapGru.clear();}
+  catch(err){swapRegs=[];swapChave='';swapErro(err.message);}
+  desenharTroca();
+ }
+ function desenharTroca(){
+  const a=swapA.value,b=swapB.value,partes=swapModo.value==='partes',pronto=!!swapChave&&swapChave===a+'|'+b;
+  const box=$('#staff-swap-items'),btn=$('#staff-swap-confirm');
+  if(!pronto){box.innerHTML='';$('#staff-swap-summary').textContent=a&&b&&a===b?'Escolha dois funcionários diferentes.':'Escolha os dois funcionários.';btn.disabled=true;btn.textContent='Trocar';return;}
+  const nA=nomeDe(a),nB=nomeDe(b),{secoes,grupos}=classesTroca(swapRegs);
+  const lista=(titulo,itens,marcados,tipo)=>`<h3>${titulo}</h3>`+(itens.length?itens.map(x=>`<label class="staff-move-item"><input type="checkbox" data-swap-${tipo}="${H(x.nome)}" ${marcados.has(chaveTroca(x.nome))?'checked':''}><span><strong>${H(x.nome)}</strong><small>${H(nA)}: ${x.a.itens} item(ns), ${x.a.un} un. · ${H(nB)}: ${x.b.itens} item(ns), ${x.b.un} un.</small></span></label>`).join(''):empty('Nada nos mapas dos dois.'));
+  box.innerHTML=partes?`<p class="footer-hint">Marque as seções e/ou os grupos que trocam de dono. Um item entra se a seção <strong>ou</strong> o grupo dele estiver marcado.</p>${lista('Seções',secoes,swapSec,'sec')}${lista('Grupos',grupos,swapGru,'gru')}`:'';
+  const r=resumoTroca(swapRegs,{todo:!partes,secoes:[...swapSec],grupos:[...swapGru]});
+  $('#staff-swap-summary').innerHTML=`<strong>${H(nB)}</strong> recebe ${r.deA} lançamento(s) (${r.unA} un.) de ${H(nA)} · <strong>${H(nA)}</strong> recebe ${r.deB} lançamento(s) (${r.unB} un.) de ${H(nB)}.`;
+  btn.disabled=partes&&!swapSec.size&&!swapGru.size;
+  btn.textContent=`Trocar (${r.deA+r.deB} lançamento(s))`;
+ }
+ swapA.onchange=consultarTroca;swapB.onchange=consultarTroca;swapModo.onchange=desenharTroca;
+ $('#staff-swap-items').onchange=e=>{const s=e.target.closest('[data-swap-sec]'),g=e.target.closest('[data-swap-gru]');if(!s&&!g)return;
+  const set=s?swapSec:swapGru,k=chaveTroca(s?s.dataset.swapSec:g.dataset.swapGru);if(e.target.checked)set.add(k);else set.delete(k);desenharTroca();};
+ $('#staff-swap-open').onclick=()=>abrirTroca();
+ $('#staff-swap-confirm').onclick=async()=>{
+  const a=swapA.value,b=swapB.value,partes=swapModo.value==='partes',quadro=$('#staff-swap-board').checked;
+  if(!a||!b||a===b||swapChave!==a+'|'+b){swapErro('Escolha dois funcionários diferentes.');return;}
+  const nomes=(set,itens)=>itens.filter(x=>set.has(chaveTroca(x.nome))).map(x=>x.nome);
+  const {secoes,grupos}=classesTroca(swapRegs),secSel=nomes(swapSec,secoes),gruSel=nomes(swapGru,grupos);
+  const r=resumoTroca(swapRegs,{todo:!partes,secoes:secSel,grupos:gruSel});
+  const oque=partes?[secSel.length?`seções: ${secSel.join(', ')}`:'',gruSel.length?`grupos: ${gruSel.join(', ')}`:''].filter(Boolean).join('; '):'o mapa inteiro';
+  if(!await confirmDialog('Trocar mapas',`Trocar ${oque} entre ${nomeDe(a)} e ${nomeDe(b)}? ${nomeDe(b)} recebe ${r.deA} lançamento(s) de ${nomeDe(a)} e ${nomeDe(a)} recebe ${r.deB} de ${nomeDe(b)}.${quadro?' O quadro Seções por Grupo também é trocado.':''} A operação fica registrada na auditoria.`))return;
+  const btn=$('#staff-swap-confirm');btn.disabled=true;swapErro('');
+  try{const x=await request('/usuarios/trocar-mapas',{method:'POST',body:{a,b,modo:partes?'partes':'todo',secoes:secSel,grupos:gruSel,trocar_quadro:quadro},retries:0,timeout:58000});
+   swapDlg.close();toast(`Mapas trocados: ${x.de_a_para_b??0} para ${nomeDe(b)}, ${x.de_b_para_a??0} para ${nomeDe(a)}${quadro?`; ${x.grupos_quadro??0} grupo(s) trocado(s) no quadro`:''}.`);await renderRoute('usuarios');}
+  catch(err){swapErro(err.message);btn.disabled=false;}
+ };
  $('#staff-list').onclick=async e=>{
   // V94/V96: concluir (ou aceitar a sinalização), recusar a sinalização, ou retomar o mapa no ciclo atual.
   const cicloBtn=e.target.closest('[data-staff-ciclo-concluir],[data-staff-ciclo-desfazer],[data-staff-ciclo-negar]');
@@ -163,6 +238,7 @@ async function usuarios(){
   if(rn){const u=usuarios.find(x=>x.id===rn.dataset.staffRename);if(u)abrirRenomear(u);return;}
   if(del){const u=usuarios.find(x=>x.id===del.dataset.staffDelete);if(u)abrirExcluir(u);return;}
   if(move){const u=usuarios.find(x=>x.id===move.dataset.staffMove);if(u)abrirMover(u);return;}
+  const swap=e.target.closest('[data-staff-swap]');if(swap){const u=usuarios.find(x=>x.id===swap.dataset.staffSwap);if(u)abrirTroca(u);return;}
   const pin=e.target.closest('[data-pin]');if(pin){const u=usuarios.find(x=>x.id===pin.dataset.pin);if(u)openPinReset(u);return;}
   const b=e.target.closest('[data-user]');if(!b)return;const u=usuarios.find(x=>x.id===b.dataset.user);if(!u)return;const flag=b.dataset.flag;
   if(!await confirmDialog('Alterar funcionário',`Confirmar alteração de ${flag==='ativo'?'situação':'autorização de celular'} de ${u.nome}?`))return;

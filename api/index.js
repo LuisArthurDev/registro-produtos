@@ -692,6 +692,35 @@ async function transferirTitularidade(actor,body){
     p_origem:origem==='flutuando'?null:origem,p_destino:destino==='flutuando'?null:destino,
     p_mes:mes,p_secao:secao||null,p_ids:todos?[]:ids,p_todos:todos}});
 }
+// V144: troca de mapas entre dois funcionários (troca definitiva de seções). A prévia traz os lançamentos dos dois
+// (seção, grupo e quantidade) para a tela mostrar o que cada um recebe; a troca é feita de uma vez no banco (SQL 066).
+const UID_TROCA=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+async function previaTrocaMapas(actor,query){
+  if(actor.perfil!=='admin')throw bad('Somente o administrador da loja pode trocar mapas.',403);
+  const a=norm(query.get('a')),b=norm(query.get('b'));
+  if(!UID_TROCA.test(a)||!UID_TROCA.test(b)||a===b)throw bad('Escolha dois funcionários diferentes.',422);
+  const [ra,rb]=await Promise.all([a,b].map(id=>listarLancamentosTitularidade(actor,new URLSearchParams({origem:id}))));
+  const enxuto=(r,dono)=>(r.registros||[]).map(x=>({id:x.id,dono,secao:x.secao,grupo:x.grupo,quantidade:x.quantidade}));
+  return {sucesso:true,registros:[...enxuto(ra,'a'),...enxuto(rb,'b')]};
+}
+async function trocarMapas(actor,body){
+  if(actor.perfil!=='admin')throw bad('Somente o administrador da loja pode trocar mapas.',403);
+  const a=norm(body.a),b=norm(body.b),todo=body.modo==='todo';
+  if(!UID_TROCA.test(a)||!UID_TROCA.test(b)||a===b)throw bad('Escolha dois funcionários diferentes.',422);
+  if(!['todo','partes'].includes(body.modo))throw bad('Escolha mapa inteiro ou por seção/grupo.',422);
+  const lista=v=>Array.isArray(v)?[...new Set(v.map(norm).filter(Boolean))]:[];
+  const secoes=todo?[]:lista(body.secoes),grupos=todo?[]:lista(body.grupos);
+  if(secoes.length>300||grupos.length>300||[...secoes,...grupos].some(x=>x.length>150))throw bad('Seleção de seções/grupos inválida.',422);
+  if(!todo&&!secoes.length&&!grupos.length)throw bad('Marque pelo menos uma seção ou um grupo.',422);
+  try{
+    return await db('rpc/trocar_mapas_v144',{method:'POST',body:{p_administrador:actor.id,p_loja:actor.loja_id,p_a:a,p_b:b,
+      p_todo:todo,p_secoes:secoes,p_grupos:grupos,p_trocar_quadro:body.trocar_quadro!==false}});
+  }catch(e){
+    if(/trocar_mapas_v144/.test(String(e?.message||''))&&/not find|does not exist|schema cache/i.test(String(e?.message||'')))
+      throw bad('Rode a SQL 066 no Supabase para usar a troca de mapas.',409);
+    throw e;
+  }
+}
 async function atribuicaoPorSecao(req,actor,body,query){
   if(actor.perfil!=='admin')throw bad('Atribuição exclusiva do administrador da loja.',403);
   const loja=actor.loja_id,origem=norm(body.origem||query.get('origem'));
@@ -1640,6 +1669,8 @@ async function handle(req){
   if(pathname.startsWith('/estoque'))return stock(req,actor,pathname,body,query);
   if(pathname==='/usuarios/lancamentos'&&req.method==='GET')return listarLancamentosTitularidade(actor,query);
   if(pathname==='/usuarios/transferir'&&req.method==='POST')return transferirTitularidade(actor,body);
+  if(pathname==='/usuarios/troca-mapas'&&req.method==='GET')return previaTrocaMapas(actor,query);
+  if(pathname==='/usuarios/trocar-mapas'&&req.method==='POST')return trocarMapas(actor,body);
   if(pathname.startsWith('/usuarios'))return staff(req,actor,body,query);
   if(pathname==='/pendencias')return pendencias(req,actor,body,query);
   if(pathname==='/vencidos')return genericRecords(req,actor,body,query,'vencidos');

@@ -33,7 +33,7 @@ import { telaPendencias } from './telas/pendencias.js';
 import { telaSaldo } from './telas/saldo.js';
 import { telaPainelGeral } from './telas/painelGeral.js';
 import { telaAdministradoresGeral } from './telas/administradoresGeral.js';
-import { telaUsuarios } from './telas/usuarios.js';
+import { telaUsuarios } from './telas/usuarios.js?v=144';
 import { telaControleValidade } from './telas/controleValidade.js';
 import { telaNotificacoes } from './telas/notificacoes.js';
 import { telaHistoricoPaginado } from './telas/historicoPaginado.js';
