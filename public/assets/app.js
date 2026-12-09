@@ -21,7 +21,7 @@ import { prazoInsuficienteParaQueima, limiteMinimoQueima } from './queima-xls.js
 import { lerArquivoQueimaOds } from './queima-ods.js';
 import { lerRelatorioQueimaXlsx } from './queima-relatorio-xlsx.js';
 import { executarQueimaEmLotes } from './queima-conciliacao-lotes.js';
-import { abrirScannerEAN, fecharScanner } from './scanner.js?v=139';
+import { abrirScannerEAN, fecharScanner, scannerLivre } from './scanner.js?v=149';
 import { iniciarSomBipe } from './som.js';
 import { mascararValidade, validadeParaISO } from './validade.js';
 import { elegivelTentativaVenda } from './tentativa.js';
@@ -41,7 +41,7 @@ import { telaGeneric } from './telas/generic.js';
 import { telaTransferenciasPainel } from './telas/transferenciasPainel.js';
 import { telaPerdas } from './telas/perdas.js';
 import { telaRomaneios } from './telas/romaneios.js?v=146';
-import { telaTransferencia } from './telas/transferencia.js?v=145';
+import { telaTransferencia } from './telas/transferencia.js?v=149';
 import { lerArquivoRomaneios } from './romaneio-importacao.js';
 /* Registro de Validades — frontend unificado. Não armazene chaves administrativas aqui. */
 iniciarTabelasResponsivas();
@@ -492,7 +492,7 @@ async function renderRoute(route){
   if(isGeral()&&!['painel-geral','admins-geral','notificacoes'].includes(route))throw new Error('Use o Painel Geral para administrar as lojas.');
   switch(route){case 'painel-geral':await painelGeral();break;case 'admins-geral':await administradoresGeral();break;
    case 'dashboard':await dashboard();break;case 'lancamentos':await lancamentos(false);break;case 'visualizacao':await renderVisualizacao({request,content,user:state.user,isAdmin,statusVal,badgeValidade,nowBrISO,toast,confirmDialog});break;case 'mapas':await mapas();break;case 'controle-validade':await controleValidade();break;
-   case 'perdas':await perdas();break;case 'romaneios':if(!isAdmin())throw new Error('Romaneios: acesso do conferente da loja.');await romaneios();break;case 'conf-transferencia':if(!isAdmin())throw new Error('Conferência de Transferência: acesso do conferente da loja.');telaTransferencia({$,H,abrirScannerEAN,confirmDialog,dtBR,header,pill,request,state,table,toast});break;case 'transferencias':await transferenciasPainel();break;case 'estoque-mapa':await mapas('Estoque');break;case 'saldo':await saldo();break;
+   case 'perdas':await perdas();break;case 'romaneios':if(!isAdmin())throw new Error('Romaneios: acesso do conferente da loja.');await romaneios();break;case 'conf-transferencia':if(!isAdmin())throw new Error('Conferência de Transferência: acesso do conferente da loja.');telaTransferencia({$,H,abrirScannerEAN,scannerLivre,confirmDialog,dtBR,header,pill,request,state,table,toast});break;case 'transferencias':await transferenciasPainel();break;case 'estoque-mapa':await mapas('Estoque');break;case 'saldo':await saldo();break;
    case 'produtos':await produtos();break;case 'usuarios':await usuarios();break;case 'organizacao-secoes':if(!(isAdmin()||isGerente()))throw new Error('Seções: acesso reservado ao administrador da loja.');await renderOrganizacaoSecoes({request,content,header,toast});break;case 'auditoria':await historicoPaginado();break;
    case 'pendencias':await pendencias();break;case 'notificacoes':await notificacoes();break;default:await generic(route,menus.find(m=>m[0]===route)?.[2]||route);}
   if(renderEpoch!==routeRenderEpoch||state.route!==route)return;

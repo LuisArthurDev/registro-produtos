@@ -25,9 +25,10 @@ export function contagemTransf(esperado, itens){
 }
 
 export function telaTransferencia(ctx){
- const { $, H, abrirScannerEAN, confirmDialog, dtBR, header, pill, request, state, table, toast } = ctx;
+ const { $, H, abrirScannerEAN, scannerLivre = () => true, confirmDialog, dtBR, header, pill, request, state, table, toast } = ctx;
  if (window.__transfTimer) clearInterval(window.__transfTimer);
- let dados = null, continuo = false, ocupado = false, vistas = new Set(JSON.parse(sessionStorage.getItem('transf-ocorrencias-vistas') || '[]'));
+ // V149: a câmera reabre sozinha depois de cada leitura (obrigatório). Fechada pelo botão, só volta tocando em Câmera.
+ let dados = null, cameraViva = false, lidoPelaCamera = false, ocupado = false, vistas = new Set(JSON.parse(sessionStorage.getItem('transf-ocorrencias-vistas') || '[]'));
  const aba = n => n ? ABA_NOME[n] || n : 'Nenhuma aba';
  $('#content').innerHTML = header('Conferência de Transferência','Recebimento na loja: bipe os códigos; o programa do PC lança direto no Procfit (Conferencia de Transferência na Loja).','<span id="tr-agente"></span>')+
  `<div id="tr-root" class="rom-root">
@@ -226,8 +227,7 @@ export function telaTransferencia(ctx){
      <label>Código (EAN, cód. interno ou etiqueta L)<input id="tr-codigo" name="codigo" required inputmode="text" autocomplete="off" placeholder="Bipe ou digite"></label>
      <button id="tr-scan" class="btn-outline" type="button">Câmera</button>
      <button class="primary" type="submit">Enviar</button>
-     <span class="footer-hint">Também dá para bipar no leitor do PC: o programa mostra a janelinha de bipes.</span>
-     <label class="toolbar-checkbox"><input type="checkbox" id="tr-continuo" ${continuo ? 'checked' : ''}> Reabrir a câmera depois de cada bipe</label></form>
+     <span class="footer-hint">Também dá para bipar no leitor do PC: o programa mostra a janelinha de bipes. A câmera reabre sozinha depois de cada leitura; para parar, feche a câmera.</span></form>
     <p id="tr-produto" class="footer-hint"></p>` : ''}
    ${lista.length ? `<h3>Itens do romaneio · ${feitos}/${total} unidade(s) bipada(s)${etiquetas ? ` · ${etiquetas} etiqueta(s) L (o Procfit identifica o produto)` : ''}</h3>
     ${table(['Produto','Descrição','Bipado / No romaneio'], lista.map(x => { const q = Number(x.qtde || 0), k = x.bipado === q ? 'green' : x.bipado > q ? 'amber' : x.bipado ? '' : 'red';
@@ -256,30 +256,38 @@ export function telaTransferencia(ctx){
   return consultas.get(ean);
  };
 
+ /** Abre a câmera; false = a câmera anterior ainda está sendo desligada. */
  function abrirCamera(){
-  const cod = $('#tr-codigo'); if (!cod) return;
-  try { abrirScannerEAN({ input:cod, descrever, etiquetas:true, onDetected:ean => {   // V140: lê também a etiqueta L
+  const cod = $('#tr-codigo'); if (!cod) return false;
+  // onClose: 'usuario' (botão, ESC, troca de tela) desliga a reabertura; 'leitura' mantém.
+  try { return abrirScannerEAN({ input:cod, descrever, etiquetas:true, onClose:motivo => { if (motivo !== 'leitura') cameraViva = false; },
+   onDetected:ean => {   // V140: lê também a etiqueta L
+   lidoPelaCamera = true;
    if (ETIQUETA_L.test(ean)){ const p = $('#tr-produto'); if (p){ p.textContent = `${ean} · etiqueta (o Procfit identifica o produto)`; p.classList.remove('danger-text'); } }
    else descrever(ean).then(info => { const p = $('#tr-produto'); if (p){ p.textContent = `${ean} · ${info.texto || 'sem cadastro no site'}`; p.classList.toggle('danger-text', !!info.aviso); } }).catch(() => {});
    $('#tr-item')?.requestSubmit(); } }); }
-  catch (e) { toast(e.message, true); }
+  catch (e) { cameraViva = false; toast(e.message, true); return false; }
  }
- // Depois de cada bipe pela câmera, reabre o leitor assim que ele fechar (fluxo contínuo).
+ // V149: depois de cada leitura da câmera, reabre assim que a câmera anterior estiver desligada de verdade
+ // (antes reabria cedo demais: o leitor recusava em silêncio e a câmera não voltava) e nenhuma outra janela aberta.
+ let reabrindo = null;
  function reabrirCamera(){
-  if (!continuo) return;
-  let n = 0; const t = setInterval(() => {
-   if (++n > 40 || !$('#tr-codigo')){ clearInterval(t); return; }
-   if (document.querySelector('dialog[open]')) return;              // leitor (ou outra janela) ainda aberto
-   clearInterval(t); abrirCamera();
-  }, 250);
+  if (!cameraViva || reabrindo) return;
+  const inicio = Date.now();
+  reabrindo = setInterval(() => {
+   const parar = () => { clearInterval(reabrindo); reabrindo = null; };
+   if (!cameraViva || !$('#tr-codigo') || state.route !== 'conf-transferencia' || Date.now() - inicio > 120000) return parar();
+   if (!scannerLivre() || document.querySelector('dialog[open]')) return;   // câmera desligando ou outra janela aberta
+   if (abrirCamera()) parar();
+  }, 200);
  }
 
  function ligarItem(c){
   const f = $('#tr-item'); if (!f) return;
-  $('#tr-scan').onclick = () => { consultas.clear(); abrirCamera(); };
-  $('#tr-continuo').onchange = e => { continuo = e.target.checked; };
+  $('#tr-scan').onclick = () => { consultas.clear(); cameraViva = true; if (!abrirCamera()) reabrirCamera(); };
   f.onsubmit = async e => { e.preventDefault();
-   const codigo = f.elements.codigo.value.trim().toUpperCase(); if (!codigo) return;
+   const daCamera = lidoPelaCamera; lidoPelaCamera = false;
+   const codigo = f.elements.codigo.value.trim().toUpperCase(); if (!codigo){ if (daCamera) reabrirCamera(); return; }
    const b = f.querySelector('[type=submit]'); b.disabled = true;
    try {
     const r = await request('/romaneios/transf/itens',{method:'POST',body:{conferencia_id:c.id, codigo}});
@@ -289,7 +297,7 @@ export function telaTransferencia(ctx){
    finally { b.disabled = false; }
    await carregar();
    if (document.activeElement?.tagName !== 'INPUT') $('#tr-codigo')?.focus();
-   reabrirCamera();
+   if (daCamera) reabrirCamera();
   };
  }
 

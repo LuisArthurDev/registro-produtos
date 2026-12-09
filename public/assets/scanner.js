@@ -156,6 +156,7 @@ function reconhecer(session, raw){
   }
   tocarBipe();
   try{navigator.vibrate?.(60);}catch{}
+  session.porLeitura=true;   // V149: fechou por causa da leitura (não pelo botão)
   if(!session.descrever){void fecharScanner();return;}
   // V134: mostra o produto lido embaixo do leitor por um instante antes de fechar.
   setStatus('Código lido.');
@@ -228,18 +229,23 @@ async function iniciarAlternativo(session){
   }
 }
 
-export function abrirScannerEAN({input,onDetected,descrever,etiquetas=false}={}){
+/** V149: a câmera da leitura anterior já foi desligada por completo (o leitor alternativo demora a soltar)? */
+export const scannerLivre=()=>!active&&!dialog()?.open;
+
+/** Devolve true se abriu; false se a câmera anterior ainda está sendo desligada (tente de novo em seguida).
+ * onClose(motivo): 'leitura' = fechou sozinha depois de ler; 'usuario' = fechada pelo botão, ESC ou troca de tela. */
+export function abrirScannerEAN({input,onDetected,descrever,etiquetas=false,onClose}={}){
   if(!input?.isConnected)throw new Error('Campo EAN não está disponível.');
   if(!globalThis.isSecureContext||!navigator.mediaDevices?.getUserMedia){
     throw new Error('A câmera precisa de HTTPS e de um navegador que permita acesso à câmera.');
   }
-  if(active||dialog()?.open)return;
+  if(active||dialog()?.open)return false;
   const d=dialog();if(!d)throw new Error('Janela do scanner não foi encontrada.');
-  const session={id:++generation,input,onDetected,cancelled:false,detected:false,stopping:false,stream:null,video:null,html5:null,html5Started:false,frame:null,consenso:{},confirmando:false,rejeitado:null,rejeitadoAte:0,descrever:typeof descrever==='function'?descrever:null,descs:new Map(),ultimoEan:'',etiquetas:!!etiquetas};
+  const session={id:++generation,input,onDetected,cancelled:false,detected:false,stopping:false,stream:null,video:null,html5:null,html5Started:false,frame:null,consenso:{},confirmando:false,rejeitado:null,rejeitadoAte:0,descrever:typeof descrever==='function'?descrever:null,descs:new Map(),ultimoEan:'',etiquetas:!!etiquetas,porLeitura:false};
   active=session;
   view().replaceChildren();view().removeAttribute('style');setStatus('Preparando câmera…');setProduto('');
   d.showModal();
-  const fechar=()=>{void parar(session);};
+  const fechar=()=>{const p=parar(session);try{onClose?.(session.porLeitura?'leitura':'usuario',p);}catch{}};
   d.addEventListener('close',fechar,{once:true});
   void (async()=>{
     try{const ok=await iniciarNativo(session);if(!ok&&!session.cancelled)await iniciarAlternativo(session);}
@@ -247,4 +253,5 @@ export function abrirScannerEAN({input,onDetected,descrever,etiquetas=false}={})
       if(!session.cancelled&&active===session){setStatus(mensagemErroCamera(e),true);await parar(session);}
     }
   })();
+  return true;
 }

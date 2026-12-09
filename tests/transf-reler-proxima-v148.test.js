@@ -21,6 +21,16 @@ test('V148: o PC só relê sem conferência em andamento; zerou → concluída s
  assert.match(tela, /data-tr-reler=/);
 });
 
+test('V149: câmera reabre sempre depois da leitura (sem checkbox), só se não foi fechada pelo botão', () => {
+ const scanner = readFileSync(new URL('../public/assets/scanner.js', import.meta.url), 'utf8');
+ assert.doesNotMatch(tela, /tr-continuo/);
+ assert.match(tela, /if \(motivo !== 'leitura'\) cameraViva = false/);
+ assert.match(tela, /if \(!scannerLivre\(\) \|\| document\.querySelector\('dialog\[open\]'\)\) return;/);
+ assert.match(scanner, /export const scannerLivre=/);
+ assert.match(scanner, /session\.porLeitura\?'leitura':'usuario'/);
+ assert.match(scanner, /if\(active\|\|dialog\(\)\?\.open\)return false;/);
+});
+
 test('V148: depois de Finalizar dá para começar outro romaneio (índice só para a que recebe códigos)', () => {
  assert.match(sql, /finalizar_pedido_em is null/);
  assert.match(sql, /add column if not exists reler_pedido_em/);
