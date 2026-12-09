@@ -177,11 +177,15 @@ export function telaTransferencia(ctx){
   const lista = contagemTransf(c.esperado, itens);
   const total = lista.reduce((s, x) => s + Number(x.qtde || 0), 0), feitos = lista.reduce((s, x) => s + Math.min(x.bipado, Number(x.qtde || 0)), 0);
   const etiquetas = itens.filter(i => ETIQUETA_L.test(i.codigo) && ['lancado','pendente'].includes(i.situacao)).length;
+  const livre = dados?.agente?.bloqueio_desligado === true;          // V144: "Conferir no PC" ligado
   box.innerHTML = `<div class="rom-head"><div><h2>Romaneio ${H(c.romaneio)} ${pill(txt, cor)}</h2>
     <p class="footer-hint">Recebimento ${H(c.recebimento || '—')} · conferência Procfit ${H(c.procfit_conferencia || '—')} · aba especial: <strong>${H(aba(c.aba_especial))}</strong> · criada ${dtBR(c.criado_em)}</p></div>
    <div class="rom-head-actions">
     ${c.situacao === 'aberta' ? '<button id="tr-finalizar" class="primary" type="button">Finalizar</button>' : ''}
     ${c.situacao === 'erro' ? '<button id="tr-retomar" class="primary" type="button">Retomar</button>' : ''}
+    ${dados?.agente?.configurado ? (livre
+     ? '<button id="tr-bloqueio" class="primary" type="button" data-icon-keep-label title="O PC está livre. Toque para o programa voltar a bloquear e trazer para o site o que foi lançado direto no Procfit.">Bloquear o PC de novo</button>'
+     : '<button id="tr-bloqueio" class="btn-outline" type="button" data-icon-keep-label title="Desliga o bloqueio de teclado e mouse do PC para lançar itens direto no Procfit.">Conferir no PC</button>') : ''}
     <button id="tr-cancelar" class="btn-outline danger" type="button">Cancelar</button></div></div>
    ${c.mensagem ? `<div class="notice ${c.situacao === 'erro' ? 'danger' : ''}">${H(c.mensagem)}</div>` : ''}
    ${c.situacao === 'escolher' ? `<div class="notice warn"><p>Escolha o Recebimento deste romaneio:</p>${table(['Recebimento','NF','Status','Data receb.',''],
@@ -189,6 +193,7 @@ export function telaTransferencia(ctx){
      <td><button type="button" class="primary" data-tr-escolher="${H(r.recebimento)}">Conferir este</button></td></tr>`))}</div>` : ''}
    ${c.situacao === 'importar' ? `<div class="notice"><div class="rom-head"><div><h3>Itens já conferidos no Procfit · ${(c.aba_lidos || []).length} linha(s)</h3></div>
      <div class="rom-head-actions"><button type="button" class="primary" data-tr-importar="1">Escolher mapa</button></div></div>${tabelaLidos(c.aba_lidos)}</div>` : ''}
+   ${livre && dados?.agente?.configurado ? '<div class="notice warn"><strong>Conferir no PC ligado:</strong> o PC está livre para lançar direto na F1-Coleta do Procfit. Ao terminar, toque em <strong>Bloquear o PC de novo</strong>: o programa lê o Divergências Romaneio e o que foi lançado no PC aparece aqui nas bipagens. Depois é só Finalizar pelo celular.</div>' : ''}
    ${dados?.agente?.fila_pausada && ['localizar','aberta','finalizando'].includes(c.situacao) ? '<p class="footer-hint"><strong>Fila offline:</strong> o Conector está pausado. Pode bipar: os códigos ficam guardados e vão ao Procfit quando você tocar em <strong>Enviar fila</strong>.</p>' : ''}
    ${recebe ? `<form id="tr-item" class="form-grid rom-item-form" autocomplete="off">
      <label>Código (EAN, cód. interno ou etiqueta L)<input id="tr-codigo" name="codigo" required inputmode="text" autocomplete="off" placeholder="Bipe ou digite"></label>
@@ -293,6 +298,16 @@ export function telaTransferencia(ctx){
    if (!await confirmDialog('Finalizar conferência','O programa do PC lança os códigos que faltam, abre o Divergências Romaneio, volta e grava com Ctrl+G.'
     + (c.aba_especial ? ` Depois lê Lote e Validade da F1-Coleta e lança na aba ${aba(c.aba_especial)}.` : '') + ' Se houver divergência, o site pede para abrir a ocorrência. Continuar?')) return;
    return acao('/romaneios/transf/finalizar',{id:c.id},'Finalização pedida ao programa do PC.'); }
+  // V144: "Conferir no PC" / "Bloquear o PC de novo" (o mesmo botão e a mesma rota da aba Romaneios).
+  const bq = t.closest('#tr-bloqueio');
+  if (bq && !bq.disabled){
+   const desligar = dados?.agente?.bloqueio_desligado !== true;
+   if (!await confirmDialog(desligar ? 'Conferir no PC' : 'Bloquear o PC de novo', desligar
+    ? 'O programa do PC para de bloquear o teclado e o mouse: dá para lançar os itens direto na F1-Coleta do Procfit. Cuidado: mexer no Procfit enquanto o programa lança um código pode atrapalhar. Continuar?'
+    : 'O programa do PC volta a bloquear o teclado e o mouse, lê o Divergências Romaneio e traz para o site o que foi lançado direto no Procfit. Quem estiver usando o computador deve parar agora. Continuar?')) return;
+   bq.disabled = true;
+   return acao('/romaneios/bloqueio', { bloquear:!desligar }, desligar ? 'Bloqueio desligado: o PC fica livre.' : 'Bloqueio ligado: o programa vai trazer o que foi lançado no PC.');
+  }
   if (t.closest('#tr-retomar') && c) return acao('/romaneios/transf/retomar',{id:c.id},'Conferência retomada.');
   if (t.closest('#tr-cancelar') && c){
    if (!await confirmDialog('Cancelar conferência', c.procfit_conferencia ? 'A conferência já está aberta no Procfit: o programa do PC vai apertar o X e confirmar (nada é gravado). Continuar?' : 'Cancelar esta conferência?')) return;

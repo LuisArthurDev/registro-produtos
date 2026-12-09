@@ -224,9 +224,34 @@ async function rotaUsuario(req, actor, loja, pathname, body, query){
 }
 
 // ------------------------------------------------------------------ programa do PC
+/** V144: itens lançados direto no Procfit ("Conferir no PC"): o Divergências Romaneio lido no PC diz o conferido de
+ * cada produto; o que passar dos códigos já lançados pelo site vira bipagem "lançado no PC" (1 linha = 1 unidade).
+ * Etiquetas L lançadas pelo site não têm código interno no site: descontam do total (do 1º produto com sobra). */
+export function itensDoPcTransf(esperado, itens){
+ const noSite = new Map(); let semCodigo = 0;
+ for (const i of itens || []) if (i.situacao === 'lancado'){
+  const k = codInterno(i.codigo_interno);
+  if (k) noSite.set(k, (noSite.get(k) || 0) + 1); else semCodigo++;
+ }
+ const adicionados = [], a_menos = [];
+ for (const e of esperado || []){
+  const k = codInterno(e.produto); if (!k) continue;
+  const dif = Math.round(Number(e.conf || 0) - (noSite.get(k) || 0));
+  if (dif > 0) adicionados.push({ codigo_interno:k, descricao:e.descricao || null, quantidade:dif });
+  else if (dif < 0) a_menos.push({ codigo_interno:k, quantidade:-dif });
+ }
+ for (const a of adicionados){ const d = Math.min(a.quantidade, semCodigo); a.quantidade -= d; semCodigo -= d; }
+ return { adicionados:adicionados.filter(a => a.quantidade > 0), a_menos };
+}
+
 /** Próxima ação da Conferência de Transferência (null = nada dela agora). */
 export function proximaTransf(c, itens){
  if (!c) return null;
+ const r = proximaTransfAcao(c, itens);
+ // V144: o PC precisa saber qual conferência está aberta mesmo sem ação ("Bloquear o PC de novo" → sincronizar).
+ return r && { ...r, transf_ativa:{ id:c.id, romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia || null, situacao:c.situacao } };
+}
+function proximaTransfAcao(c, itens){
  const t = { id:c.id, romaneio:c.romaneio, recebimento:c.recebimento || null, procfit_conferencia:c.procfit_conferencia || null,
   aba_especial:c.aba_especial || null };
  if (c.situacao === 'erro') return { acao:'nada', ativa:true, transf:true, pausado:true, mensagem:c.mensagem };
@@ -321,6 +346,31 @@ export async function transfAgente(loja, pathname, body){
     : { situacao:'erro', processado_em:agora(), mensagem:mensagem || 'O Procfit não aceitou o código.' } });
   if (!r?.length) return { sucesso:true, ignorado:'o código mudou de situação (retirado no site?)' };
   return { sucesso:true };
+ }
+ if (etapa === 'sincronizar'){                                       // V144: lançados direto no Procfit → bipagens no site
+  if (!['aberta','finalizando'].includes(c.situacao)) return { sucesso:true, adicionados:0, ignorado:'conferência não está aberta' };
+  const esperado = esperadoTransf(body.esperado);
+  const { adicionados, a_menos } = itensDoPcTransf(esperado, await itensDe(c.id));
+  const total = adicionados.reduce((s, a) => s + a.quantidade, 0);
+  if (total > 2000) throw bad('Itens lançados no PC demais para copiar ao site.', 422);
+  for (let t = 0; total && t < 10; t++){                             // uma gravação só (todas as linhas ou nenhuma)
+   const ultimo = await one('transf_itens', { conferencia_id:`eq.${c.id}`, select:'seq', order:'seq.desc' });
+   let seq = ultimo?.seq || 0; const em = agora();
+   const linhas = adicionados.flatMap(a => Array.from({ length:a.quantidade }, () => ({ conferencia_id:c.id, loja_id:loja, seq:++seq,
+    codigo:a.codigo_interno.padStart(8, '0'), codigo_interno:a.codigo_interno, descricao:a.descricao, situacao:'lancado',
+    mensagem:'Lançado direto no PC (Procfit).', processado_em:em })));
+   try { await db('transf_itens', { method:'POST', prefer:'return=minimal', body:linhas }); break; }
+   catch (e) {                                                        // um bipe chegou junto: pega o seq novo e tenta de novo
+    if (e.status !== 409) throw e;
+    if (t === 9) throw bad('Chegaram códigos ao mesmo tempo; o PC tenta de novo.', 409);
+    await new Promise(ok => setTimeout(ok, 30 + Math.random() * (50 + t * 50)));
+   }
+  }
+  await db('transf_conferencias', { method:'PATCH', params:{ id:`eq.${c.id}`, loja_id:`eq.${loja}` },
+   body:{ esperado, esperado_em:agora(), atualizado_em:agora() } });
+  const menos = a_menos.slice(0, 10).map(x => `${x.codigo_interno} (-${x.quantidade})`).join(', ');
+  return { sucesso:true, adicionados:total, produtos:adicionados.length, a_menos,
+   ...(menos ? { aviso:`No Procfit há menos que no site: ${menos}.` } : {}) };
  }
  if (etapa === 'esperado'){
   await db('transf_conferencias', { method:'PATCH', params:{ id:`eq.${c.id}`, loja_id:`eq.${loja}` },

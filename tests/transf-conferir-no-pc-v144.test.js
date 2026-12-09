@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { itensDoPcTransf, proximaTransf } from '../api/_lib/transferencia.js';
+
+const api = readFileSync(new URL('../api/_lib/transferencia.js', import.meta.url), 'utf8');
+const tela = readFileSync(new URL('../public/assets/telas/transferencia.js', import.meta.url), 'utf8');
+
+test('V144: o que foi lançado direto no Procfit vira bipagem (1 linha = 1 unidade), descontando o que o site já lançou', () => {
+ const esperado = [{ produto:'86078', descricao:'DIPIRONA', qtde:5, conf:4 }, { produto:'123', descricao:'X', qtde:2, conf:1 }, { produto:'9', qtde:1, conf:0 }];
+ const itens = [{ situacao:'lancado', codigo_interno:'00086078' }, { situacao:'pendente', codigo_interno:'86078' },
+  { situacao:'cancelado', codigo_interno:'123' }, { situacao:'lancado', codigo_interno:'123' }, { situacao:'lancado', codigo_interno:'123' }];
+ const r = itensDoPcTransf(esperado, itens);
+ assert.deepEqual(r.adicionados, [{ codigo_interno:'86078', descricao:'DIPIRONA', quantidade:3 }]);
+ assert.deepEqual(r.a_menos, [{ codigo_interno:'123', quantidade:1 }]);
+});
+
+test('V144: etiqueta L lançada pelo site (sem código interno) desconta do que veio do PC', () => {
+ const r = itensDoPcTransf([{ produto:'86078', conf:3 }], [{ situacao:'lancado', codigo:'L0000000001', codigo_interno:null }]);
+ assert.deepEqual(r.adicionados, [{ codigo_interno:'86078', descricao:null, quantidade:2 }]);
+ assert.deepEqual(itensDoPcTransf([{ produto:'1', conf:1 }], [{ situacao:'lancado', codigo_interno:null }]).adicionados, []);
+});
+
+test('V144: o PC recebe transf_ativa para sincronizar mesmo sem ação', () => {
+ const c = { id:'a', romaneio:'23047269', situacao:'aberta', procfit_conferencia:'3149717' };
+ const r = proximaTransf(c, []);
+ assert.equal(r.acao, 'nada');
+ assert.deepEqual(r.transf_ativa, { id:'a', romaneio:'23047269', procfit_conferencia:'3149717', situacao:'aberta' });
+ assert.equal(proximaTransf({ ...c, situacao:'importar' }, []), null);
+});
+
+test('V144: etapa sincronizar no agente e botão "Conferir no PC" na tela', () => {
+ assert.match(api, /etapa === 'sincronizar'/);
+ assert.match(tela, /id="tr-bloqueio"/);
+ assert.match(tela, /'\/romaneios\/bloqueio', \{ bloquear:!desligar \}/);
+});
