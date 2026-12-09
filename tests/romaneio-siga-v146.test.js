@@ -8,7 +8,7 @@ const tela = readFileSync(new URL('../public/assets/telas/romaneios.js', import.
 
 test('V146: vários romaneios do Siga de uma vez, sem nº da nota', () => {
  assert.deepEqual(listaSiga({ romaneios:[{ romaneio:'23069530', volumes:'3' }, { romaneio:'23069531', volumes:'' }] }),
-  [{ romaneio:'23069530', volumes:3 }, { romaneio:'23069531', volumes:null }]);
+  [{ romaneio:'23069530', volumes:3 }, { romaneio:'23069531', volumes:1 }]);
  assert.deepEqual(listaSiga({ romaneio:'123', volumes:2 }), [{ romaneio:'123', volumes:2 }]);
  assert.throws(() => listaSiga({ romaneios:[] }), /Digite o número do romaneio/);
  assert.throws(() => listaSiga({ romaneios:[{ romaneio:'1' }, { romaneio:'1' }] }), /mais de uma vez/);
@@ -32,7 +32,7 @@ test('V146: rota confere a senha de login, exige romaneio novo e usa a data da i
  assert.match(api, /'\/romaneios\/siga' && req\.method === 'POST'\) return romaneioSiga/);
  assert.match(api, /await confirmarSenha\(actor, body\?\.senha\);/);
  assert.match(api, /O do Siga tem de ser um romaneio novo/);
- assert.match(api, /situacao:'concluida', origem:'siga', volumes_siga:x\.volumes/);
+ assert.match(api, /situacao:'concluida', origem:'siga', volumes_siga:volumes\.reduce/);
  assert.doesNotMatch(api, /nota_numero/);
  const sql = readFileSync(new URL('../supabase/068_romaneio_siga_v146.sql', import.meta.url), 'utf8');
  assert.match(sql, /ADD COLUMN IF NOT EXISTS origem text NOT NULL DEFAULT 'procfit'/);

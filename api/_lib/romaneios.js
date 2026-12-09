@@ -340,7 +340,13 @@ const NOTA_COLS_RETIRADA = NOTA_COLS + ',deposito_faturamento,destino,destino_no
 const NOTA_COLS_V129 = NOTA_COLS_RETIRADA + ',nfe_situacao,nfe_motivo,nfe_mensagem,nfe_verificada_em';
 // V146 (SQL 068): romaneio do Siga — nota feita fora do Procfit, só para a Retirada (sem documentos).
 const NOTA_COLS_V146 = NOTA_COLS_V129 + ',origem,volumes_siga';
+// V147 (SQL 069): os romaneios do Siga inseridos juntos viram UM Depósito; volumes de cada um, na ordem de `romaneios`.
+const NOTA_COLS_V147 = NOTA_COLS_V146 + ',volumes_siga_lista';
 export const ehSiga = n => n?.origem === 'siga';
+/** V147: volume nunca é 0 — no mínimo 1 por romaneio. */
+export const volumeMin1 = v => Math.max(1, Number(v) || 0);
+/** V147: Empresa Destino padrão dos romaneios do Siga. */
+export const SIGA_DESTINO_PADRAO = '2010';
 export const NFE_ESPERA_MS = 60000;              // o PC verifica o Motivo ~1 min depois de gravar a nota
 /** Pede ao PC para ler o Motivo da NF-e (sem a SQL 058 só não marca). */
 async function nfeVerificar(loja, notaId, depoisMs = 0){
@@ -361,6 +367,8 @@ async function notasDaLoja(loja, extra = {}, limite = 10){
  // As mais recentes, até `limite` (rows() com 1 página dava 413 quando a loja chegava a `limite` notas).
  const buscar = select => db('romaneio_notas', { params:{ loja_id:`eq.${loja}`, order:'criado_em.desc', select, ...extra, limit:limite } });
  let r;
+ try { r = await buscar(NOTA_COLS_V147); }
+ catch (e000) { if (e000.status !== 400) throw e000;
  try { r = await buscar(NOTA_COLS_V146); }
  catch (e00) {
   if (e00.status !== 400) throw e00;
@@ -371,14 +379,21 @@ async function notasDaLoja(loja, extra = {}, limite = 10){
    catch (e) { if (e.status !== 400) throw e; r = await buscar(NOTA_COLS); }
   }
  }
+ }
  return Array.isArray(r) ? r : [];
+}
+/** V147: volumes de cada romaneio do Siga (lista por romaneio; nota antiga de 1 romaneio usa volumes_siga). Mínimo 1. */
+export function volumesSiga(nota){
+ const lista = Array.isArray(nota?.volumes_siga_lista) ? nota.volumes_siga_lista : [];
+ return (nota?.romaneios || []).map((r, i) => ({ romaneio:String(r),
+  volumes:volumeMin1(lista.length ? lista[i] : (nota.romaneios.length === 1 ? nota.volumes_siga : null)) }));
 }
 /** Romaneios da nota com os volumes da conferência finalizada de cada um. */
 async function volumesDaNota(loja, nota){
- if (ehSiga(nota)) return (nota.romaneios || []).map(r => ({ romaneio:String(r), volumes:Number(nota.volumes_siga || 0) }));
+ if (ehSiga(nota)) return volumesSiga(nota);
  const confs = await rows('romaneio_conferencias', { loja_id:`eq.${loja}`, nota_id:`eq.${nota.id}`, select:'romaneio,volumes' }, 500, 2);
  const vol = new Map(confs.map(c => [String(c.romaneio), Number(c.volumes || 0)]));
- return (nota.romaneios || []).map(r => ({ romaneio:String(r), volumes:vol.get(String(r)) || 0 }));
+ return (nota.romaneios || []).map(r => ({ romaneio:String(r), volumes:volumeMin1(vol.get(String(r))) }));   // V147: mínimo 1
 }
 
 async function notaMudar(loja, notaId, de, para){
@@ -463,13 +478,14 @@ async function limparPdfsVencidos(loja){
 export function listaSiga(body){
  const brutos = Array.isArray(body?.romaneios) ? body.romaneios : [{ romaneio:body?.romaneio, volumes:body?.volumes }];
  const lista = brutos.map(x => ({ romaneio:norm(x?.romaneio).replace(/\D/g, ''),
-  volumes:x?.volumes === undefined || x?.volumes === null || x?.volumes === '' ? null : Number(x.volumes) })).filter(x => x.romaneio);
+  // V147: volume em branco = 1 (nunca 0).
+  volumes:x?.volumes === undefined || x?.volumes === null || x?.volumes === '' ? 1 : Number(x.volumes) })).filter(x => x.romaneio);
  if (!lista.length) throw bad('Digite o número do romaneio.', 422);
  if (lista.length > 50) throw bad('No máximo 50 romaneios por vez.', 422);
  for (const x of lista){
   if (!/^\d{1,15}$/.test(x.romaneio)) throw bad(`Romaneio inválido: ${x.romaneio}.`, 422);
-  if (x.volumes !== null && !(Number.isInteger(x.volumes) && x.volumes >= 0 && x.volumes <= 9999))
-   throw bad(`Volumes do romaneio ${x.romaneio}: digite um número de 0 a 9999.`, 422);
+  if (!(Number.isInteger(x.volumes) && x.volumes >= 1 && x.volumes <= 9999))
+   throw bad(`Volumes do romaneio ${x.romaneio}: digite um número de 1 a 9999.`, 422);
  }
  const rep = lista.find((x, i) => lista.findIndex(y => y.romaneio === x.romaneio) !== i);
  if (rep) throw bad(`O romaneio ${rep.romaneio} foi digitado mais de uma vez.`, 422);
@@ -487,13 +503,19 @@ async function romaneioSiga(actor, loja, body){
   if (ja) throw bad(`O romaneio ${romaneio} já está numa nota do site. O do Siga tem de ser um romaneio novo.`, 409);
  }
  const em = agora(), dia = new Date(em).toLocaleDateString('pt-BR', { timeZone:'America/Sao_Paulo' });
- let r;
- try { r = await db('romaneio_notas', { method:'POST', prefer:'return=representation', body:lista.map(x => ({ loja_id:loja, romaneios:[x.romaneio],
-  situacao:'concluida', origem:'siga', volumes_siga:x.volumes, criado_por:actor.id, criado_em:em, lancada_em:em, concluida_em:em,
-  mensagem:`Romaneio do Siga inserido em ${dia}.` })) }); }
- catch (e) { if (e.status === 400) throw bad('Rode a SQL 068 (Romaneio do Siga) no Supabase.', 409); throw e; }
+ // V147: todos os romaneios inseridos juntos viram UM Depósito (como uma nota do Procfit com vários romaneios).
+ const volumes = lista.map(x => x.volumes);
+ // V147: Empresa Destino única para todos os romaneios do envio; em branco = 2010 (padrão do Siga).
+ const destinoBruto = norm(body?.destino).replace(/\D/g, '') || SIGA_DESTINO_PADRAO;
+ if (!/^\d{1,10}$/.test(destinoBruto)) throw bad('Destino inválido: digite o número da empresa (ex.: 2010).', 422);
+ try { await db('romaneio_notas', { method:'POST', prefer:'return=minimal', body:{ loja_id:loja, romaneios:lista.map(x => x.romaneio),
+  destino:destinoBruto,
+  situacao:'concluida', origem:'siga', volumes_siga:volumes.reduce((s, v) => s + v, 0), volumes_siga_lista:volumes,
+  criado_por:actor.id, criado_em:em, lancada_em:em, concluida_em:em,
+  mensagem:`Romaneio do Siga inserido em ${dia}.` } }); }
+ catch (e) { if (e.status === 400) throw bad('Rode a SQL 069 (Romaneios do Siga juntos) no Supabase.', 409); throw e; }
  await audit(actor, 'romaneio_siga', { romaneios:lista.map(x => x.romaneio) });
- return { sucesso:true, inseridos:r?.length || lista.length };
+ return { sucesso:true, inseridos:lista.length };
 }
 
 async function impressaoPedir(actor, loja, body){

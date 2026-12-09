@@ -1010,19 +1010,21 @@ export function telaRomaneios(ctx, ...args) {
    const hoje = new Date().toLocaleDateString('pt-BR', { timeZone:'America/Sao_Paulo' });
    const linha = () => `<div class="ret-siga-linha" style="display:flex;gap:.5rem;align-items:end;flex-wrap:wrap">
      <label style="flex:2 1 10rem">Nº do Romaneio<input name="romaneio" inputmode="numeric" maxlength="15"></label>
-     <label style="flex:1 1 6rem">Volumes<input name="volumes" inputmode="numeric" maxlength="4" placeholder="opcional"></label>
+     <label style="flex:1 1 6rem">Volumes<input name="volumes" inputmode="numeric" maxlength="4" placeholder="1" title="Mínimo 1. Em branco = 1."></label>
      <button type="button" class="btn-outline" data-siga-tirar title="Tirar esta linha" aria-label="Tirar esta linha">×</button></div>`;
    corpo.innerHTML = `<form class="rom-form" id="ret-siga-form" autocomplete="off">
-    <p class="footer-hint">Para romaneio já concluído com a nota feita no <strong>Siga</strong>. Cada um entra como nota já gerada com a
+    <p class="footer-hint">Para romaneio já concluído com a nota feita no <strong>Siga</strong>. Todos entram juntos num só Depósito, como nota já gerada com a
      <strong>data da inserção (${H(hoje)})</strong> e aparece na <strong>Retirada</strong>. No Imprimir documentos o PC junta só o
-     <strong>Romaneio Inverso</strong> dele (sem NF-e). O romaneio tem de ser novo no site. Enter passa para o próximo romaneio.</p>
+     <strong>Romaneio Inverso</strong> dele (sem NF-e). O romaneio tem de ser novo no site. Volumes: mínimo 1 (em branco = 1). Enter passa para o próximo romaneio.</p>
     <div id="ret-siga-linhas">${linha()}</div>
     <div class="ret-acoes"><button type="button" class="btn-outline" id="ret-siga-mais">+ Outro romaneio</button></div>
+    <label>Empresa Destino (todos os romaneios acima)<input name="destino" inputmode="numeric" maxlength="10" value="2010"></label>
     <label>Sua senha de login<input name="senha" type="password" inputmode="numeric" maxlength="12" autocomplete="current-password" required></label>
     <div class="ret-acoes"><button type="submit" class="primary">Enviar para a Retirada</button></div></form>`;
    const f = corpo.querySelector('#ret-siga-form'), box = f.querySelector('#ret-siga-linhas');
    const mais = () => { box.insertAdjacentHTML('beforeend', linha()); box.lastElementChild.querySelector('[name=romaneio]').focus(); };
    f.querySelector('#ret-siga-mais').onclick = mais;
+   f.elements.destino.addEventListener('input', e => { e.target.value = e.target.value.replace(/\D/g, ''); });
    box.addEventListener('input', e => { if (e.target.name === 'romaneio' || e.target.name === 'volumes') e.target.value = e.target.value.replace(/\D/g, ''); });
    box.addEventListener('click', e => { const x = e.target.closest('[data-siga-tirar]'); if (!x) return;
     if (box.children.length > 1) x.closest('.ret-siga-linha').remove(); else box.querySelectorAll('input').forEach(i => { i.value = ''; }); });
@@ -1039,10 +1041,12 @@ export function telaRomaneios(ctx, ...args) {
     const romaneios = [...box.querySelectorAll('.ret-siga-linha')].map(l => ({ romaneio:l.querySelector('[name=romaneio]').value.trim(),
      volumes:l.querySelector('[name=volumes]').value === '' ? null : Number(l.querySelector('[name=volumes]').value) })).filter(x => x.romaneio);
     if (!romaneios.length) { toast('Digite o número do romaneio.', true); return box.querySelector('[name=romaneio]').focus(); }
+    const zero = romaneios.find(x => x.volumes !== null && x.volumes < 1);   // V147: volume nunca 0
+    if (zero) { toast(`Volumes do romaneio ${zero.romaneio}: mínimo 1.`, true); return; }
     btn.disabled = true;
     try {
-     const r = await request('/romaneios/siga',{method:'POST',body:{romaneios, senha:f.elements.senha.value}});
-     toast(`${r.inseridos || romaneios.length} romaneio(s) do Siga enviado(s) para a Retirada.`); d.close();
+     const r = await request('/romaneios/siga',{method:'POST',body:{romaneios, destino:f.elements.destino.value.trim() || '2010', senha:f.elements.senha.value}});
+     toast(`${r.inseridos || romaneios.length} romaneio(s) do Siga enviado(s) juntos para a Retirada.`); d.close();
     } catch (err) { toast(err.message,true); f.elements.senha.value = ''; btn.disabled = false; return; }
     await carregarRetiradas();
    };
