@@ -50,7 +50,7 @@ test('V145: "Conferir no PC" religa sozinho ao começar, pedir a finalização o
  const rom = readFileSync(new URL('../api/_lib/romaneios.js', import.meta.url), 'utf8');
  assert.match(rom, /export async function religarBloqueio\(loja\)/);
  assert.equal((rom.match(/await religarBloqueio\(loja\);/g) || []).length, 6);
- assert.equal((api.match(/await religarBloqueio\(loja\);/g) || []).length, 4);   // + Ctrl+Enter no PC (V145)
+ assert.equal((api.match(/await religarBloqueio\(loja\);/g) || []).length, 5);   // + Ctrl+Enter no PC (V145) + Puxar divergência (V148)
 });
 
 test('V145: ocorrência da transferência exige e guarda o número (SQL 067)', () => {

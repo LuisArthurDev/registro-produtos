@@ -26,7 +26,9 @@ UPDATE public.romaneio_notas
  WHERE origem = 'siga' AND destino IS DISTINCT FROM '2010';
 
 -- 2) Juntar os do Siga enviados juntos (mesma loja, pessoa e horário), ainda na Retirada.
-CREATE TEMP TABLE siga_juntar ON COMMIT DROP AS
+-- Tabela de trabalho comum (o SQL Editor do Supabase não mantém tabela TEMP entre os comandos); apagada no fim.
+DROP TABLE IF EXISTS public.siga_juntar_v147;
+CREATE TABLE public.siga_juntar_v147 AS
 SELECT id, loja_id, criado_por, criado_em, romaneios, volumes_siga, volumes_siga_lista,
        first_value(id) OVER w AS manter,
        row_number()    OVER w AS ordem,
@@ -34,7 +36,7 @@ SELECT id, loja_id, criado_por, criado_em, romaneios, volumes_siga, volumes_siga
   FROM public.romaneio_notas
  WHERE origem = 'siga' AND situacao IN ('lancada','concluida')
 WINDOW w AS (PARTITION BY loja_id, criado_por, criado_em ORDER BY ctid);
-DELETE FROM siga_juntar WHERE qtd < 2;
+DELETE FROM public.siga_juntar_v147 WHERE qtd < 2;
 
 -- Romaneios e volumes de cada grupo, na ordem em que foram digitados.
 UPDATE public.romaneio_notas n
@@ -45,7 +47,7 @@ UPDATE public.romaneio_notas n
                array_agg(r.rom ORDER BY j.ordem, r.pos) AS romaneios,
                array_agg(r.vol ORDER BY j.ordem, r.pos) AS volumes,
                sum(r.vol)                               AS total
-          FROM siga_juntar j
+          FROM public.siga_juntar_v147 j
           CROSS JOIN LATERAL (
             SELECT u.rom, u.pos,
                    GREATEST(COALESCE(j.volumes_siga_lista[u.pos], CASE WHEN cardinality(j.romaneios) = 1 THEN j.volumes_siga END, 1), 1) AS vol
@@ -59,14 +61,16 @@ UPDATE public.romaneio_impressoes i
                   SELECT DISTINCT ON (x) x, p FROM (
                     SELECT COALESCE(j.manter, u.nid) AS x, u.p
                       FROM unnest(i.notas) WITH ORDINALITY AS u(nid, p)
-                      LEFT JOIN siga_juntar j ON j.id = u.nid) a
+                      LEFT JOIN public.siga_juntar_v147 j ON j.id = u.nid) a
                   ORDER BY x, p) b)
- WHERE i.notas && ARRAY(SELECT id FROM siga_juntar WHERE id <> manter);
+ WHERE i.notas && ARRAY(SELECT id FROM public.siga_juntar_v147 WHERE id <> manter);
 
 UPDATE public.romaneio_conferencias c SET nota_id = j.manter
-  FROM siga_juntar j WHERE c.nota_id = j.id AND j.id <> j.manter;
+  FROM public.siga_juntar_v147 j WHERE c.nota_id = j.id AND j.id <> j.manter;
 
-DELETE FROM public.romaneio_notas n USING siga_juntar j WHERE n.id = j.id AND j.id <> j.manter;
+DELETE FROM public.romaneio_notas n USING public.siga_juntar_v147 j WHERE n.id = j.id AND j.id <> j.manter;
+
+DROP TABLE IF EXISTS public.siga_juntar_v147;
 
 COMMIT;
 

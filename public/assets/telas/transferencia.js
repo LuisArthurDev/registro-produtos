@@ -33,6 +33,7 @@ export function telaTransferencia(ctx){
  `<div id="tr-root" class="rom-root">
   <section class="card card-pad rom-card rom-login-card" id="tr-login" hidden></section>
   <section class="card card-pad rom-card" id="tr-ocorrencias" hidden></section>
+  <section class="card card-pad rom-card" id="tr-finalizando" hidden></section>
   <section class="card card-pad rom-card" id="tr-ativa"></section>
   <section class="card card-pad rom-card">
    <div class="rom-head"><div><h2>Histórico</h2><p class="footer-hint">Conferências concluídas e canceladas.</p></div>
@@ -55,7 +56,8 @@ export function telaTransferencia(ctx){
  function modalOcorrencia(c){
   $('#tr-dialog-titulo').textContent = `Romaneio ${c.romaneio}: divergência — abra uma ocorrência`;
   $('#tr-dialog-corpo').innerHTML = `<p>A conferência foi gravada no Procfit (Ctrl+G) com ${c.divergencias?.length || 0} produto(s) com diferença.
-   ${c.aba_especial ? 'Os itens já foram lançados no mapa. ' : ''}Abra a ocorrência e depois digite o <strong>número da ocorrência</strong> no quadro vermelho e toque em <strong>Salvar nº da ocorrência</strong>.</p>${tabelaDiverg(c.divergencias)}`;
+   ${c.aba_especial ? 'Os itens já foram lançados no mapa. ' : ''}Abra a ocorrência e depois digite o <strong>número da ocorrência</strong> no quadro vermelho e toque em <strong>Salvar nº da ocorrência</strong>.
+   Se der para corrigir à mão no Procfit, corrija e toque em <strong>Puxar divergência do Procfit</strong>: se zerar, não precisa de ocorrência.</p>${tabelaDiverg(c.divergencias)}`;
   const d = $('#tr-dialog'); if (!d.open) d.showModal();
  }
 
@@ -142,16 +144,35 @@ export function telaTransferencia(ctx){
   const digitado = {}; box.querySelectorAll('[data-tr-oc-numero]').forEach(i => { digitado[i.dataset.trOcNumero] = i.value; });
   const focado = document.activeElement?.dataset?.trOcNumero;
   box.hidden = !lista.length;
+  // V148: "Puxar divergência do Procfit": depois de corrigir à mão, o PC lê de novo; zerou → conclui sem ocorrência.
+  const lendo = c => c.reler_pedido_em && Date.now() - new Date(c.reler_pedido_em).getTime() < 30 * 60000;
   box.innerHTML = lista.map(c => `<div class="notice danger"><div class="rom-head"><div><h2>Abrir ocorrência — romaneio ${H(c.romaneio)}</h2>
-   <p class="footer-hint">Recebimento ${H(c.recebimento || '—')} · conferência Procfit ${H(c.procfit_conferencia || '—')} · gravada ${dtBR(c.finalizado_em)}</p></div>
-   <div class="rom-head-actions"><input type="text" inputmode="numeric" maxlength="40" placeholder="Nº da ocorrência" aria-label="Número da ocorrência"
+   <p class="footer-hint">Recebimento ${H(c.recebimento || '—')} · conferência Procfit ${H(c.procfit_conferencia || '—')} · gravada ${dtBR(c.finalizado_em)}${c.relido_em ? ` · divergência lida de novo ${dtBR(c.relido_em)}` : ''}</p></div>
+   <div class="rom-head-actions"><button type="button" class="btn-outline" data-tr-reler="${H(c.id)}" ${lendo(c) || !c.procfit_conferencia ? 'disabled' : ''}
+    title="Corrigiu no Procfit? O PC lê o Divergências Romaneio de novo. Se zerar, conclui sem ocorrência.">${lendo(c) ? 'PC lendo a divergência…' : 'Puxar divergência do Procfit'}</button>
+    <input type="text" inputmode="numeric" maxlength="40" placeholder="Nº da ocorrência" aria-label="Número da ocorrência"
     data-tr-oc-numero="${H(c.id)}" style="max-width:170px"><button type="button" class="primary" data-tr-ocorrencia="${H(c.id)}">Salvar nº da ocorrência</button></div></div>
+   ${c.mensagem ? `<div class="notice warn">${H(c.mensagem)}</div>` : ''}
    ${tabelaDiverg(c.divergencias)}${resultadoAba(c.aba_resultado)}</div>`).join('');
   box.querySelectorAll('[data-tr-oc-numero]').forEach(i => { if (digitado[i.dataset.trOcNumero]) i.value = digitado[i.dataset.trOcNumero];
    if (i.dataset.trOcNumero === focado){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } });
   // Modal uma vez por conferência (por aba do navegador).
   const nova = lista.find(c => !vistas.has(c.id));
   if (nova){ vistas.add(nova.id); sessionStorage.setItem('transf-ocorrencias-vistas', JSON.stringify([...vistas])); modalOcorrencia(nova); }
+ }
+
+ // V148: depois de Finalizar já se começa outro romaneio; os que estão finalizando ficam aqui até o PC gravar.
+ function desenharFinalizando(){
+  const lista = dados?.finalizando || [], box = $('#tr-finalizando');
+  box.hidden = !lista.length;
+  box.innerHTML = !lista.length ? '' : `<h2>Finalizando em segundo plano</h2>
+   <p class="footer-hint">O programa do PC grava um de cada vez (o mais antigo primeiro) e depois abre o próximo romaneio.${dados?.agente?.fila_pausada ? ' <strong>Fila offline:</strong> tudo espera até você tocar em Enviar fila.' : ''}</p>
+   ${lista.map(c => { const [txt, cor] = SIT[c.situacao] || [c.situacao, ''];
+    return `<div class="notice ${c.situacao === 'erro' ? 'danger' : ''}"><div class="rom-head"><div><h3>Romaneio ${H(c.romaneio)} ${pill(txt, cor)}</h3>
+     <p class="footer-hint">Conferência Procfit ${H(c.procfit_conferencia || '—')} · finalização pedida ${dtBR(c.finalizar_pedido_em)}</p></div>
+     <div class="rom-head-actions">${c.situacao === 'erro' ? `<button type="button" class="primary" data-tr-retomar-id="${H(c.id)}">Retomar</button>` : ''}
+      <button type="button" class="btn-outline danger" data-tr-cancelar-id="${H(c.id)}">Cancelar</button></div></div>
+     ${c.mensagem ? `<p>${H(c.mensagem)}</p>` : ''}</div>`; }).join('')}`;
  }
 
  function desenharAtiva(){
@@ -286,7 +307,7 @@ export function telaTransferencia(ctx){
   catch (e) { const b = $('#tr-ativa'); if (b){ b.innerHTML = `<div class="notice danger">${H(e.message)}</div>`; b.dataset.modo = ''; } return; }
   finally { ocupado = false; }
   if (!document.querySelector('#tr-root')) return;                   // saiu da tela durante a consulta
-  desenharAgente(); desenharLogin(); desenharOcorrencias(); desenharAtiva(); desenharHistorico();
+  desenharAgente(); desenharLogin(); desenharOcorrencias(); desenharFinalizando(); desenharAtiva(); desenharHistorico();
  }
  const acao = async (rota, body, ok) => { try { await request(rota,{method:'POST',body}); if (ok) toast(ok); } catch (e) { toast(e.message, true); } await carregar(); };
 
@@ -298,6 +319,18 @@ export function telaTransferencia(ctx){
    if (!numero){ toast('Digite o número da ocorrência.', true); campo?.focus(); return; }
    if (!await confirmDialog('Ocorrência aberta',`Salvar a ocorrência nº ${numero} para este romaneio?`)) return;
    return acao('/romaneios/transf/ocorrencia',{id:oc.dataset.trOcorrencia, numero},`Ocorrência nº ${numero} registrada.`); }
+  const rid = t.closest('[data-tr-retomar-id]');
+  if (rid) return acao('/romaneios/transf/retomar',{id:rid.dataset.trRetomarId},'Finalização retomada.');
+  const cid = t.closest('[data-tr-cancelar-id]');
+  if (cid){
+   if (!await confirmDialog('Cancelar conferência','Esta conferência já pediu a finalização. Se ainda não foi gravada, o programa do PC aperta o X no Procfit (nada é gravado). Continuar?')) return;
+   return acao('/romaneios/transf/cancelar',{id:cid.dataset.trCancelarId},'Conferência cancelada.'); }
+  const rl = t.closest('[data-tr-reler]');
+  if (rl && !rl.disabled){
+   if (!await confirmDialog('Puxar divergência do Procfit','O programa do PC abre esta conferência pelo Registro e lê o Divergências Romaneio de novo (não muda nada no Procfit). '
+    + 'Se não houver mais divergência, a conferência é concluída sem ocorrência; se ainda houver, a lista é atualizada. O PC fica bloqueado enquanto isso. Continuar?')) return;
+   rl.disabled = true;
+   return acao('/romaneios/transf/reler',{id:rl.dataset.trReler},'Pedido enviado: o programa do PC vai ler a divergência de novo.'); }
   if (t.closest('[data-tr-importar]') && c) return modalImportar(c, true);
   const esc = t.closest('[data-tr-escolher]');
   if (esc && c) return acao('/romaneios/transf/escolher',{id:c.id, recebimento:esc.dataset.trEscolher},'Recebimento escolhido: o programa do PC vai abrir no Procfit.');
@@ -307,7 +340,7 @@ export function telaTransferencia(ctx){
   if (t.closest('#tr-finalizar') && c){
    if (!await confirmDialog('Finalizar conferência','O programa do PC lança os códigos que faltam, abre o Divergências Romaneio, volta e grava com Ctrl+G.'
     + (c.aba_especial ? ` Depois lê Lote e Validade da F1-Coleta e lança na aba ${aba(c.aba_especial)}.` : '') + ' Se houver divergência, o site pede para abrir a ocorrência. Continuar?')) return;
-   return acao('/romaneios/transf/finalizar',{id:c.id},'Finalização pedida ao programa do PC.'); }
+   return acao('/romaneios/transf/finalizar',{id:c.id},'Finalização pedida ao programa do PC. Já pode começar o próximo romaneio.'); }
   // V144: "Conferir no PC" / "Bloquear o PC de novo" (o mesmo botão e a mesma rota da aba Romaneios).
   const bq = t.closest('#tr-bloqueio');
   if (bq && !bq.disabled){

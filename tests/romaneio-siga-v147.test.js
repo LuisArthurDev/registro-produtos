@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { listaSiga, volumesSiga, volumeMin1, SIGA_DESTINO_PADRAO } from '../api/_lib/romaneios.js';
@@ -23,5 +23,6 @@ test('V147: romaneios do Siga enviados juntos viram um Depósito com destino 201
  assert.match(tela, /name="destino" inputmode="numeric" maxlength="10" value="2010"/);
  assert.match(sql, /SET destino = '2010'/);
  assert.match(sql, /PARTITION BY loja_id, criado_por, criado_em/);
- assert.match(sql, /DELETE FROM public\.romaneio_notas n USING siga_juntar j/);
+ assert.match(sql, /DELETE FROM public\.romaneio_notas n USING public\.siga_juntar_v147 j/);
+ assert.doesNotMatch(sql, /CREATE TEMP TABLE/);
 });

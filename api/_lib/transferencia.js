@@ -103,12 +103,15 @@ export async function transfUsuario(req, actor, pathname, body, query){
 async function rotaUsuario(req, actor, loja, pathname, body, query){
  if (pathname === '/romaneios/transf' && req.method === 'GET'){
   const lista = await rows('transf_conferencias', { loja_id:`eq.${loja}`, limpo_em:'is.null', order:'criado_em.desc', select:'*' }, 200, 1);
-  const ativa = lista.find(c => T_ATIVAS.includes(c.situacao)) || null;
+  // V148: depois de Finalizar já se começa outro romaneio: "ativa" é a que recebe códigos; as que pediram a
+  // finalização seguem em segundo plano (o PC faz uma de cada vez, a mais antiga primeiro).
+  const ativa = lista.find(c => T_ATIVAS.includes(c.situacao) && !c.finalizar_pedido_em) || null;
+  const finalizando = lista.filter(c => T_ATIVAS.includes(c.situacao) && c.finalizar_pedido_em).reverse();
   // Mesmo estado do programa do PC da aba Romaneios: online, fila offline e pedido de login do Procfit.
   const [itens, ag] = await Promise.all([ativa ? itensDe(ativa.id) : [], agenteDaLoja(loja).catch(() => null)]);
   const agente = estadoAgente(ag);
   // Ocorrências por abrir ficam no topo até alguém marcar "Ocorrência aberta".
-  return { sucesso:true, agente, ativa:ativa ? { ...ativa, itens } : null, abas:ABAS_ESPECIAIS,
+  return { sucesso:true, agente, ativa:ativa ? { ...ativa, itens } : null, abas:ABAS_ESPECIAIS, finalizando,
    ocorrencias:lista.filter(c => c.situacao === 'ocorrencia'),
    historico:lista.filter(c => !T_ATIVAS.includes(c.situacao)).slice(0, 60) };
  }
@@ -121,12 +124,18 @@ async function rotaUsuario(req, actor, loja, pathname, body, query){
   if (!/^\d{1,20}$/.test(romaneio)) throw bad('Informe o número do romaneio (somente números).', 422);
   const aba = norm(body.aba_especial) || null;
   if (aba && !ABAS_ESPECIAIS.includes(aba)) throw bad('Aba especial inválida.', 422);
-  const ja = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, select:'romaneio' });
+  const ativas = await rows('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, select:'romaneio,finalizar_pedido_em' }, 50, 1);
+  const ja = ativas.find(x => !x.finalizar_pedido_em);
   if (ja) throw bad(`Já há uma conferência de transferência em andamento (romaneio ${ja.romaneio}). Finalize ou cancele antes.`, 409);
+  if (ativas.some(x => String(x.romaneio) === romaneio)) throw bad(`O romaneio ${romaneio} ainda está sendo finalizado. Espere terminar.`, 409);
   let r;
   try { r = await db('transf_conferencias', { method:'POST', prefer:'return=representation',
    body:{ loja_id:loja, romaneio, aba_especial:aba, criado_por:actor.id, criado_em:agora() } }); }
-  catch (e) { if (e.status === 409) throw bad('Já há uma conferência de transferência em andamento nesta loja.', 409); throw e; }
+  catch (e) {
+   if (e.status === 409) throw bad(ativas.length ? 'Para começar outro romaneio enquanto o anterior finaliza, rode a SQL 070 no Supabase.'
+    : 'Já há uma conferência de transferência em andamento nesta loja.', 409);
+   throw e;
+  }
   await audit(actor, 'transf_iniciar', { romaneio, aba_especial:aba }); await religarBloqueio(loja);
   return { sucesso:true, conferencia:r[0] };
  }
@@ -215,6 +224,18 @@ async function rotaUsuario2(req, actor, loja, pathname, body){
   await audit(actor, 'transf_ocorrencia_aberta', { romaneio:c.romaneio, numero });
   return { sucesso:true };
  }
+ if (pathname === '/romaneios/transf/reler' && req.method === 'POST'){
+  // V148: depois de corrigir à mão no Procfit, o PC lê de novo o Divergências Romaneio desta conferência.
+  const c = await conf(loja, body.id);
+  if (c.situacao !== 'ocorrencia') throw bad('Esta conferência não está esperando ocorrência.', 409);
+  if (!c.procfit_conferencia) throw bad('Esta conferência não tem número no Procfit: não dá para abrir pelo Registro.', 409);
+  // Com outra conferência em andamento, o PC lê assim que ela terminar (o pedido vale 30 min).
+  try { await mudar(loja, c.id, ['ocorrencia'], { reler_pedido_em:agora(), mensagem:null }); }
+  catch (e) { if (/reler_pedido_em/.test(String(e?.message || e?.detail || ''))) throw bad('Rode a SQL 070 (puxar divergência) no Supabase.', 409); throw e; }
+  await audit(actor, 'transf_reler_divergencia', { romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia });
+  await religarBloqueio(loja);
+  return { sucesso:true };
+ }
  if (pathname === '/romaneios/transf/importar' && req.method === 'POST'){   // romaneio já conferido no Procfit
   const c = await conf(loja, body.id);
   if (c.situacao !== 'importar') throw bad('Esta conferência não está esperando a escolha do mapa.', 409);
@@ -285,10 +306,19 @@ export async function proximoTransfAgente(loja){
    atualizado_em:`gte.${desde}`, order:'atualizado_em.asc', select:'id,romaneio,procfit_conferencia' });
   if (f) return { acao:'transf_fechar', ativa:false, transf:f };
   const c = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, order:'criado_em.asc' });
-  if (!c) return null;
+  if (!c) return releituraPendente(loja, desde);
   const itens = ['aberta','finalizando'].includes(c.situacao) ? await itensDe(c.id) : [];
   return proximaTransf(c, itens);
  } catch (e) { if (semTabela(e)) return null; throw e; }             // antes da SQL 063: só não existe
+}
+
+/** V148: "Puxar divergência do Procfit" pedido no site (só com nenhuma conferência em andamento; vale 30 min). */
+async function releituraPendente(loja, desde){
+ try {
+  const c = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:'eq.ocorrencia', reler_pedido_em:`gte.${desde}`,
+   order:'reler_pedido_em.asc', select:'id,romaneio,recebimento,procfit_conferencia,aba_especial' });
+  return c ? { acao:'transf_reler', ativa:false, transf:{ ...c, recebimentos:[] } } : null;
+ } catch (e) { if (/reler_pedido_em/.test(String(e?.message || ''))) return null; throw e; }   // antes da SQL 070
 }
 
 /** V144: conferência de transferência que recebe códigos agora (a mais antiga ativa). */
@@ -298,7 +328,9 @@ async function transfRecebendo(loja){
 /** V144: janelinha do conector durante a Conferência de Transferência (null = nenhuma ativa). */
 export async function transfPainel(loja){
  try {
-  const c = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, order:'criado_em.asc' });
+  // V148: mostra a que recebe códigos; sem ela, a mais antiga finalizando.
+  const c = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, finalizar_pedido_em:'is.null', order:'criado_em.asc' })
+   || await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, order:'criado_em.asc' });
   if (!c) return null;
   return { sucesso:true, tipo:'transf', conferencia:{ id:c.id, romaneio:c.romaneio, situacao:c.situacao, recebimento:c.recebimento || null,
    recebimentos:(c.recebimentos || []).map(x => x.recebimento), procfit_conferencia:c.procfit_conferencia || null,
@@ -309,7 +341,8 @@ export async function transfPainel(loja){
 /** V145: Ctrl+Enter no teclado do PC = Finalizar a Conferência de Transferência em andamento (null = nenhuma). */
 export async function transfFinalizarPc(loja){
  let c;
- try { c = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, order:'criado_em.asc' }); }
+ try { c = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, finalizar_pedido_em:'is.null', order:'criado_em.asc' })
+  || await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, order:'criado_em.asc' }); }
  catch (e) { if (semTabela(e)) return null; throw e; }
  if (!c) return null;
  if (c.situacao === 'finalizando') throw bad('A finalização já foi pedida: o programa do PC grava assim que lançar os códigos.', 409);
@@ -445,6 +478,20 @@ export async function transfAgente(loja, pathname, body){
    esperado, esperado_em:agora(), divergencias, mensagem:null,
    ...(c.aba_especial ? { aba_lidos:Array.isArray(body.lidos) ? body.lidos.slice(0, 5000) : null, aba_resultado } : {}) });
   return { sucesso:true, divergencias:divergencias.length, aba:aba_resultado ? { lancados:aba_resultado.lancados.length, recusados:aba_resultado.recusados.length } : null };
+ }
+ if (etapa === 'relida'){                                           // V148: Divergências Romaneio lido de novo
+  if (c.situacao !== 'ocorrencia') return { sucesso:true, ignorado:'a conferência não espera mais ocorrência' };
+  if (body.sucesso !== true){
+   await mudar(loja, c.id, ['ocorrencia'], { reler_pedido_em:null,
+    mensagem:`Não consegui puxar a divergência do Procfit: ${mensagem || 'motivo não informado'}` });
+   return { sucesso:true };
+  }
+  const esperado = esperadoTransf(body.esperado);
+  const divergencias = esperado.filter(x => Number(x.div) !== 0);
+  await mudar(loja, c.id, ['ocorrencia'], { situacao:divergencias.length ? 'ocorrencia' : 'concluida', reler_pedido_em:null, relido_em:agora(),
+   esperado, esperado_em:agora(), divergencias,
+   mensagem:divergencias.length ? null : 'Divergência corrigida no Procfit: lida de novo e zerada, sem ocorrência.' });
+  return { sucesso:true, divergencias:divergencias.length };
  }
  if (etapa === 'erro'){
   await mudar(loja, c.id, ['localizar','aberta','finalizando'], { situacao:'erro', mensagem:mensagem || 'O programa do PC parou sem detalhar o motivo.' });
