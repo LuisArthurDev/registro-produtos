@@ -151,9 +151,10 @@ function reconhecer(session, raw){
     input.value=ean;
     input.dispatchEvent(new Event('input',{bubbles:true}));
     input.dispatchEvent(new Event('change',{bubbles:true}));
-    session.onDetected?.(ean);
-    input.focus({preventScroll:true});
   }
+  // V150: avisa a tela mesmo se o campo foi redesenhado com a câmera aberta (antes a leitura se perdia).
+  try{session.onDetected?.(ean);}catch{}
+  if(input?.isConnected)input.focus({preventScroll:true});
   tocarBipe();
   try{navigator.vibrate?.(60);}catch{}
   session.porLeitura=true;   // V149: fechou por causa da leitura (não pelo botão)

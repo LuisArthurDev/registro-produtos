@@ -194,9 +194,13 @@ async function rotaUsuario2(req, actor, loja, pathname, body){
  }
  if (pathname === '/romaneios/transf/finalizar' && req.method === 'POST'){
   const c = await conf(loja, body.id);
-  await mudar(loja, c.id, ['aberta'], { situacao:'finalizando', finalizar_pedido_em:agora(), mensagem:null });
-  await audit(actor, 'transf_finalizar', { romaneio:c.romaneio }); await religarBloqueio(loja);
-  return { sucesso:true };
+  // V151: ainda não aberta no Procfit (fila offline / PC ocupado): fica na fila marcada para gravar. O PC abre,
+  // lança os códigos e grava sozinho; e já dá para começar outro romaneio.
+  if (c.situacao === 'localizar') await mudar(loja, c.id, ['localizar'], { finalizar_pedido_em:agora(),
+   mensagem:'Finalização pedida: na fila. O programa do PC abre no Procfit, lança os códigos e grava (Ctrl+G).' });
+  else await mudar(loja, c.id, ['aberta'], { situacao:'finalizando', finalizar_pedido_em:agora(), mensagem:null });
+  await audit(actor, 'transf_finalizar', { romaneio:c.romaneio, na_fila:c.situacao === 'localizar' }); await religarBloqueio(loja);
+  return { sucesso:true, na_fila:c.situacao === 'localizar' };
  }
  if (pathname === '/romaneios/transf/retomar' && req.method === 'POST'){
   const c = await conf(loja, body.id);
@@ -405,7 +409,8 @@ export async function transfAgente(loja, pathname, body){
   const num = norm(body.procfit_conferencia).replace(/\D/g, '').slice(0, 20) || null;
   const esperado = body.esperado !== undefined ? esperadoTransf(body.esperado) : null;
   const varios = body.recebimentos !== undefined ? opcoesValidas(body.recebimentos) : null;   // V144
-  await mudar(loja, c.id, ['localizar'], { situacao:'aberta', recebimento:receb, procfit_conferencia:num,
+  // V151: finalização já pedida na fila → segue direto para finalizar (lança o que falta e grava).
+  await mudar(loja, c.id, ['localizar'], { situacao:c.finalizar_pedido_em ? 'finalizando' : 'aberta', recebimento:receb, procfit_conferencia:num,
    mensagem:varios && varios.length > 1 ? `${varios.length} Recebimentos no Follow Up: o PC bipa no ${receb} (sem o romaneio) e troca de Recebimento se o produto não pertencer; no fim grava no maior com o romaneio.` : null,
    ...(varios ? { recebimentos:varios } : {}), ...(esperado ? { esperado, esperado_em:agora() } : {}) });
   return { sucesso:true };
@@ -490,7 +495,8 @@ export async function transfAgente(loja, pathname, body){
   const divergencias = esperado.filter(x => Number(x.div) !== 0);
   await mudar(loja, c.id, ['ocorrencia'], { situacao:divergencias.length ? 'ocorrencia' : 'concluida', reler_pedido_em:null, relido_em:agora(),
    esperado, esperado_em:agora(), divergencias,
-   mensagem:divergencias.length ? null : 'Divergência corrigida no Procfit: lida de novo e zerada, sem ocorrência.' });
+   mensagem:divergencias.length ? null : `Divergência corrigida no Procfit: lida de novo e zerada, sem ocorrência (antes: ${(c.divergencias || []).length} produto(s) com diferença: `
+    + `${(c.divergencias || []).slice(0, 15).map(x => `${x.produto} ${Number(x.div) > 0 ? '+' : ''}${x.div}`).join(', ')}).` });
   return { sucesso:true, divergencias:divergencias.length };
  }
  if (etapa === 'erro'){

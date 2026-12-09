@@ -28,13 +28,14 @@ export function telaTransferencia(ctx){
  const { $, H, abrirScannerEAN, scannerLivre = () => true, confirmDialog, dtBR, header, pill, request, state, table, toast } = ctx;
  if (window.__transfTimer) clearInterval(window.__transfTimer);
  // V149: a câmera reabre sozinha depois de cada leitura (obrigatório). Fechada pelo botão, só volta tocando em Câmera.
- let dados = null, cameraViva = false, lidoPelaCamera = false, ocupado = false, vistas = new Set(JSON.parse(sessionStorage.getItem('transf-ocorrencias-vistas') || '[]'));
+ let dados = null, cameraViva = false, ocupado = false, vistas = new Set(JSON.parse(sessionStorage.getItem('transf-ocorrencias-vistas') || '[]'));
  const aba = n => n ? ABA_NOME[n] || n : 'Nenhuma aba';
  $('#content').innerHTML = header('Conferência de Transferência','Recebimento na loja: bipe os códigos; o programa do PC lança direto no Procfit (Conferencia de Transferência na Loja).','<span id="tr-agente"></span>')+
  `<div id="tr-root" class="rom-root">
   <section class="card card-pad rom-card rom-login-card" id="tr-login" hidden></section>
   <section class="card card-pad rom-card" id="tr-ocorrencias" hidden></section>
   <section class="card card-pad rom-card" id="tr-finalizando" hidden></section>
+  <div id="tr-aviso-rede" class="notice warn" hidden></div>
   <section class="card card-pad rom-card" id="tr-ativa"></section>
   <section class="card card-pad rom-card">
    <div class="rom-head"><div><h2>Histórico</h2><p class="footer-hint">Conferências concluídas e canceladas.</p></div>
@@ -173,7 +174,12 @@ export function telaTransferencia(ctx){
      <p class="footer-hint">Conferência Procfit ${H(c.procfit_conferencia || '—')} · finalização pedida ${dtBR(c.finalizar_pedido_em)}</p></div>
      <div class="rom-head-actions">${c.situacao === 'erro' ? `<button type="button" class="primary" data-tr-retomar-id="${H(c.id)}">Retomar</button>` : ''}
       <button type="button" class="btn-outline danger" data-tr-cancelar-id="${H(c.id)}">Cancelar</button></div></div>
-     ${c.mensagem ? `<p>${H(c.mensagem)}</p>` : ''}</div>`; }).join('')}`;
+     ${c.mensagem ? `<p>${H(c.mensagem)}</p>` : ''}
+     ${c.situacao === 'escolher' ? table(['Recebimento','NF','Status','Data receb.',''], (c.recebimentos || []).map(r => `<tr><td>${H(r.recebimento)}</td><td>${H(r.nf)}</td>
+      <td>${H(r.status)}</td><td>${H(r.data)}</td><td><button type="button" class="primary" data-tr-escolher-id="${H(c.id)}" data-receb="${H(r.recebimento)}">Conferir este</button></td></tr>`)) : ''}
+     ${c.situacao === 'importar' ? `<button type="button" class="primary" data-tr-importar-id="${H(c.id)}">Escolher mapa</button>` : ''}</div>`; }).join('')}`;
+ const imp = lista.find(c => c.situacao === 'importar');
+ if (imp && scannerLivre()) modalImportar(imp);                     // abre sozinho uma vez (não por cima da câmera)
  }
 
  function desenharAtiva(){
@@ -209,7 +215,7 @@ export function telaTransferencia(ctx){
   box.innerHTML = `<div class="rom-head"><div><h2>Romaneio ${H(c.romaneio)} ${pill(txt, cor)}</h2>
     <p class="footer-hint">Recebimento ${H(c.recebimento || '—')}${(c.recebimentos || []).length > 1 ? ` (atual; no Follow Up: ${(c.recebimentos || []).map(r => H(r.recebimento)).join(', ')})` : ''} · conferência Procfit ${H(c.procfit_conferencia || '—')} · aba especial: <strong>${H(aba(c.aba_especial))}</strong> · criada ${dtBR(c.criado_em)}</p></div>
    <div class="rom-head-actions">
-    ${c.situacao === 'aberta' ? '<button id="tr-finalizar" class="primary" type="button">Finalizar</button>' : ''}
+    ${['aberta','localizar'].includes(c.situacao) ? '<button id="tr-finalizar" class="primary" type="button">Finalizar</button>' : ''}
     ${c.situacao === 'erro' ? '<button id="tr-retomar" class="primary" type="button">Retomar</button>' : ''}
     ${dados?.agente?.configurado ? (livre
      ? '<button id="tr-bloqueio" class="primary" type="button" data-icon-keep-label title="O PC está livre. Toque para o programa voltar a bloquear e trazer para o site o que foi lançado direto no Procfit.">Bloquear o PC de novo</button>'
@@ -233,12 +239,14 @@ export function telaTransferencia(ctx){
     ${table(['Produto','Descrição','Bipado / No romaneio'], lista.map(x => { const q = Number(x.qtde || 0), k = x.bipado === q ? 'green' : x.bipado > q ? 'amber' : x.bipado ? '' : 'red';
      return `<tr><td>${H(x.produto)}</td><td>${H(x.descricao || '')}</td><td>${pill(`${x.bipado} / ${q}`, k)}</td></tr>`; }))}`
     : (c.situacao === 'localizar' ? '<p class="footer-hint">Os itens do romaneio aparecem aqui quando o PC abrir a conferência no Procfit. Já pode bipar: os códigos ficam na fila.</p>' : '')}
+   <div id="tr-guardados" hidden></div>
    <h3>Bipagens · ${itens.filter(i => i.situacao !== 'cancelado').length}</h3>
    ${table(['#','Código','Produto','Situação','Ações'], itens.slice().reverse().map(i => { const [t, k] = ITEM[i.situacao] || [i.situacao, ''];
     return `<tr><td>${H(i.seq)}</td><td>${H(i.codigo)}</td><td>${H(i.descricao || (ETIQUETA_L.test(i.codigo) ? 'Etiqueta (Procfit identifica)' : 'Sem cadastro no site'))}</td>
      <td>${pill(t, k)}${i.mensagem ? `<br><small>${H(i.mensagem)}</small>` : ''}</td>
      <td class="row-actions">${i.situacao === 'erro' ? `<button type="button" class="action-link" data-tr-reenviar="${H(i.id)}">Reenviar</button>` : ''}
       ${['pendente','erro'].includes(i.situacao) ? `<button type="button" class="action-link danger-text" data-tr-retirar="${H(i.id)}">Retirar</button>` : ''}</td></tr>`; }))}`;
+  desenharGuardados();
   const cod = $('#tr-codigo');
   if (cod){ cod.value = valor; if (foco) cod.focus(); ligarItem(c); }
   if (c.situacao === 'importar') modalImportar(c);                    // abre sozinho uma vez
@@ -260,9 +268,10 @@ export function telaTransferencia(ctx){
  function abrirCamera(){
   const cod = $('#tr-codigo'); if (!cod) return false;
   // onClose: 'usuario' (botão, ESC, troca de tela) desliga a reabertura; 'leitura' mantém.
-  try { return abrirScannerEAN({ input:cod, descrever, etiquetas:true, onClose:motivo => { if (motivo !== 'leitura') cameraViva = false; },
+  // V150: depois da leitura reabre logo que a câmera desliga, sem esperar o envio ao site.
+  try { return abrirScannerEAN({ input:cod, descrever, etiquetas:true, onClose:motivo => { if (motivo === 'leitura') reabrirCamera(); else cameraViva = false; },
    onDetected:ean => {   // V140: lê também a etiqueta L
-   lidoPelaCamera = true;
+   const atual = $('#tr-codigo'); if (atual) atual.value = ean;      // o campo pode ter sido redesenhado
    if (ETIQUETA_L.test(ean)){ const p = $('#tr-produto'); if (p){ p.textContent = `${ean} · etiqueta (o Procfit identifica o produto)`; p.classList.remove('danger-text'); } }
    else descrever(ean).then(info => { const p = $('#tr-produto'); if (p){ p.textContent = `${ean} · ${info.texto || 'sem cadastro no site'}`; p.classList.toggle('danger-text', !!info.aviso); } }).catch(() => {});
    $('#tr-item')?.requestSubmit(); } }); }
@@ -282,22 +291,61 @@ export function telaTransferencia(ctx){
   }, 200);
  }
 
+ // V152: bipe que não chegou ao site fica guardado NESTE celular (por conferência) e aparece na tela.
+ // Falha de rede / servidor: reenvia sozinho. Recusado pelo site (código inválido...) ou sem resposta (pode ter
+ // entrado): espera a pessoa tocar em Reenviar ou Descartar (para não contar em dobro).
+ const chaveGuard = id => `transf-guardados-${id}`;
+ const lerGuard = id => { try { return JSON.parse(localStorage.getItem(chaveGuard(id)) || '[]'); } catch { return []; } };
+ const gravarGuard = (id, l) => { try { if (l.length) localStorage.setItem(chaveGuard(id), JSON.stringify(l)); else localStorage.removeItem(chaveGuard(id)); } catch {} };
+ const deRede = err => err?.name !== 'AbortError' && (!err?.code || err.code >= 500 || err.code === 429 || (err.code === 409 && /Muitos códigos/.test(err.message || '')));
+ function guardarFalha(confId, codigo, err){
+  const auto = deRede(err);
+  const motivo = err?.name === 'AbortError' ? 'O site não respondeu: pode ter entrado. Confira nas Bipagens antes de reenviar.' : String(err?.message || err);
+  gravarGuard(confId, [...lerGuard(confId), { uid:`${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, codigo, motivo, auto, em:new Date().toISOString() }]);
+  try { navigator.vibrate?.([250, 120, 250]); } catch {}
+  toast(`${codigo} NÃO entrou: ${motivo}${auto ? ' Guardado no celular: reenvio sozinho.' : ''}`, true);
+  desenharGuardados();
+ }
+ function desenharGuardados(){
+  const box = $('#tr-guardados'), c = dados?.ativa; if (!box) return;
+  const l = c ? lerGuard(c.id) : [];
+  box.hidden = !l.length;
+  box.innerHTML = !l.length ? '' : `<div class="notice danger"><h3>Não chegaram ao site · ${l.length} (guardados neste celular)</h3>
+   ${table(['Código','Motivo',''], l.map(x => `<tr><td>${H(x.codigo)}</td><td>${H(x.motivo)}${x.auto ? '<br><small>Reenviando sozinho…</small>' : ''}</td>
+    <td class="row-actions"><button type="button" class="action-link" data-tr-guard-reenviar="${H(x.uid)}">Reenviar</button>
+     <button type="button" class="action-link danger-text" data-tr-guard-descartar="${H(x.uid)}">Descartar</button></td></tr>`))}</div>`;
+ }
+ let reenviando = false;
+ async function reenviarGuardados(uidForcado){
+  const c = dados?.ativa; if (!c || reenviando) return;
+  const l = lerGuard(c.id), x = uidForcado ? l.find(i => i.uid === uidForcado) : l.find(i => i.auto);
+  if (!x) return;
+  reenviando = true;
+  try {
+   await request('/romaneios/transf/itens',{method:'POST',body:{conferencia_id:c.id, codigo:x.codigo}});
+   gravarGuard(c.id, lerGuard(c.id).filter(i => i.uid !== x.uid));
+   toast(`${x.codigo} reenviado ao Procfit.`);
+   if (!uidForcado) setTimeout(() => void reenviarGuardados(), 100);   // os outros guardados, em seguida
+  } catch (err) {
+   gravarGuard(c.id, lerGuard(c.id).map(i => i.uid === x.uid ? { ...i, motivo:err?.name === 'AbortError' ? 'O site não respondeu: pode ter entrado. Confira nas Bipagens antes de reenviar.' : String(err?.message || err), auto:deRede(err) } : i));
+   if (uidForcado) toast(`${x.codigo} ainda não entrou: ${err.message}`, true);
+  } finally { reenviando = false; desenharGuardados(); }
+ }
+
  function ligarItem(c){
   const f = $('#tr-item'); if (!f) return;
   $('#tr-scan').onclick = () => { consultas.clear(); cameraViva = true; if (!abrirCamera()) reabrirCamera(); };
   f.onsubmit = async e => { e.preventDefault();
-   const daCamera = lidoPelaCamera; lidoPelaCamera = false;
-   const codigo = f.elements.codigo.value.trim().toUpperCase(); if (!codigo){ if (daCamera) reabrirCamera(); return; }
+   const codigo = f.elements.codigo.value.trim().toUpperCase(); if (!codigo) return;
    const b = f.querySelector('[type=submit]'); b.disabled = true;
    try {
     const r = await request('/romaneios/transf/itens',{method:'POST',body:{conferencia_id:c.id, codigo}});
     toast(r.na_lista === false ? 'Enviado ao Procfit — atenção: este produto NÃO está na lista do romaneio.' : r.etiqueta ? 'Etiqueta enviada ao Procfit.' : 'Código enviado ao Procfit.', r.na_lista === false);
     f.elements.codigo.value = '';
-   } catch (err) { toast(err.message, true); }
+   } catch (err) { guardarFalha(c.id, codigo, err); if (f.elements.codigo.value.trim().toUpperCase() === codigo) f.elements.codigo.value = ''; }
    finally { b.disabled = false; }
    await carregar();
-   if (document.activeElement?.tagName !== 'INPUT') $('#tr-codigo')?.focus();
-   if (daCamera) reabrirCamera();
+   if (!cameraViva && document.activeElement?.tagName !== 'INPUT') $('#tr-codigo')?.focus();   // com câmera: sem teclado
   };
  }
 
@@ -311,11 +359,22 @@ export function telaTransferencia(ctx){
 
  async function carregar(){
   if (ocupado) return; ocupado = true;
+  const aviso = $('#tr-aviso-rede');
   try { dados = await request('/romaneios/transf'); }
-  catch (e) { const b = $('#tr-ativa'); if (b){ b.innerHTML = `<div class="notice danger">${H(e.message)}</div>`; b.dataset.modo = ''; } return; }
+  catch (e) {
+   // V152: sem internet por um instante não apaga a conferência da tela (antes o campo sumia, os bipes da câmera
+   // se perdiam e ela não reabria). Só avisa; a tela continua e tenta de novo em 3 s.
+   if (dados && aviso){ aviso.hidden = false; aviso.textContent = `Sem contato com o site agora (${e.message}). Os bipes que não entrarem ficam guardados neste celular e são reenviados sozinhos.`; }
+   else { const b = $('#tr-ativa'); if (b){ b.innerHTML = `<div class="notice danger">${H(e.message)}</div>`; b.dataset.modo = ''; } }
+   return;
+  }
   finally { ocupado = false; }
+  if (aviso) aviso.hidden = true;
   if (!document.querySelector('#tr-root')) return;                   // saiu da tela durante a consulta
-  desenharAgente(); desenharLogin(); desenharOcorrencias(); desenharFinalizando(); desenharAtiva(); desenharHistorico();
+  desenharAgente(); desenharLogin(); desenharOcorrencias(); desenharFinalizando();
+  if (scannerLivre()) desenharAtiva();                                // V150: com a câmera aberta não recria o campo do código
+  desenharHistorico();
+  void reenviarGuardados();
  }
  const acao = async (rota, body, ok) => { try { await request(rota,{method:'POST',body}); if (ok) toast(ok); } catch (e) { toast(e.message, true); } await carregar(); };
 
@@ -327,6 +386,16 @@ export function telaTransferencia(ctx){
    if (!numero){ toast('Digite o número da ocorrência.', true); campo?.focus(); return; }
    if (!await confirmDialog('Ocorrência aberta',`Salvar a ocorrência nº ${numero} para este romaneio?`)) return;
    return acao('/romaneios/transf/ocorrencia',{id:oc.dataset.trOcorrencia, numero},`Ocorrência nº ${numero} registrada.`); }
+  const gr = t.closest('[data-tr-guard-reenviar]');
+  if (gr) return reenviarGuardados(gr.dataset.trGuardReenviar);
+  const gd = t.closest('[data-tr-guard-descartar]');
+  if (gd && c){
+   if (!await confirmDialog('Descartar código','Tirar este código da lista do celular? Ele não vai para o Procfit.')) return;
+   gravarGuard(c.id, lerGuard(c.id).filter(i => i.uid !== gd.dataset.trGuardDescartar)); return desenharGuardados(); }
+  const eid = t.closest('[data-tr-escolher-id]');
+  if (eid) return acao('/romaneios/transf/escolher',{id:eid.dataset.trEscolherId, recebimento:eid.dataset.receb},'Recebimento escolhido: o programa do PC vai abrir e finalizar.');
+  const iid = t.closest('[data-tr-importar-id]');
+  if (iid){ const x = (dados?.finalizando || []).find(f => f.id === iid.dataset.trImportarId); if (x) return modalImportar(x, true); }
   const rid = t.closest('[data-tr-retomar-id]');
   if (rid) return acao('/romaneios/transf/retomar',{id:rid.dataset.trRetomarId},'Finalização retomada.');
   const cid = t.closest('[data-tr-cancelar-id]');
@@ -345,6 +414,14 @@ export function telaTransferencia(ctx){
   const ree = t.closest('[data-tr-reenviar]'); if (ree) return acao('/romaneios/transf/reenviar',{id:ree.dataset.trReenviar},'Código reenviado ao Procfit.');
   const ret = t.closest('[data-tr-retirar]');
   if (ret){ try { await request('/romaneios/transf/itens',{method:'DELETE',body:{id:ret.dataset.trRetirar}}); toast('Código retirado.'); } catch (err) { toast(err.message, true); } return carregar(); }
+  if (t.closest('#tr-finalizar') && c && lerGuard(c.id).length){       // V152: não finaliza com bipe fora do site
+   toast(`Há ${lerGuard(c.id).length} código(s) guardados neste celular que ainda não chegaram ao site. Reenvie ou descarte antes de finalizar.`, true);
+   return desenharGuardados(); }
+  if (t.closest('#tr-finalizar') && c && c.situacao === 'localizar'){   // V151: ainda na fila (offline ou PC ocupado)
+   if (!await confirmDialog('Finalizar na fila','Este romaneio ainda não foi aberto no Procfit. Ele fica na fila marcado para finalizar: '
+    + 'quando o programa do PC chegar nele, abre a conferência, lança os códigos bipados, lê o Divergências Romaneio e grava (Ctrl+G).'
+    + ' Já dá para começar outro romaneio. Continuar?')) return;
+   return acao('/romaneios/transf/finalizar',{id:c.id},'Finalização na fila. Já pode começar o próximo romaneio.'); }
   if (t.closest('#tr-finalizar') && c){
    if (!await confirmDialog('Finalizar conferência','O programa do PC lança os códigos que faltam, abre o Divergências Romaneio, volta e grava com Ctrl+G.'
     + (c.aba_especial ? ` Depois lê Lote e Validade da F1-Coleta e lança na aba ${aba(c.aba_especial)}.` : '') + ' Se houver divergência, o site pede para abrir a ocorrência. Continuar?')) return;
@@ -375,5 +452,6 @@ export function telaTransferencia(ctx){
  window.__transfTimer = setInterval(() => {
   if (!document.querySelector('#tr-root') || state.route !== 'conf-transferencia'){ clearInterval(window.__transfTimer); return; }
   if (!document.hidden && !document.querySelector('dialog[open]')) carregar();
+  else if (!document.hidden) void reenviarGuardados();              // V152: reenvia mesmo com a câmera aberta
  }, 3000);
 }

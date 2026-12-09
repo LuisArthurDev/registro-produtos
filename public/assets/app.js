@@ -21,7 +21,7 @@ import { prazoInsuficienteParaQueima, limiteMinimoQueima } from './queima-xls.js
 import { lerArquivoQueimaOds } from './queima-ods.js';
 import { lerRelatorioQueimaXlsx } from './queima-relatorio-xlsx.js';
 import { executarQueimaEmLotes } from './queima-conciliacao-lotes.js';
-import { abrirScannerEAN, fecharScanner, scannerLivre } from './scanner.js?v=149';
+import { abrirScannerEAN, fecharScanner, scannerLivre } from './scanner.js?v=150';
 import { iniciarSomBipe } from './som.js';
 import { mascararValidade, validadeParaISO } from './validade.js';
 import { elegivelTentativaVenda } from './tentativa.js';
@@ -41,7 +41,7 @@ import { telaGeneric } from './telas/generic.js';
 import { telaTransferenciasPainel } from './telas/transferenciasPainel.js';
 import { telaPerdas } from './telas/perdas.js';
 import { telaRomaneios } from './telas/romaneios.js?v=146';
-import { telaTransferencia } from './telas/transferencia.js?v=149';
+import { telaTransferencia } from './telas/transferencia.js?v=152';
 import { lerArquivoRomaneios } from './romaneio-importacao.js';
 /* Registro de Validades — frontend unificado. Não armazene chaves administrativas aqui. */
 iniciarTabelasResponsivas();
