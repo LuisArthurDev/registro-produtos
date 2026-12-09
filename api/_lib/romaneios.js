@@ -339,7 +339,7 @@ const NOTA_COLS_RETIRADA = NOTA_COLS + ',deposito_faturamento,destino,destino_no
 // V129 (SQL 058): Motivo da NF-e lido no Procfit. Só "104-Lote processado" (processada) entra na Retirada e imprime.
 const NOTA_COLS_V129 = NOTA_COLS_RETIRADA + ',nfe_situacao,nfe_motivo,nfe_mensagem,nfe_verificada_em';
 // V146 (SQL 068): romaneio do Siga — nota feita fora do Procfit, só para a Retirada (sem documentos).
-const NOTA_COLS_V146 = NOTA_COLS_V129 + ',origem,nota_numero,volumes_siga';
+const NOTA_COLS_V146 = NOTA_COLS_V129 + ',origem,volumes_siga';
 export const ehSiga = n => n?.origem === 'siga';
 export const NFE_ESPERA_MS = 60000;              // o PC verifica o Motivo ~1 min depois de gravar a nota
 /** Pede ao PC para ler o Motivo da NF-e (sem a SQL 058 só não marca). */
@@ -457,36 +457,43 @@ async function limparPdfsVencidos(loja){
   body:{ arquivo:null, mensagem:'PDF apagado 24 h depois da impressão.', atualizado_em:agora() } });
  return velhos.length;
 }
-/** V146: nº da nota do Siga no formato 000.000.000 (aceita também só os 9 dígitos). */
-export function notaSiga(v){
- const d = String(v ?? '').trim();
- if (/^\d{3}\.\d{3}\.\d{3}$/.test(d)) return d;
- if (/^\d{9}$/.test(d)) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}`;
- return null;
+/** V146: Romaneio do Siga. Confere a senha de login; cada romaneio tem de ser novo no site. Cada um vira uma nota já
+ *  gerada (concluída), identificada pela data da inserção. Só aparece na Retirada; nos documentos o PC junta apenas o
+ *  Romaneio Inverso (sem NF-e). Vários de uma vez: body.romaneios = [{ romaneio, volumes }]. */
+export function listaSiga(body){
+ const brutos = Array.isArray(body?.romaneios) ? body.romaneios : [{ romaneio:body?.romaneio, volumes:body?.volumes }];
+ const lista = brutos.map(x => ({ romaneio:norm(x?.romaneio).replace(/\D/g, ''),
+  volumes:x?.volumes === undefined || x?.volumes === null || x?.volumes === '' ? null : Number(x.volumes) })).filter(x => x.romaneio);
+ if (!lista.length) throw bad('Digite o número do romaneio.', 422);
+ if (lista.length > 50) throw bad('No máximo 50 romaneios por vez.', 422);
+ for (const x of lista){
+  if (!/^\d{1,15}$/.test(x.romaneio)) throw bad(`Romaneio inválido: ${x.romaneio}.`, 422);
+  if (x.volumes !== null && !(Number.isInteger(x.volumes) && x.volumes >= 0 && x.volumes <= 9999))
+   throw bad(`Volumes do romaneio ${x.romaneio}: digite um número de 0 a 9999.`, 422);
+ }
+ const rep = lista.find((x, i) => lista.findIndex(y => y.romaneio === x.romaneio) !== i);
+ if (rep) throw bad(`O romaneio ${rep.romaneio} foi digitado mais de uma vez.`, 422);
+ return lista;
 }
-/** V146: Romaneio do Siga. Confere a senha de login; o romaneio tem de ser novo no site. Vira uma nota já gerada
- *  (concluída) que só aparece na Retirada e nunca gera documentos (sem NF-e para verificar, sem Imprimir documentos). */
 async function romaneioSiga(actor, loja, body){
- const romaneio = norm(body?.romaneio).replace(/\D/g, '');
- const nota = notaSiga(body?.nota);
- const volumes = body?.volumes === undefined || body?.volumes === null || body?.volumes === '' ? null : Number(body.volumes);
- if (!/^\d{1,15}$/.test(romaneio)) throw bad('Digite o número do romaneio.', 422);
- if (!nota) throw bad('Digite o número da nota no formato 000.000.000.', 422);
- if (volumes !== null && !(Number.isInteger(volumes) && volumes >= 0 && volumes <= 9999)) throw bad('Volumes: digite um número de 0 a 9999.', 422);
+ const lista = listaSiga(body);
  await confirmarSenha(actor, body?.senha);
  // Romaneio novo: não pode já estar no site (conferência ou nota).
- const conf = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, romaneio:`eq.${romaneio}`, limpo_em:'is.null',
-  situacao:'not.in.(cancelada)', select:'id,situacao' });
- if (conf) throw bad(`O romaneio ${romaneio} já está no site (conferência ${conf.situacao}). O do Siga tem de ser um romaneio novo.`, 409);
- const ja = await one('romaneio_notas', { loja_id:`eq.${loja}`, romaneios:`cs.{${romaneio}}`, situacao:'not.in.(cancelada,apagada)', select:'id' });
- if (ja) throw bad(`O romaneio ${romaneio} já está numa nota do site. O do Siga tem de ser um romaneio novo.`, 409);
+ for (const { romaneio } of lista){
+  const conf = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, romaneio:`eq.${romaneio}`, limpo_em:'is.null',
+   situacao:'not.in.(cancelada)', select:'id,situacao' });
+  if (conf) throw bad(`O romaneio ${romaneio} já está no site (conferência ${conf.situacao}). O do Siga tem de ser um romaneio novo.`, 409);
+  const ja = await one('romaneio_notas', { loja_id:`eq.${loja}`, romaneios:`cs.{${romaneio}}`, situacao:'not.in.(cancelada,apagada)', select:'id' });
+  if (ja) throw bad(`O romaneio ${romaneio} já está numa nota do site. O do Siga tem de ser um romaneio novo.`, 409);
+ }
+ const em = agora(), dia = new Date(em).toLocaleDateString('pt-BR', { timeZone:'America/Sao_Paulo' });
  let r;
- try { r = (await db('romaneio_notas', { method:'POST', prefer:'return=representation', body:{ loja_id:loja, romaneios:[romaneio],
-  situacao:'concluida', origem:'siga', nota_numero:nota, volumes_siga:volumes, criado_por:actor.id, lancada_em:agora(), concluida_em:agora(),
-  mensagem:`Romaneio do Siga: nota ${nota} já gerada no Siga.` } }))[0]; }
+ try { r = await db('romaneio_notas', { method:'POST', prefer:'return=representation', body:lista.map(x => ({ loja_id:loja, romaneios:[x.romaneio],
+  situacao:'concluida', origem:'siga', volumes_siga:x.volumes, criado_por:actor.id, criado_em:em, lancada_em:em, concluida_em:em,
+  mensagem:`Romaneio do Siga inserido em ${dia}.` })) }); }
  catch (e) { if (e.status === 400) throw bad('Rode a SQL 068 (Romaneio do Siga) no Supabase.', 409); throw e; }
- await audit(actor, 'romaneio_siga', { romaneio, nota, volumes });
- return { sucesso:true, nota:r };
+ await audit(actor, 'romaneio_siga', { romaneios:lista.map(x => x.romaneio) });
+ return { sucesso:true, inseridos:r?.length || lista.length };
 }
 
 async function impressaoPedir(actor, loja, body){
@@ -496,9 +503,8 @@ async function impressaoPedir(actor, loja, body){
  // V130: aqui o PC só coleta e junta; a impressora é escolhida depois de visualizar o PDF.
  const notas = await notasDaLoja(loja, { id:`in.(${lista.join(',')})` }, 100);
  if (notas.length !== lista.length) throw bad('Algum Depósito de Faturamento não foi encontrado nesta loja. Atualize a tela.', 404);
- const siga = notas.find(ehSiga);
- if (siga) throw bad(`O romaneio ${(siga.romaneios || []).join(', ')} é do Siga (nota ${siga.nota_numero || '—'}): ele não gera documentos. Desmarque-o.`, 409);
- const ruim = notas.find(n => !nfePronta(n));
+ // V146: romaneio do Siga entra, mas o PC junta só o Romaneio Inverso dele (sem NF-e).
+ const ruim = notas.find(n => !ehSiga(n) && !nfePronta(n));
  if (ruim) throw bad(`O Depósito de Faturamento${ruim.deposito_faturamento ? ' ' + ruim.deposito_faturamento : ''} está em StandBy `
   + '(NF-e sem "104-Lote processado"): não dá para imprimir os documentos.', 409);
  const ordem = notas.sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em))).map(n => n.id);
@@ -540,7 +546,8 @@ async function proximaImpressao(loja){
  const notas = await notasDaLoja(loja, { id:`in.(${imp.notas.join(',')})` }, 100);
  const porId = new Map(notas.map(n => [n.id, n]));
  return { acao:'juntar_documentos', impressao:{ id:imp.id, depositos:imp.notas.map(x => porId.get(x)).filter(Boolean)
-  .map(n => ({ nota_id:n.id, deposito_faturamento:n.deposito_faturamento || null, romaneios:n.romaneios || [] })) } };
+  .map(n => ({ nota_id:n.id, deposito_faturamento:n.deposito_faturamento || null, romaneios:n.romaneios || [],
+   ...(ehSiga(n) ? { siga:true } : {}) })) } };                     // V146: Siga = só Romaneio Inverso
 }
 /** Para o PC: Depósito com o Motivo da NF-e a ler (o 1º romaneio basta: todas as notas do Depósito têm o mesmo Motivo). */
 async function proximaVerificacao(loja){
@@ -657,7 +664,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
     romaneios:linhas.length, volumes:linhas.reduce((s, l) => s + l.volumes, 0), minha:n.criado_por === actor.id,
     nfe_situacao:n.nfe_situacao || null, nfe_motivo:n.nfe_motivo || null, nfe_mensagem:n.nfe_mensagem || null,
     nfe_verificada_em:n.nfe_verificada_em || null, pronta:retiradaPronta(n),
-    siga:ehSiga(n), nota_numero:n.nota_numero || null, documentos:!ehSiga(n) && nfePronta(n) };
+    siga:ehSiga(n), documentos:retiradaPronta(n) };
   }));
   return { sucesso:true, retiradas:lista, impressoes, guarda_horas:GUARDA_MS / 3600000,
    impressoras:Array.isArray(agente?.impressoras) ? agente.impressoras : [], impressora_padrao:agente?.impressora_padrao || null };
