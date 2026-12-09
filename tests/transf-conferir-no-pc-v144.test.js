@@ -46,6 +46,13 @@ test('V144: leitor do PC e janelinha também na Conferência de Transferência',
  assert.match(api, /return gravarTransfItem\(loja, await conf\(loja, body\.conferencia_id\), body\.codigo, actor\.id\)/);
 });
 
+test('V145: "Conferir no PC" religa sozinho ao começar, pedir a finalização ou cancelar uma conferência', () => {
+ const rom = readFileSync(new URL('../api/_lib/romaneios.js', import.meta.url), 'utf8');
+ assert.match(rom, /export async function religarBloqueio\(loja\)/);
+ assert.equal((rom.match(/await religarBloqueio\(loja\);/g) || []).length, 6);
+ assert.equal((api.match(/await religarBloqueio\(loja\);/g) || []).length, 3);
+});
+
 test('V144: etapa sincronizar no agente e botão "Conferir no PC" na tela', () => {
  assert.match(api, /etapa === 'sincronizar'/);
  assert.match(tela, /id="tr-bloqueio"/);

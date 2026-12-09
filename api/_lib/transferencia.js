@@ -7,7 +7,7 @@
 import { bad, norm, db, rows, one } from './supabase.js';
 import { eanValido, dataValida } from './regras.js';
 import { audit } from './acesso.js';
-import { comEans, agenteDaLoja, estadoAgente } from './romaneios.js';   // ciclo de import ok: só é chamado em tempo de execução
+import { comEans, agenteDaLoja, estadoAgente, religarBloqueio } from './romaneios.js';   // ciclo de import ok: só é chamado em tempo de execução
 
 export const T_ATIVAS = ['localizar','escolher','aberta','finalizando','erro','importar'];
 export const ABAS_ESPECIAIS = ['Estoque','Termolabil','Psicotropicos','Antibioticos'];
@@ -127,7 +127,7 @@ async function rotaUsuario(req, actor, loja, pathname, body, query){
   try { r = await db('transf_conferencias', { method:'POST', prefer:'return=representation',
    body:{ loja_id:loja, romaneio, aba_especial:aba, criado_por:actor.id, criado_em:agora() } }); }
   catch (e) { if (e.status === 409) throw bad('Já há uma conferência de transferência em andamento nesta loja.', 409); throw e; }
-  await audit(actor, 'transf_iniciar', { romaneio, aba_especial:aba });
+  await audit(actor, 'transf_iniciar', { romaneio, aba_especial:aba }); await religarBloqueio(loja);
   return { sucesso:true, conferencia:r[0] };
  }
  if (pathname === '/romaneios/transf/escolher' && req.method === 'POST'){   // romaneio com mais de um Recebimento
@@ -186,7 +186,7 @@ async function rotaUsuario2(req, actor, loja, pathname, body){
  if (pathname === '/romaneios/transf/finalizar' && req.method === 'POST'){
   const c = await conf(loja, body.id);
   await mudar(loja, c.id, ['aberta'], { situacao:'finalizando', finalizar_pedido_em:agora(), mensagem:null });
-  await audit(actor, 'transf_finalizar', { romaneio:c.romaneio });
+  await audit(actor, 'transf_finalizar', { romaneio:c.romaneio }); await religarBloqueio(loja);
   return { sucesso:true };
  }
  if (pathname === '/romaneios/transf/retomar' && req.method === 'POST'){
@@ -202,7 +202,7 @@ async function rotaUsuario2(req, actor, loja, pathname, body){
   await mudar(loja, c.id, T_ATIVAS, { situacao:'cancelada', fechar_procfit:noProcfit,
    mensagem:noProcfit ? 'Cancelada no site. O programa do PC vai apertar o X no Procfit.' : 'Cancelada no site.' });
   await db('transf_itens', { method:'PATCH', params:{ conferencia_id:`eq.${c.id}`, situacao:'in.(pendente,erro)' }, body:{ situacao:'cancelado' } });
-  await audit(actor, 'transf_cancelar', { romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia || null });
+  await audit(actor, 'transf_cancelar', { romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia || null }); await religarBloqueio(loja);
   return { sucesso:true };
  }
  if (pathname === '/romaneios/transf/ocorrencia' && req.method === 'POST'){

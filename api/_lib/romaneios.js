@@ -100,6 +100,13 @@ async function bloquearPc(loja){
  try { return (await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'bloqueio_desligado' }))?.bloqueio_desligado !== true; }
  catch (e) { if (e.status !== 400) throw e; return true; }
 }
+/** V145: "Conferir no PC" vale só para a conferência em que foi ligado: começar uma conferência nova, pedir a
+ * finalização ou cancelar religa o bloqueio (antes ficava ligado esquecido e o PC era liberado no meio da conferência).
+ * Religar com uma conferência aberta faz o PC trazer ao site o que foi lançado direto no Procfit. Nunca falha a rota. */
+export async function religarBloqueio(loja){
+ try { await db('romaneio_agentes', { method:'PATCH', params:{ loja_id:`eq.${loja}`, bloqueio_desligado:'eq.true' }, body:{ bloqueio_desligado:false } }); }
+ catch (e) { console.warn('[Conferir no PC] não religuei o bloqueio:', String(e?.message).slice(0, 140)); }
+}
 
 /** Código interno comparável: só dígitos, sem zeros à esquerda ("00078724" = "78724"). */
 export function codigoInterno(v){
@@ -298,7 +305,7 @@ async function iniciarPendente(actor, loja, c, volumesInformados){
   catch (e) { if (!conflitoUnico(e)) throw e; }      // outro celular abriu uma no mesmo instante: vai para a fila
  }
  if (!r) r = await mudar(loja, c.id, ['pendente'], { ...dados, situacao:FILA });
- await audit(actor, 'romaneio_iniciar', { romaneio:c.romaneio, volumes, importado:true, fila:r.situacao === FILA });
+ await audit(actor, 'romaneio_iniciar', { romaneio:c.romaneio, volumes, importado:true, fila:r.situacao === FILA }); await religarBloqueio(loja);
  return { sucesso:true, conferencia:r, fila:r.situacao === FILA };
 }
 
@@ -739,7 +746,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
    catch (e) { if (conflitoUnico(e)) throw bad(`O romaneio ${romaneio} já está na fila ou em andamento.`, 409); throw e; }
   }
   const naFila = criada[0].situacao === FILA;
-  await audit(actor, 'romaneio_iniciar', { romaneio, volumes, fila:naFila });
+  await audit(actor, 'romaneio_iniciar', { romaneio, volumes, fila:naFila }); await religarBloqueio(loja);
   return { sucesso:true, conferencia:criada[0], fila:naFila };
  }
 
@@ -790,7 +797,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
    throw bad('Registre pelo menos um item antes de finalizar.', 422);
   const quando = agora();
   await mudar(loja, c.id, [c.situacao], c.situacao === 'aberta' ? { situacao:'finalizando', finalizar_pedido_em:quando } : { finalizar_pedido_em:quando });
-  await audit(actor, 'romaneio_finalizar_pedido', { romaneio:c.romaneio, antecipado:c.situacao !== 'aberta' });
+  await audit(actor, 'romaneio_finalizar_pedido', { romaneio:c.romaneio, antecipado:c.situacao !== 'aberta' }); await religarBloqueio(loja);
   return { sucesso:true, antecipado:c.situacao !== 'aberta' };
  }
 
@@ -874,7 +881,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   const c = await conferencia(loja, body.conferencia_id);
   if (c.situacao === 'pendente'){                 // V106: tirar um importado da lista de pendentes
    await mudar(loja, c.id, ['pendente'], { situacao:'cancelada', mensagem:'Pendente cancelado no site (não foi ao Procfit).' });
-   await audit(actor, 'romaneio_cancelar_pendente', { romaneio:c.romaneio });
+   await audit(actor, 'romaneio_cancelar_pendente', { romaneio:c.romaneio }); await religarBloqueio(loja);
    return { sucesso:true };
   }
   if (!EM_ANDAMENTO.includes(c.situacao)) throw bad('Esta conferência já terminou.', 409);
@@ -889,7 +896,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
     finalizar_pedido_em:null, mensagem:naFila ? 'Edição cancelada na fila (não foi ao Procfit).' : FECHAR_MSG });
    await db('romaneio_itens', { method:'PATCH', params:{ conferencia_id:`eq.${c.id}`, situacao:'in.(pendente,erro)' }, body:{ situacao:'cancelado' } });
    await db('romaneio_itens', { method:'PATCH', params:{ conferencia_id:`eq.${c.id}`, situacao:'eq.apagar' }, body:{ situacao:'lancado' } });
-   await audit(actor, 'romaneio_cancelar_edicao', { romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia || c.editar_procfit });
+   await audit(actor, 'romaneio_cancelar_edicao', { romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia || c.editar_procfit }); await religarBloqueio(loja);
    return { sucesso:true, edicao:true };
   }
   await mudar(loja, c.id, [c.situacao], { situacao:'cancelada', mensagem:naFila ? 'Cancelado na fila (não foi ao Procfit).' : FECHAR_MSG, limpo_em:agora() });
@@ -899,7 +906,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
    await db('romaneio_conferencias', { method:'POST', prefer:'return=minimal', body:{ loja_id:loja, romaneio:c.romaneio, volumes:c.volumes || 1,
     situacao:'pendente', criado_por:actor.id, importado:c.importado || null, importado_em:c.importado_em || null, importado_arquivo:c.importado_arquivo || null } });
   } catch (e) { if (e.status !== 409) { voltouPendente = false; throw e; } }   // 409: já há um pendente deste romaneio
-  await audit(actor, 'romaneio_cancelar', { romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia, voltou_pendente:voltouPendente });
+  await audit(actor, 'romaneio_cancelar', { romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia, voltou_pendente:voltouPendente }); await religarBloqueio(loja);
   return { sucesso:true, voltou_pendente:voltouPendente };
  }
 
