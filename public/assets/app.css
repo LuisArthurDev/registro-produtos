@@ -1263,3 +1263,7 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 #rom-agente .rom-fila-btn .icon-action-svg{width:14px;height:14px;flex-basis:14px}
 .ret-acoes-dica,.ret-sit-dica{display:block;font-size:11px;color:var(--muted,#8fa3b8);white-space:normal;max-width:220px;overflow-wrap:anywhere}
 .ret-sit-dica{margin-top:3px}
+
+/* V147: aviso na top layer (popover) para ficar à frente dos modais; anula o estilo padrão do popover. */
+.toast[popover]{inset:auto 24px 24px auto;margin:0;overflow:visible;z-index:2147483647}
+.toast[popover]:not(:popover-open){display:none}

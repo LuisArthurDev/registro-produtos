@@ -151,7 +151,16 @@ const IS_VIEW_PAGE=location.pathname.replace(/\/+$/, '')==='/visualizacao.html';
 
 const state={token:localStorage.getItem(TOKEN_KEY)||sessionStorage.getItem(TOKEN_KEY)||'',user:null,route:'dashboard',loja:localStorage.getItem(STORE_KEY)||'151',mapRows:[],staff:[],pending:null};
 let toastTimeout;
-function toast(msg,error=false){const el=$('#toast');el.textContent=msg;el.classList.toggle('error',!!error);el.classList.add('show');clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>el.classList.remove('show'),5200);}
+/* V147: o aviso entra na "top layer" (popover) para ficar à frente dos <dialog> abertos com showModal(),
+ * que ficam acima de qualquer z-index. Reabrir o popover o coloca acima do modal mais recente. */
+function toast(msg,error=false){const el=$('#toast');el.textContent=msg;el.classList.toggle('error',!!error);
+ if(typeof el.showPopover==='function'){try{if(!el.popover)el.popover='manual';if(el.matches(':popover-open'))el.hidePopover();el.showPopover();}catch{}}
+ requestAnimationFrame(()=>el.classList.add('show'));clearTimeout(toastTimeout);
+ toastTimeout=setTimeout(()=>{el.classList.remove('show');toastTimeout=setTimeout(()=>{try{if(el.matches(':popover-open'))el.hidePopover();}catch{}},260);},5200);}
+// Modal aberto com o aviso já na tela: traz o aviso de volta para a frente.
+new MutationObserver(ms=>{const el=document.getElementById('toast');if(!el?.classList.contains('show'))return;
+ if(ms.some(m=>m.target.tagName==='DIALOG'&&m.target.open)){try{el.hidePopover();el.showPopover();}catch{}}
+}).observe(document.documentElement,{subtree:true,attributes:true,attributeFilter:['open']});
 const dataBR=x=>{if(!x)return '—';const y=String(x).slice(0,10);const m=y.match(/^(\d{4})-(\d\d)-(\d\d)/);return m?`${m[3]}/${m[2]}/${m[1]}`:H(y);};
 const dtBR=x=>{if(!x)return '—';const d=new Date(x);return Number.isNaN(+d)?String(x):new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'}).format(d);};
 function nowBrISO(){const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));return `${parts.year}-${parts.month}-${parts.day}`;}
