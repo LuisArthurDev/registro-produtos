@@ -138,11 +138,22 @@ async function rotaUsuario(req, actor, loja, pathname, body, query){
   await mudar(loja, c.id, ['escolher'], { situacao:'localizar', recebimento:receb, mensagem:null });
   return { sucesso:true };
  }
- if (pathname === '/romaneios/transf/itens' && req.method === 'POST'){
-  const c = await conf(loja, body.conferencia_id);
+ if (pathname === '/romaneios/transf/itens' && req.method === 'POST')
+  return gravarTransfItem(loja, await conf(loja, body.conferencia_id), body.codigo, actor.id);
+ if (pathname === '/romaneios/transf/itens' && req.method === 'DELETE'){
+  const r = await db('transf_itens', { method:'PATCH', prefer:'return=representation',
+   params:{ id:`eq.${id(body.id,'Item')}`, loja_id:`eq.${loja}`, situacao:'in.(pendente,erro)' }, body:{ situacao:'cancelado', processado_em:agora() } });
+  if (!r?.length) throw bad('Este código já foi lançado no Procfit e não pode ser retirado.', 409);
+  return { sucesso:true };
+ }
+ return rotaUsuario2(req, actor, loja, pathname, body);
+}
+
+/** Um código bipado (celular ou, V144, leitor do PC pelo conector — criadoPor null) vira uma linha (1 unidade). */
+export async function gravarTransfItem(loja, c, codigoBruto, criadoPor){
   if (!['localizar','escolher','aberta','erro'].includes(c.situacao) || c.finalizar_pedido_em)
    throw bad('Esta conferência não recebe mais códigos.', 409);
-  const { codigo, etiqueta, interno } = codigoTransf(body.codigo);
+  const { codigo, etiqueta, interno } = codigoTransf(codigoBruto);
   let produto = null;
   if (interno){   // V140: código interno digitado; descrição pelo cadastro (com ou sem zeros à esquerda)
    const variantes = [codigo, ...Array.from({ length:Math.max(0, 8 - codigo.length) }, (_, n) => codigo.padStart(codigo.length + n + 1, '0'))];
@@ -154,7 +165,7 @@ async function rotaUsuario(req, actor, loja, pathname, body, query){
    const ultimo = await one('transf_itens', { conferencia_id:`eq.${c.id}`, select:'seq', order:'seq.desc' });
    try {
     const r = await db('transf_itens', { method:'POST', prefer:'return=representation', body:{ conferencia_id:c.id, loja_id:loja,
-     seq:(ultimo?.seq || 0) + 1, codigo, codigo_interno:ci || null, descricao:produto?.descricao || null, criado_por:actor.id } });
+     seq:(ultimo?.seq || 0) + 1, codigo, codigo_interno:ci || null, descricao:produto?.descricao || null, criado_por:criadoPor || null } });
     const lista = Array.isArray(c.esperado) && c.esperado.length ? new Set(c.esperado.map(x => codInterno(x.produto))) : null;
     return { sucesso:true, item:r[0], etiqueta, cadastrado:!!produto, na_lista:lista && ci ? lista.has(ci) : null };
    } catch (e) {
@@ -163,13 +174,9 @@ async function rotaUsuario(req, actor, loja, pathname, body, query){
    }
   }
   throw bad('Muitos códigos chegaram ao mesmo tempo e este não foi gravado. Bipe de novo.', 409);
- }
- if (pathname === '/romaneios/transf/itens' && req.method === 'DELETE'){
-  const r = await db('transf_itens', { method:'PATCH', prefer:'return=representation',
-   params:{ id:`eq.${id(body.id,'Item')}`, loja_id:`eq.${loja}`, situacao:'in.(pendente,erro)' }, body:{ situacao:'cancelado', processado_em:agora() } });
-  if (!r?.length) throw bad('Este código já foi lançado no Procfit e não pode ser retirado.', 409);
-  return { sucesso:true };
- }
+}
+
+async function rotaUsuario2(req, actor, loja, pathname, body){
  if (pathname === '/romaneios/transf/reenviar' && req.method === 'POST'){
   const r = await db('transf_itens', { method:'PATCH', prefer:'return=representation',
    params:{ id:`eq.${id(body.id,'Item')}`, loja_id:`eq.${loja}`, situacao:'eq.erro' }, body:{ situacao:'pendente', mensagem:null } });
@@ -253,7 +260,9 @@ export function proximaTransf(c, itens){
 }
 function proximaTransfAcao(c, itens){
  const t = { id:c.id, romaneio:c.romaneio, recebimento:c.recebimento || null, procfit_conferencia:c.procfit_conferencia || null,
-  aba_especial:c.aba_especial || null };
+  aba_especial:c.aba_especial || null,
+  // V144: 2+ Recebimentos no Follow Up: bipa no menor (sem romaneio), troca se o item não pertencer, grava no maior.
+  recebimentos:(c.recebimentos || []).map(x => x.recebimento).filter(Boolean) };
  if (c.situacao === 'erro') return { acao:'nada', ativa:true, transf:true, pausado:true, mensagem:c.mensagem };
  if (['escolher','importar'].includes(c.situacao)) return null;      // esperando a pessoa: o PC fica livre
  if (c.situacao === 'localizar') return { acao:'transf_abrir', ativa:true, transf:t };
@@ -276,6 +285,28 @@ export async function proximoTransfAgente(loja){
   const itens = ['aberta','finalizando'].includes(c.situacao) ? await itensDe(c.id) : [];
   return proximaTransf(c, itens);
  } catch (e) { if (semTabela(e)) return null; throw e; }             // antes da SQL 063: só não existe
+}
+
+/** V144: conferência de transferência que recebe códigos agora (a mais antiga ativa). */
+async function transfRecebendo(loja){
+ return one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:'in.(localizar,aberta,erro)', finalizar_pedido_em:'is.null', order:'criado_em.asc' });
+}
+/** V144: janelinha do conector durante a Conferência de Transferência (null = nenhuma ativa). */
+export async function transfPainel(loja){
+ try {
+  const c = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, order:'criado_em.asc' });
+  if (!c) return null;
+  return { sucesso:true, tipo:'transf', conferencia:{ id:c.id, romaneio:c.romaneio, situacao:c.situacao, recebimento:c.recebimento || null,
+   recebimentos:(c.recebimentos || []).map(x => x.recebimento), procfit_conferencia:c.procfit_conferencia || null,
+   aba_especial:c.aba_especial || null, finalizar_pedido:!!c.finalizar_pedido_em, esperado:Array.isArray(c.esperado) ? c.esperado : [] },
+   itens:await itensDe(c.id) };
+ } catch (e) { if (semTabela(e)) return null; throw e; }
+}
+/** V144: código do leitor do PC (capturado pelo conector com o PC bloqueado) → 1 unidade, como um bipe do celular. */
+export async function transfBipe(loja, codigo){
+ const c = await transfRecebendo(loja);
+ if (!c) throw bad('Nenhuma Conferência de Transferência recebendo códigos agora.', 409);
+ return { ...(await gravarTransfItem(loja, c, codigo, null)), conferencia_id:c.id, romaneio:c.romaneio };
 }
 
 /** Lança na aba especial o que foi lido na F1-Coleta (como o próprio conferente que abriu a conferência). */
@@ -323,8 +354,16 @@ export async function transfAgente(loja, pathname, body){
   const receb = norm(body.recebimento).replace(/\D/g, '').slice(0, 20) || null;
   const num = norm(body.procfit_conferencia).replace(/\D/g, '').slice(0, 20) || null;
   const esperado = body.esperado !== undefined ? esperadoTransf(body.esperado) : null;
-  await mudar(loja, c.id, ['localizar'], { situacao:'aberta', recebimento:receb, procfit_conferencia:num, mensagem:null,
-   ...(esperado ? { esperado, esperado_em:agora() } : {}) });
+  const varios = body.recebimentos !== undefined ? opcoesValidas(body.recebimentos) : null;   // V144
+  await mudar(loja, c.id, ['localizar'], { situacao:'aberta', recebimento:receb, procfit_conferencia:num,
+   mensagem:varios && varios.length > 1 ? `${varios.length} Recebimentos no Follow Up: o PC bipa no ${receb} (sem o romaneio) e troca de Recebimento se o produto não pertencer; no fim grava no maior com o romaneio.` : null,
+   ...(varios ? { recebimentos:varios } : {}), ...(esperado ? { esperado, esperado_em:agora() } : {}) });
+  return { sucesso:true };
+ }
+ if (etapa === 'recebimento'){                                     // V144: o PC trocou o Estoque Recebimento na tela
+  const receb = norm(body.recebimento).replace(/\D/g, '').slice(0, 20);
+  if (!receb) throw bad('Recebimento inválido.', 422);
+  await db('transf_conferencias', { method:'PATCH', params:{ id:`eq.${c.id}`, loja_id:`eq.${loja}` }, body:{ recebimento:receb, atualizado_em:agora() } });
   return { sucesso:true };
  }
  if (etapa === 'ja_conferida'){                                      // o Procfit disse "Romaneio já informado na Conferência:N"
@@ -383,7 +422,9 @@ export async function transfAgente(loja, pathname, body){
   let aba_resultado = null;
   if (c.aba_especial && Array.isArray(body.lidos)) aba_resultado = await lancarAba(loja, c, body.lidos);
   else if (c.aba_especial) aba_resultado = { aba:c.aba_especial, lancados:[], recusados:[], erro:mensagem || 'O PC não leu Lote e Validade da F1-Coleta.', em:agora() };
+  const recebFim = norm(body.recebimento).replace(/\D/g, '').slice(0, 20);   // V144: o maior, quando eram vários
   await mudar(loja, c.id, ['finalizando'], { situacao:divergencias.length ? 'ocorrencia' : 'concluida', finalizado_em:agora(),
+   ...(recebFim ? { recebimento:recebFim } : {}),
    esperado, esperado_em:agora(), divergencias, mensagem:null,
    ...(c.aba_especial ? { aba_lidos:Array.isArray(body.lidos) ? body.lidos.slice(0, 5000) : null, aba_resultado } : {}) });
   return { sucesso:true, divergencias:divergencias.length, aba:aba_resultado ? { lancados:aba_resultado.lancados.length, recusados:aba_resultado.recusados.length } : null };

@@ -179,7 +179,7 @@ export function telaTransferencia(ctx){
   const etiquetas = itens.filter(i => ETIQUETA_L.test(i.codigo) && ['lancado','pendente'].includes(i.situacao)).length;
   const livre = dados?.agente?.bloqueio_desligado === true;          // V144: "Conferir no PC" ligado
   box.innerHTML = `<div class="rom-head"><div><h2>Romaneio ${H(c.romaneio)} ${pill(txt, cor)}</h2>
-    <p class="footer-hint">Recebimento ${H(c.recebimento || '—')} · conferência Procfit ${H(c.procfit_conferencia || '—')} · aba especial: <strong>${H(aba(c.aba_especial))}</strong> · criada ${dtBR(c.criado_em)}</p></div>
+    <p class="footer-hint">Recebimento ${H(c.recebimento || '—')}${(c.recebimentos || []).length > 1 ? ` (atual; no Follow Up: ${(c.recebimentos || []).map(r => H(r.recebimento)).join(', ')})` : ''} · conferência Procfit ${H(c.procfit_conferencia || '—')} · aba especial: <strong>${H(aba(c.aba_especial))}</strong> · criada ${dtBR(c.criado_em)}</p></div>
    <div class="rom-head-actions">
     ${c.situacao === 'aberta' ? '<button id="tr-finalizar" class="primary" type="button">Finalizar</button>' : ''}
     ${c.situacao === 'erro' ? '<button id="tr-retomar" class="primary" type="button">Retomar</button>' : ''}
@@ -199,6 +199,7 @@ export function telaTransferencia(ctx){
      <label>Código (EAN, cód. interno ou etiqueta L)<input id="tr-codigo" name="codigo" required inputmode="text" autocomplete="off" placeholder="Bipe ou digite"></label>
      <button id="tr-scan" class="btn-outline" type="button">Câmera</button>
      <button class="primary" type="submit">Enviar</button>
+     <span class="footer-hint">Também dá para bipar no leitor do PC: o programa mostra a janelinha de bipes.</span>
      <label class="toolbar-checkbox"><input type="checkbox" id="tr-continuo" ${continuo ? 'checked' : ''}> Reabrir a câmera depois de cada bipe</label></form>
     <p id="tr-produto" class="footer-hint"></p>` : ''}
    ${lista.length ? `<h3>Itens do romaneio · ${feitos}/${total} unidade(s) bipada(s)${etiquetas ? ` · ${etiquetas} etiqueta(s) L (o Procfit identifica o produto)` : ''}</h3>

@@ -29,6 +29,23 @@ test('V144: o PC recebe transf_ativa para sincronizar mesmo sem ação', () => {
  assert.equal(proximaTransf({ ...c, situacao:'importar' }, []), null);
 });
 
+test('V144: vários Recebimentos vão ao PC na ação (bipa no menor, grava no maior)', () => {
+ const c = { id:'a', romaneio:'1', situacao:'aberta', recebimento:'100', recebimentos:[{ recebimento:'100' }, { recebimento:'250' }] };
+ const r = proximaTransf(c, [{ id:'i', seq:1, codigo:'7891234567895', situacao:'pendente' }]);
+ assert.equal(r.acao, 'transf_item');
+ assert.deepEqual(r.transf.recebimentos, ['100', '250']);
+ assert.match(api, /etapa === 'recebimento'/);
+ assert.match(api, /recebimento:recebFim/);
+});
+
+test('V144: leitor do PC e janelinha também na Conferência de Transferência', () => {
+ const rom = readFileSync(new URL('../api/_lib/romaneios.js', import.meta.url), 'utf8');
+ assert.match(rom, /'\/agente\/romaneios\/transf-bipe' && req\.method === 'POST'\) return transfBipe\(loja, body\?\.codigo\)/);
+ assert.match(rom, /if \(!c\) return \(await transfPainel\(loja\)\)/);
+ assert.match(api, /export async function gravarTransfItem\(loja, c, codigoBruto, criadoPor\)/);
+ assert.match(api, /return gravarTransfItem\(loja, await conf\(loja, body\.conferencia_id\), body\.codigo, actor\.id\)/);
+});
+
 test('V144: etapa sincronizar no agente e botão "Conferir no PC" na tela', () => {
  assert.match(api, /etapa === 'sincronizar'/);
  assert.match(tela, /id="tr-bloqueio"/);

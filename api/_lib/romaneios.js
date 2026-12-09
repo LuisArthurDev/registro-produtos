@@ -6,7 +6,7 @@ import { randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:
 import { bad, norm, sha, db, rows, one, urlBase, secret } from './supabase.js';
 import { eanValido, dataValida } from './regras.js';
 import { audit } from './acesso.js';
-import { transfUsuario, transfAgente, proximoTransfAgente } from './transferencia.js';   // V139
+import { transfUsuario, transfAgente, proximoTransfAgente, transfPainel, transfBipe } from './transferencia.js';   // V139
 
 export const ATIVAS = ['abrindo','aberta','finalizando','erro'];
 const FEITAS = ['finalizada','divergencia','cancelada'];
@@ -1177,11 +1177,13 @@ export async function romaneiosAgente(req, pathname, body){
   const r = await gravarItem(loja, c, { codigo:body?.codigo, quantidade, lote:null }, null, { envioFinal });
   return { ...r, conferencia_id:c.id, romaneio:c.romaneio };
  }
+ // V144: leitor do PC na Conferência de Transferência: cada bipe = 1 unidade (como o celular).
+ if (pathname === '/agente/romaneios/transf-bipe' && req.method === 'POST') return transfBipe(loja, body?.codigo);
  // V143: janelinha do conector — romaneio aberto, lista importada e itens bipados.
  if (pathname === '/agente/romaneios/painel' && req.method === 'GET'){
   const c = await one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${ATIVAS.join(',')})`, order:'criado_em.asc' });
-  if (!c) return { sucesso:true, conferencia:null };
-  return { sucesso:true, conferencia:{ id:c.id, romaneio:c.romaneio, volumes:c.volumes, situacao:c.situacao,
+  if (!c) return (await transfPainel(loja)) || { sucesso:true, conferencia:null };   // V144: senão, a de Transferência
+  return { sucesso:true, tipo:'romaneio', conferencia:{ id:c.id, romaneio:c.romaneio, volumes:c.volumes, situacao:c.situacao,
    procfit_conferencia:c.procfit_conferencia || null, finalizar_pedido:!!c.finalizar_pedido_em,
    importado:Array.isArray(c.importado) ? c.importado : [], esperado:Array.isArray(c.esperado) ? c.esperado : [] },
    itens:await itensDe(c.id) };
