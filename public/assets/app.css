@@ -1267,3 +1267,19 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 /* V147: aviso na top layer (popover) para ficar à frente dos modais; anula o estilo padrão do popover. */
 .toast[popover]{inset:auto 24px 24px auto;margin:0;overflow:visible;z-index:2147483647}
 .toast[popover]:not(:popover-open){display:none}
+/* V154: no celular o menu abre como gaveta (.open) e precisa mostrar o título de cada aba, mesmo com o menu
+   "recolhido" do computador (sidebar-collapsed é o padrão e escondia os títulos, deixando só os ícones). */
+@media(max-width:900px){
+ .shell.sidebar-collapsed .sidebar{padding-inline:10px}
+ .shell.sidebar-collapsed .sidebar .nav-label{display:block}
+ .shell.sidebar-collapsed .sidebar .nav-group{display:block;height:auto;margin:8px 10px 2px;background:none;font-size:9px}
+ .shell.sidebar-collapsed .sidebar .nav-item{justify-content:flex-start;gap:9px;padding:5px 8px;min-height:40px}
+ .shell.sidebar-collapsed .sidebar .nav-icon{width:27px;height:27px;flex:0 0 27px}
+ .shell.sidebar-collapsed .sidebar-brand>div,.shell.sidebar-collapsed .workspace>div,.shell.sidebar-collapsed .user-profile>div{display:block}
+ .shell.sidebar-collapsed .sidebar .workspace{justify-content:flex-start;padding:8px}
+ .shell.sidebar-collapsed .sidebar-brand{justify-content:flex-start;padding:4px 28px 10px 0}
+ .shell.sidebar-collapsed .sidebar .side-launch-label,.shell.sidebar-collapsed .sidebar .side-logout-label{display:inline!important}
+ .shell.sidebar-collapsed .sidebar .side-logout{display:flex}
+ .shell.sidebar-collapsed .sidebar .side-launch,.shell.sidebar-collapsed .sidebar .side-logout{justify-content:flex-start;padding:7px 10px}
+ .shell.sidebar-collapsed .sidebar .side-action-icon{font-size:inherit}
+}
