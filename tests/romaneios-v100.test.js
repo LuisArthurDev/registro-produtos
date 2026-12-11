@@ -226,6 +226,27 @@ test('V106: importar cria pendentes da loja, soma produto repetido e ignora outr
  }finally{e2.close();}
 });
 
+test('V156: "Romaneios A fazer" — planilha só com a lista de romaneios (sem produtos)',async()=>{
+ const lista=[['Registro','Movimento','Romaneio','Origem','Destino','Entidade Destino','Usuário'],['','08/10/2026','22627611','151','805','805','FULANO'],
+  ['','08/10/2026','22631994','151','893','46','FULANO'],['','08/10/2026','22631994','151','893','46','FULANO'],['','','','','','','']];
+ const o=montarRomaneios(lista);
+ assert.equal(o.soLista,true);assert.equal(o.produtos,0);assert.deepEqual(o.avisos,[]);
+ assert.deepEqual(o.romaneios,[{romaneio:'22627611',filial:null,itens:[]},{romaneio:'22631994',filial:null,itens:[]}]);
+ assert.equal(montarRomaneios([['Produto','Produto','Quantidade','Romaneio'],['96199','RIMEL','1','22728627']]).soLista,false,'com produtos continua igual');
+ assert.throws(()=>montarRomaneios([['Codigo','Romaneio'],['1','2']]),/Quantidade/,'só uma das colunas de produto: avisa a que falta');
+ const e=ambiente();try{
+  const r=await e.call('romaneios/importar','POST',{arquivo:'Romaneios A fazer.ods',romaneios:o.romaneios});
+  assert.equal(r.statusCode,200,r.data?.mensagem);assert.equal(r.data.criados,2);
+  const ins=e.chamadas.find(c=>c.table==='romaneio_conferencias'&&c.method==='POST').body;
+  assert.deepEqual(ins.map(x=>[x.romaneio,x.situacao,x.importado]),[['22627611','pendente',null],['22631994','pendente',null]]);
+ }finally{e.close();}
+ const e2=ambiente({ativa:conf('pendente',{procfit_conferencia:null,importado:[{codigo_interno:'90581',quantidade:2}]})});try{   // não apaga a lista de produtos
+  const r=await e2.call('romaneios/importar','POST',{romaneios:[{romaneio:'22966802',itens:[]}]});
+  assert.equal(r.statusCode,200,r.data?.mensagem);assert.equal(r.data.atualizados,0);assert.equal(r.data.ignorados.length,1);
+  assert.equal(e2.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').length,0);
+ }finally{e2.close();}
+});
+
 test('V106: pendente abre com volumes, o programa do PC ignora pendentes e o cancelar não vai ao Procfit',async()=>{
  const e=ambiente({ativa:conf('pendente',{procfit_conferencia:null,importado:[{codigo_interno:'90581',quantidade:2}]})});try{
   const p=await e.call('agente/romaneios/proximo','GET',{},{'x-agente-token':chaveAgente});

@@ -39,16 +39,36 @@ export function colunasRomaneio(cabecalho){
  };
  if (c.codigo < 0 && produtos.length) c.codigo = produtos[0];
  if (c.descricao < 0) c.descricao = produtos.find(i => i !== c.codigo) ?? -1;
- const faltam = [['romaneio', 'Romaneio'], ['codigo', 'Código (cód. interno)'], ['quantidade', 'Quantidade']].filter(([k]) => c[k] < 0).map(([, n]) => n);
+ if (c.romaneio < 0) throw new Error('A planilha não tem a coluna: Romaneio.');
+ // V152: sem Código e sem Quantidade = só a lista de romaneios (ex.: "Romaneios A fazer.ods": Registro | Movimento | Romaneio | Origem | Destino…).
+ c.soLista = c.codigo < 0 && c.quantidade < 0;
+ const faltam = c.soLista ? [] : [['codigo', 'Código (cód. interno)'], ['quantidade', 'Quantidade']].filter(([k]) => c[k] < 0).map(([, n]) => n);
  if (faltam.length) throw new Error(`A planilha não tem a(s) coluna(s): ${faltam.join(', ')}.`);
  return c;
 }
 
-/** Linhas (arrays) → romaneios agrupados. Produto repetido no mesmo romaneio soma a quantidade. */
+/** V152: só a lista de números de romaneio (sem produtos). Repetidos viram um só. */
+function montarListaRomaneios(linhas, topo, col){
+ const vistos = new Set(), avisos = [];
+ for (let i = topo + 1; i < linhas.length; i++) {
+  const r = linhas[i] || [];
+  if (!r.some(x => String(x ?? '').trim() !== '')) continue;
+  const rom = digitos(r[col.romaneio]);
+  if (!rom) { avisos.push(`Linha ${i + 1}: sem número de romaneio; ignorada.`); continue; }
+  vistos.add(rom);
+ }
+ if (!vistos.size) throw new Error('Nenhum número de romaneio foi encontrado na planilha.');
+ if (vistos.size > LIMITE_ROMANEIOS) throw new Error(`Mais de ${LIMITE_ROMANEIOS} romaneios no arquivo. Divida a planilha.`);
+ return { romaneios: [...vistos].map(romaneio => ({ romaneio, filial: null, itens: [] })), avisos, produtos: 0, temValidade: false, soLista: true };
+}
+
+/** Linhas (arrays) → romaneios agrupados. Produto repetido no mesmo romaneio soma a quantidade.
+ * V152: planilha só com a coluna Romaneio (sem produtos) → lista de romaneios sem itens. */
 export function montarRomaneios(linhas){
  const topo = linhas.slice(0, 15).findIndex(r => r.some(x => norm(x) === 'romaneio' || norm(x) === 'romaneios'));
  if (topo < 0) throw new Error('Não achei o cabeçalho com a coluna "Romaneio" nas primeiras linhas da planilha.');
  const col = colunasRomaneio(linhas[topo]);
+ if (col.soLista) return montarListaRomaneios(linhas, topo, col);
  const mapa = new Map(), avisos = []; let atual = null, filialAtual = null, lidas = 0;
  for (let i = topo + 1; i < linhas.length; i++) {
   const r = linhas[i] || [];
@@ -71,7 +91,7 @@ export function montarRomaneios(linhas){
  const romaneios = [...mapa.values()].map(x => ({ ...x, itens: [...x.itens.values()] }));
  if (!romaneios.length) throw new Error('Nenhum produto com romaneio foi encontrado na planilha.');
  if (romaneios.length > LIMITE_ROMANEIOS) throw new Error(`Mais de ${LIMITE_ROMANEIOS} romaneios no arquivo. Divida a planilha.`);
- return { romaneios, avisos, produtos: lidas, temValidade: col.validade >= 0 };
+ return { romaneios, avisos, produtos: lidas, temValidade: col.validade >= 0, soLista: false };
 }
 
 /** Arquivo escolhido no navegador (.xls ou .ods) → romaneios. */

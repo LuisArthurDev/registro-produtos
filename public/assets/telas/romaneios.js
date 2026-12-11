@@ -104,7 +104,7 @@ export function telaRomaneios(ctx, ...args) {
   <section class="card card-pad rom-card" id="rom-pend-card">
    <div class="rom-head"><div><h2>Romaneios pendentes</h2>
      <p id="rom-pend-total" class="footer-hint"></p>
-     <p class="footer-hint">Planilha .xls ou .ods com Código, Descrição, Quantidade e Romaneio (Validade é opcional). Ao bipar, só lança se o código interno do EAN estiver na lista do romaneio.</p></div>
+     <p class="footer-hint">Planilha .xls ou .ods com Código, Descrição, Quantidade e Romaneio (Validade é opcional) — ou só a lista de romaneios (coluna Romaneio, ex.: "Romaneios A fazer"). Ao bipar, só lança se o código interno do EAN estiver na lista do romaneio.</p></div>
     <div class="rom-head-actions"><button id="rom-importar-arquivo" class="primary" type="button">Importar planilha</button>
      <input id="rom-arquivo" type="file" accept=".xls,.ods" hidden>
      <button id="rom-limpar-pendentes" class="btn-outline danger" type="button">Limpar pendentes</button></div></div>
@@ -509,7 +509,7 @@ export function telaRomaneios(ctx, ...args) {
    $('#rom-pendentes').innerHTML = (ativa && pend.length ? '<div class="notice rom-aviso">Há uma conferência em andamento: tocar em Conferir coloca o romaneio na fila (já dá para bipar os itens dele).</div>' : '') +
     (!pend.length ? '<div class="rom-vazio">Nenhum romaneio pendente. Toque em <strong>Importar planilha</strong> para trazer a lista.</div>' :
     table(['Romaneio','Produtos','Unidades','Importado em','Volumes e conferir','Itens'], pagina.map(p => `<tr class="${detalhePend === p.id ? 'rom-sel' : ''}${p.com_validade ? ' rom-tem-val' : ''}">
-     <td><strong>${H(p.romaneio)}</strong>${p.com_validade ? `<br><span class="pill amber rom-val" title="${H(p.com_validade)} produto(s) com validade · conferir primeiro">⏰ Validade ${dataBR(p.validade_mais_proxima)}</span>` : ''}</td><td>${H(p.importado_itens)}${p.com_validade ? `<br><small class="footer-hint">${H(p.com_validade)} com validade</small>` : ''}</td><td>${H(p.importado_unidades)}</td>
+     <td><strong>${H(p.romaneio)}</strong>${p.com_validade ? `<br><span class="pill amber rom-val" title="${H(p.com_validade)} produto(s) com validade · conferir primeiro">⏰ Validade ${dataBR(p.validade_mais_proxima)}</span>` : ''}</td><td>${p.importado_itens ? H(p.importado_itens) : '<small class="footer-hint">Sem lista</small>'}${p.com_validade ? `<br><small class="footer-hint">${H(p.com_validade)} com validade</small>` : ''}</td><td>${p.importado_itens ? H(p.importado_unidades) : '—'}</td>
      <td>${p.importado_em ? dtBR(p.importado_em) : '—'}</td>
      <td><form class="rom-abrir-linha" data-rom-abrir="${H(p.id)}">
       <input name="volumes" type="number" inputmode="numeric" min="1" max="9999" step="1" required placeholder="Volumes" aria-label="Volumes do romaneio ${H(p.romaneio)}"${trava}>
@@ -524,7 +524,8 @@ export function telaRomaneios(ctx, ...args) {
     const r = await request(`/romaneios/itens?conferencia_id=${encodeURIComponent(id)}`);
     if (detalhePend !== id || !d.open) return;
     d.querySelector('#rom-modal-titulo').innerHTML = `Itens do romaneio ${H(r.conferencia.romaneio)} ${pill('Pendente','amber')}`;
-    box.innerHTML = tabelaImportado(r.conferencia.importado || [], r.itens || []);
+    box.innerHTML = Array.isArray(r.conferencia.importado) && r.conferencia.importado.length ? tabelaImportado(r.conferencia.importado, r.itens || [])
+     : '<div class="notice">Romaneio importado só pelo número (sem lista de produtos). Ao conferir, o programa do PC lê os itens na Transferência do Procfit.</div>';
    } catch (e) { if (detalhePend === id) box.innerHTML = `<div class="notice warn">${H(e.message)}</div>`; }
   }
 
@@ -561,7 +562,8 @@ export function telaRomaneios(ctx, ...args) {
    catch (err) { box.innerHTML = `<div class="notice warn">Não consegui ler ${H(arquivo.name)}: ${H(err.message)}</div>`; return; }
    const unidades = previa.romaneios.reduce((s, r) => s + r.itens.reduce((a, i) => a + i.quantidade, 0), 0);
    const filiais = [...new Set(previa.romaneios.map(r => r.filial).filter(Boolean))];
-   box.innerHTML = `<div class="notice"><p><strong>${H(previa.arquivo)}</strong>: ${previa.romaneios.length} romaneio(s), ${previa.produtos} linha(s) de produto, ${unidades} unidade(s)${filiais.length ? ` · filial ${H(filiais.join(', '))}` : ''}${previa.temValidade ? '' : ' · <em>sem coluna Validade</em>'}.</p>
+   box.innerHTML = `<div class="notice"><p><strong>${H(previa.arquivo)}</strong>: ${previa.soLista ? `${previa.romaneios.length} romaneio(s) · <em>só a lista de números, sem produtos</em> (ao conferir, o PC lê os itens no Procfit). Romaneio que já está nos pendentes continua com a lista dele.`
+     : `${previa.romaneios.length} romaneio(s), ${previa.produtos} linha(s) de produto, ${unidades} unidade(s)${filiais.length ? ` · filial ${H(filiais.join(', '))}` : ''}${previa.temValidade ? '' : ' · <em>sem coluna Validade</em>'}.`}</p>
     ${previa.avisos.length ? `<details><summary>${previa.avisos.length} linha(s) com aviso</summary><ul>${previa.avisos.slice(0, 50).map(a => `<li>${H(a)}</li>`).join('')}</ul></details>` : ''}
     <div class="form-actions"><button id="rom-importar" class="primary" type="button">Importar como pendentes</button>
     <button id="rom-import-descartar" class="btn-outline" type="button">Descartar</button></div></div>`;

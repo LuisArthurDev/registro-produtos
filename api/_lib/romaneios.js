@@ -162,8 +162,11 @@ async function importarRomaneios(actor, loja, body){
   if (!romaneio) throw bad(`Número de romaneio inválido: ${String(r?.romaneio ?? '').slice(0, 30)}.`, 422);
   const filial = codigoInterno(r?.filial);
   if (filial && filial !== codigoInterno(loja)){ ignorados.push({ romaneio, motivo:`filial ${filial} (esta loja é ${loja})` }); continue; }
-  const itens = itensImportados(r?.itens);
-  porNumero.set(romaneio, porNumero.has(romaneio) ? itensImportados([...porNumero.get(romaneio), ...itens]) : itens);
+  // V152: romaneio só com o número (planilha "Romaneios A fazer", sem produtos) → pendente sem lista (importado null);
+  // ao abrir, o PC lê os itens na Transferência (V133), como um romaneio digitado.
+  const itens = Array.isArray(r?.itens) && !r.itens.length ? null : itensImportados(r?.itens);
+  const ant = porNumero.get(romaneio);
+  porNumero.set(romaneio, ant && itens ? itensImportados([...ant, ...itens]) : (itens || ant || null));
  }
  const numeros = [...porNumero.keys()], existentes = [];
  for (let i = 0; i < numeros.length; i += 150)
@@ -175,6 +178,7 @@ async function importarRomaneios(actor, loja, body){
   const ja = existentes.filter(x => x.romaneio === romaneio);
   const pendente = ja.find(x => x.situacao === 'pendente');
   if (pendente){
+   if (!itens){ ignorados.push({ romaneio, motivo:'já está nos pendentes' }); continue; }   // V152: a lista só de números não apaga os produtos já importados
    await db('romaneio_conferencias', { method:'PATCH', params:{ id:`eq.${pendente.id}`, situacao:'eq.pendente' },
     body:{ importado:itens, importado_em:quando, importado_arquivo:arquivo, atualizado_em:quando } });
    atualizados++; continue;
