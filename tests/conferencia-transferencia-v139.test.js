@@ -65,7 +65,7 @@ test('V139: rotas, menu e SQL da Conferência de Transferência', () => {
  const rom = read('api/_lib/romaneios.js'), app = read('public/assets/app.js'), sql = read('supabase/063_conferencia_transferencia_v139.sql');
  assert.match(rom, /pathname\.startsWith\('\/romaneios\/transf\/'\)\) return transfUsuario/);
  assert.match(rom, /proximoTransfAgente\(loja\)/);
- assert.match(app, /\['conf-transferencia','truck','Conferência de Transferência'\]/);
+ assert.match(app, /\['conf-transferencia','box-check','Conferência'\]/);   // V155: nome curto e ícone próprio
  assert.match(sql, /CREATE TABLE IF NOT EXISTS public\.transf_conferencias/);
  assert.match(sql, /aba_especial text CHECK \(aba_especial IS NULL OR/);
  assert.match(sql, /ADD CONSTRAINT transf_conferencias_situacao_check[\s\S]*'importar'/);

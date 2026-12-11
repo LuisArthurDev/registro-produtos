@@ -159,7 +159,7 @@ test('V100: erro do programa pausa a conferência e marca o item; finalizar com 
 
 test('V100: aba Romaneios no Painel Conferente (menu, rota só do admin) e SQL 048 com uma conferência ativa por loja',()=>{
  const app=read('public/assets/app.js'),sql=read('supabase/048_conferencia_romaneio_v100.sql');
- assert.match(app,/\['romaneios','truck','Romaneios'\]/);
+ assert.match(app,/\['romaneios','box-out','Retiradas'\]/);   // V155: menu "Romaneios" virou "Retiradas"
  assert.match(app,/case 'romaneios':if\(!isAdmin\(\)\)throw/);
  assert.match(sql,/CREATE UNIQUE INDEX IF NOT EXISTS uq_romaneio_conferencia_ativa/);
  assert.match(sql,/romaneio_item_f2_lote CHECK \(modo='F1' OR lote IS NOT NULL\)/);
