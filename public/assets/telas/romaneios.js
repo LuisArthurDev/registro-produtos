@@ -188,7 +188,7 @@ export function telaRomaneios(ctx, ...args) {
     <p class="footer-hint">${proximo ? 'Entra na fila: já dá para bipar os itens dele; o programa do PC abre no Procfit quando o atual terminar. ' : ''}Se o número for de um romaneio importado (pendente), a conferência usa a lista dele.</p></div></div>
    <form id="rom-nova" class="rom-form rom-form-nova">
    <label class="rom-field">Romaneio<input name="romaneio" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" required autocomplete="off" placeholder="Ex.: 22966802"></label>
-   <label class="rom-field">Volumes<input name="volumes" type="number" inputmode="numeric" min="1" max="9999" step="1" required placeholder="1"></label>
+   <label class="rom-field">Volumes<input name="volumes" type="number" inputmode="numeric" min="1" max="9999" step="1" required value="1" placeholder="1"></label>
    <button class="primary rom-submit" type="submit">Iniciar conferência</button></form>`;
   // V141: sem campo de quantidade. Cada bipe do MESMO código soma 1 (bipar 3 vezes = 3 unidades); outro código
   // antes de lançar dá erro. "Lançar produto" abre um modal com o Lote (opcional); confirmado, a câmera reabre.
@@ -512,7 +512,7 @@ export function telaRomaneios(ctx, ...args) {
      <td><strong>${H(p.romaneio)}</strong>${p.com_validade ? `<br><span class="pill amber rom-val" title="${H(p.com_validade)} produto(s) com validade · conferir primeiro">⏰ Validade ${dataBR(p.validade_mais_proxima)}</span>` : ''}</td><td>${p.importado_itens ? H(p.importado_itens) : '<small class="footer-hint">Sem lista</small>'}${p.com_validade ? `<br><small class="footer-hint">${H(p.com_validade)} com validade</small>` : ''}</td><td>${p.importado_itens ? H(p.importado_unidades) : '—'}</td>
      <td>${p.importado_em ? dtBR(p.importado_em) : '—'}</td>
      <td><form class="rom-abrir-linha" data-rom-abrir="${H(p.id)}">
-      <input name="volumes" type="number" inputmode="numeric" min="1" max="9999" step="1" required placeholder="Volumes" aria-label="Volumes do romaneio ${H(p.romaneio)}"${trava}>
+      <input name="volumes" type="number" inputmode="numeric" min="1" max="9999" step="1" required value="1" placeholder="Volumes" aria-label="Volumes do romaneio ${H(p.romaneio)}"${trava}>
       <button class="primary" type="submit"${trava}>Conferir</button></form></td>
      <td class="row-actions"><button type="button" class="action-link" data-rom-pend-ver="${H(p.id)}">Ver itens</button>
       <button type="button" class="action-link danger-text" data-rom-pend-cancelar="${H(p.id)}" data-romaneio="${H(p.romaneio)}">Cancelar</button></td></tr>`)) + pager);
@@ -1033,7 +1033,7 @@ export function telaRomaneios(ctx, ...args) {
    const hoje = new Date().toLocaleDateString('pt-BR', { timeZone:'America/Sao_Paulo' });
    const linha = () => `<div class="ret-siga-linha" style="display:flex;gap:.5rem;align-items:end;flex-wrap:wrap">
      <label style="flex:2 1 10rem">Nº do Romaneio<input name="romaneio" inputmode="numeric" maxlength="15"></label>
-     <label style="flex:1 1 6rem">Volumes<input name="volumes" inputmode="numeric" maxlength="4" placeholder="1" title="Mínimo 1. Em branco = 1."></label>
+     <label style="flex:1 1 6rem">Volumes<input name="volumes" inputmode="numeric" maxlength="4" value="1" placeholder="1" title="Mínimo 1. Em branco = 1."></label>
      <button type="button" class="btn-outline" data-siga-tirar title="Tirar esta linha" aria-label="Tirar esta linha">×</button></div>`;
    corpo.innerHTML = `<form class="rom-form" id="ret-siga-form" autocomplete="off">
     <p class="footer-hint">Para romaneio já concluído com a nota feita no <strong>Siga</strong>. Todos entram juntos num só Depósito, como nota já gerada com a
