@@ -24,7 +24,9 @@ function ambiente({perfil='admin',ativa=null,itens=[],agente=true,nota=null}={})
    if(method==='GET'){const s=q.get('situacao');   // respeita o filtro de situação (eq./in./neq.)
     const bate=!ativa?false:!s?true:s.startsWith('eq.')?ativa.situacao===s.slice(3):s.startsWith('neq.')?ativa.situacao!==s.slice(4):s.startsWith('in.(')?s.slice(4,-1).split(',').includes(ativa.situacao):true;
     const rom=q.get('romaneio'),aj=q.get('ajuste_situacao');   // V118: filtro por romaneio; V128: filtro da alteração
-    data=bate&&(!aj||aj===`eq.${ativa.ajuste_situacao}`)&&(!rom||!rom.startsWith('eq.')||rom===`eq.${ativa.romaneio}`)?[ativa]:[];}
+    const imp=q.get('importado');   // V160: filtro "sem lista"
+    data=bate&&(!aj||aj===`eq.${ativa.ajuste_situacao}`)&&(!rom||!rom.startsWith('eq.')||rom===`eq.${ativa.romaneio}`)
+     &&(imp!=='is.null'||!(Array.isArray(ativa.importado)&&ativa.importado.length))?[ativa]:[];}
    else if(method==='POST')data=[{id:CONF,situacao:'abrindo',...body}];
    else data=ativa?[{...ativa,...body}]:[];
   }
@@ -384,5 +386,42 @@ test('V110: pendente com produto com validade é marcado (validade mais próxima
   const p=r.data.pendentes[0];
   assert.deepEqual([p.com_validade,p.validade_mais_proxima,p.importado_itens,p.importado_unidades],[2,'2027-03-31',3,4]);
   assert.equal(p.importado_arquivo,undefined,'o arquivo importado não vai mais para a tela');
+ }finally{e.close();}
+});
+// V160: pendentes importados sem lista — o PC busca os itens no Procfit quando está livre e para se algo entrar na frente.
+test('V160: PC livre recebe itens_pendente para o pendente sem lista (com lista: nada)',async()=>{
+ let e=ambiente({ativa:conf('pendente',{procfit_conferencia:null,importado:null})});try{
+  const p=await e.call('agente/romaneios/proximo','GET',{},{'x-agente-token':chaveAgente});
+  assert.equal(p.data.acao,'itens_pendente',p.data?.mensagem);assert.equal(p.data.ativa,false);
+  assert.deepEqual(p.data.pendente,{...conf('pendente',{procfit_conferencia:null,importado:null})});
+  const g=e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='GET').at(-1);
+  assert.equal(g.q.get('importado'),'is.null');assert.match(g.q.get('or'),/^\(mensagem\.is\.null,atualizado_em\.lt\./);
+ }finally{e.close();}
+ e=ambiente({ativa:conf('pendente',{procfit_conferencia:null,importado:[{codigo_interno:'90581',quantidade:2}]})});try{
+  const p=await e.call('agente/romaneios/proximo','GET',{},{'x-agente-token':chaveAgente});
+  assert.equal(p.data.acao,'nada');
+ }finally{e.close();}
+});
+test('V160: itens-pendente grava a lista só no pendente sem lista; erro vai para a mensagem',async()=>{
+ const e=ambiente({ativa:conf('pendente',{procfit_conferencia:null,importado:null})});try{
+  const r=await e.call('agente/romaneios/itens-pendente','POST',{id:CONF,itens:[{codigo_interno:'90581',quantidade:2},{codigo_interno:'90581',quantidade:1}]},{'x-agente-token':chaveAgente});
+  assert.equal(r.statusCode,200,r.data?.mensagem);assert.equal(r.data.itens,1);assert.equal(r.data.unidades,3);
+  const patch=e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').at(-1);
+  assert.equal(patch.q.get('situacao'),'eq.pendente');assert.equal(patch.q.get('importado'),'is.null');
+  assert.equal(patch.body.importado[0].descricao,'ATODERM GEL BANHO 205G');assert.equal(patch.body.mensagem,null);
+  await e.call('agente/romaneios/itens-pendente','POST',{id:CONF,erro:'Pesquisei o romaneio e a tela mostra nada'},{'x-agente-token':chaveAgente});
+  const p2=e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').at(-1);
+  assert.match(p2.body.mensagem,/^Itens não lidos no Procfit: Pesquisei/);assert.equal(p2.body.importado,undefined);
+ }finally{e.close();}
+});
+test('V160: tem-acao avisa o PC quando há conferência (para a busca) e não quando só há pendente',async()=>{
+ let e=ambiente({ativa:conf('fila',{procfit_conferencia:null})});try{
+  const r=await e.call('agente/romaneios/tem-acao','GET',{},{'x-agente-token':chaveAgente});
+  assert.equal(r.statusCode,200,r.data?.mensagem);assert.equal(r.data.acao,true);assert.equal(r.data.motivo,'conferência de romaneio');
+  assert.ok(!e.chamadas.some(c=>c.method!=='GET'&&c.table==='romaneio_conferencias'),'só leitura');
+ }finally{e.close();}
+ e=ambiente({ativa:conf('pendente',{procfit_conferencia:null,importado:null})});try{
+  const r=await e.call('agente/romaneios/tem-acao','GET',{},{'x-agente-token':chaveAgente});
+  assert.equal(r.data.acao,false,JSON.stringify(r.data));
  }finally{e.close();}
 });

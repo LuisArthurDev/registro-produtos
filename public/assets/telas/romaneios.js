@@ -498,7 +498,7 @@ export function telaRomaneios(ctx, ...args) {
 
   function desenharPendentes(){
    const pend = dados?.pendentes || [], ativa = dados?.ativa;
-   const assinatura = JSON.stringify([pend.map(p => [p.id, p.importado_itens, p.importado_unidades, p.importado_em]), !!ativa, detalhePend, paginas.pend]);
+   const assinatura = JSON.stringify([pend.map(p => [p.id, p.importado_itens, p.importado_unidades, p.importado_em, p.itens_erro || '']), !!ativa, detalhePend, paginas.pend]);
    if (assinatura === assinaturaPend) return;           // não redesenha a cada 3 s (apagaria os volumes sendo digitados)
    assinaturaPend = assinatura;
    $('#rom-limpar-pendentes').hidden = !pend.length;
@@ -509,7 +509,7 @@ export function telaRomaneios(ctx, ...args) {
    $('#rom-pendentes').innerHTML = (ativa && pend.length ? '<div class="notice rom-aviso">Há uma conferência em andamento: tocar em Conferir coloca o romaneio na fila (já dá para bipar os itens dele).</div>' : '') +
     (!pend.length ? '<div class="rom-vazio">Nenhum romaneio pendente. Toque em <strong>Importar planilha</strong> para trazer a lista.</div>' :
     table(['Romaneio','Produtos','Unidades','Importado em','Volumes e conferir','Itens'], pagina.map(p => `<tr class="${detalhePend === p.id ? 'rom-sel' : ''}${p.com_validade ? ' rom-tem-val' : ''}">
-     <td><strong>${H(p.romaneio)}</strong>${p.com_validade ? `<br><span class="pill amber rom-val" title="${H(p.com_validade)} produto(s) com validade · conferir primeiro">⏰ Validade ${dataBR(p.validade_mais_proxima)}</span>` : ''}</td><td>${p.importado_itens ? H(p.importado_itens) : '<small class="footer-hint">Sem lista</small>'}${p.com_validade ? `<br><small class="footer-hint">${H(p.com_validade)} com validade</small>` : ''}</td><td>${p.importado_itens ? H(p.importado_unidades) : '—'}</td>
+     <td><strong>${H(p.romaneio)}</strong>${p.com_validade ? `<br><span class="pill amber rom-val" title="${H(p.com_validade)} produto(s) com validade · conferir primeiro">⏰ Validade ${dataBR(p.validade_mais_proxima)}</span>` : ''}</td><td>${p.importado_itens ? H(p.importado_itens) : p.itens_erro ? `<small class="danger-text" title="${H(p.itens_erro)}">Sem lista · o PC não leu no Procfit (tenta de novo em 30 min)</small>` : '<small class="footer-hint">Sem lista · o PC vai buscar no Procfit</small>'}${p.com_validade ? `<br><small class="footer-hint">${H(p.com_validade)} com validade</small>` : ''}</td><td>${p.importado_itens ? H(p.importado_unidades) : '—'}</td>
      <td>${p.importado_em ? dtBR(p.importado_em) : '—'}</td>
      <td><form class="rom-abrir-linha" data-rom-abrir="${H(p.id)}">
       <input name="volumes" type="number" inputmode="numeric" min="1" max="9999" step="1" required value="1" placeholder="Volumes" aria-label="Volumes do romaneio ${H(p.romaneio)}"${trava}>
@@ -525,7 +525,7 @@ export function telaRomaneios(ctx, ...args) {
     if (detalhePend !== id || !d.open) return;
     d.querySelector('#rom-modal-titulo').innerHTML = `Itens do romaneio ${H(r.conferencia.romaneio)} ${pill('Pendente','amber')}`;
     box.innerHTML = Array.isArray(r.conferencia.importado) && r.conferencia.importado.length ? tabelaImportado(r.conferencia.importado, r.itens || [])
-     : '<div class="notice">Romaneio importado só pelo número (sem lista de produtos). Ao conferir, o programa do PC lê os itens na Transferência do Procfit.</div>';
+     : '<div class="notice">Romaneio importado só pelo número (sem lista de produtos). O programa do PC busca os itens na Transferência do Procfit sozinho, quando estiver livre (ou ao conferir).</div>';
    } catch (e) { if (detalhePend === id) box.innerHTML = `<div class="notice warn">${H(e.message)}</div>`; }
   }
 

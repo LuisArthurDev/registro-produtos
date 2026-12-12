@@ -646,7 +646,8 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   return { sucesso:true, agente:estadoAgente(agente), ativa:ativa ? { ...ativa, importado:importadoAtiva, itens } : null, fila,
    notas:notas.filter(n => NOTA_ATIVAS.includes(n.situacao) || n.situacao === 'lancada' || Date.now() - Date.parse(n.criado_em) < 86400000),
    pendentes:lista.filter(c => c.situacao === 'pendente').map(c => ({ id:c.id, romaneio:c.romaneio, situacao:c.situacao,
-    importado_em:c.importado_em, criado_em:c.criado_em, ...resumo(c) }))
+    importado_em:c.importado_em, criado_em:c.criado_em, ...resumo(c),
+    ...(String(c.mensagem || '').startsWith(ITENS_ERRO) ? { itens_erro:c.mensagem.slice(ITENS_ERRO.length) } : {}) }))   // V160
     .sort((a, b) => (a.validade_mais_proxima ? 0 : 1) - (b.validade_mais_proxima ? 0 : 1)
      || String(a.validade_mais_proxima || '').localeCompare(String(b.validade_mais_proxima || ''))),
    conferencias:feitas.map(c => ({ ...c, esperado:undefined, importado:undefined, ...resumo(c), unidades:contagem[c.id] || 0 })),
@@ -1156,6 +1157,9 @@ async function proximoAgente(loja){
    if (imp) return { sucesso:true, ativa:false, ...imp };
    const ver = await proximaVerificacao(loja);
    if (ver) return { sucesso:true, acao:'verificar_nfe', ativa:false, verificar:ver };
+   // V160: PC livre → busca no Procfit os itens dos romaneios pendentes importados sem lista (o que tiver menor prioridade).
+   const sem = await proximoSemItens(loja);
+   if (sem) return { sucesso:true, acao:'itens_pendente', ativa:false, pendente:sem };
    return { sucesso:true, acao:'nada', ativa:false };
   }
   if (conf.situacao === 'erro') return { sucesso:true, acao:'nada', ativa:true, pausado:true, mensagem:conf.mensagem };
@@ -1163,6 +1167,52 @@ async function proximoAgente(loja){
   // V138: conferencia_ativa — o PC precisa saber qual conferência está aberta mesmo sem item (bloquear e sincronizar).
   return { sucesso:true, ativa:true, ...proximaAcao(conf, itens), conferencia_ativa:{ id:conf.id, romaneio:conf.romaneio,
    procfit_conferencia:conf.procfit_conferencia || null, situacao:conf.situacao } };
+}
+
+/* V160: romaneios pendentes sem lista (importados só pelo número). O PC lê os itens na Transferência do Procfit quando
+ * está livre. Sem coluna nova: um erro fica na mensagem do pendente (com ITENS_ERRO na frente) e só tenta de novo depois
+ * de ITENS_REPETIR_MS. */
+export const ITENS_ERRO = 'Itens não lidos no Procfit: ';
+export const ITENS_REPETIR_MS = 30 * 60000;
+export async function proximoSemItens(loja){
+ const antes = new Date(Date.now() - ITENS_REPETIR_MS).toISOString();
+ return one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:'eq.pendente', importado:'is.null', limpo_em:'is.null',
+  or:`(mensagem.is.null,atualizado_em.lt.${antes})`, order:'criado_em.asc', select:'id,romaneio' });
+}
+
+/** V160: há algo na frente da busca dos itens dos pendentes (o PC deve parar a leitura e voltar depois)? Só leitura. */
+export async function temAcaoNaFrente(loja){
+ if (await filaPausada(loja)) return 'fila pausada no site';
+ const tenta = p => p.catch(e => { if (e.status === 400 || e.status === 404) return null; throw e; });   // tabelas/colunas antigas
+ const [fConf, fNota, conf, transf, ajuste, nota, imp, ver] = await Promise.all([
+  one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:'in.(cancelada,divergencia)', mensagem:`eq.${FECHAR_MSG}`, atualizado_em:`gte.${desde()}`, select:'id' }),
+  one('romaneio_notas', { loja_id:`eq.${loja}`, situacao:'eq.cancelada', mensagem:`eq.${FECHAR_MSG}`, atualizado_em:`gte.${desde()}`, select:'id' }),
+  one('romaneio_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${EM_ANDAMENTO.join(',')})`, select:'id' }),
+  proximoTransfAgente(loja),
+  tenta(one('romaneio_conferencias', { loja_id:`eq.${loja}`, ajuste_situacao:'eq.pendente', select:'id' })),
+  one('romaneio_notas', { loja_id:`eq.${loja}`, situacao:'eq.pendente', select:'id' }),
+  tenta(one('romaneio_impressoes', { loja_id:`eq.${loja}`, situacao:'in.(imprimir,pendente)', select:'id' })),
+  proximaVerificacao(loja)
+ ]);
+ if (fConf || fNota) return 'cancelamento no site';
+ if (conf) return 'conferência de romaneio';
+ if (transf) return 'conferência de transferência';
+ if (ajuste) return 'alteração de romaneio';
+ if (nota) return 'geração de nota';
+ if (imp) return 'impressão de documentos';
+ if (ver) return 'verificação de NF-e';
+ return null;
+}
+
+/** V133/V160: descrição do catálogo para a lista lida na grade (que traz só código e quantidade). */
+async function comDescricoes(itens){
+ const desc = new Map();
+ const cods = [...new Set(itens.map(x => x.codigo_interno))];
+ const variantes = [...new Set(cods.flatMap(k => [k, ...Array.from({ length:Math.max(0, 8 - k.length) }, (_, n) => k.padStart(k.length + n + 1, '0'))]))];
+ for (let i = 0; i < variantes.length; i += 65)
+  for (const p of await rows('produtos', { codigo_interno:`in.(${variantes.slice(i, i + 65).join(',')})`, select:'codigo_interno,descricao' }, 300, 5))
+   if (p.descricao && !desc.has(codigoInterno(p.codigo_interno))) desc.set(codigoInterno(p.codigo_interno), norm(p.descricao).slice(0, 200));
+ return itens.map(x => ({ ...x, descricao:x.descricao || desc.get(x.codigo_interno) || '' }));
 }
 
 /** V138: itens lançados direto no Procfit (com "Conferir no PC"): o Diverg. lido no PC diz o conferido de cada produto;
@@ -1298,18 +1348,30 @@ export async function romaneiosAgente(req, pathname, body){
   const c = await conferencia(loja, body.conferencia_id);
   if (Array.isArray(c.importado) && c.importado.length) return { sucesso:true, ignorado:'a conferência já tem lista' };
   if (!['abrindo','aberta'].includes(c.situacao)) return { sucesso:true, ignorado:'conferência não está aberta' };
-  const itens = itensImportados(body.itens);
-  // Descrição do catálogo (a leitura da grade traz só código e quantidade).
-  const desc = new Map();
-  const cods = [...new Set(itens.map(x => x.codigo_interno))];
-  const variantes = [...new Set(cods.flatMap(k => [k, ...Array.from({ length:Math.max(0, 8 - k.length) }, (_, n) => k.padStart(k.length + n + 1, '0'))]))];
-  for (let i = 0; i < variantes.length; i += 65)
-   for (const p of await rows('produtos', { codigo_interno:`in.(${variantes.slice(i, i + 65).join(',')})`, select:'codigo_interno,descricao' }, 300, 5))
-    if (p.descricao && !desc.has(codigoInterno(p.codigo_interno))) desc.set(codigoInterno(p.codigo_interno), norm(p.descricao).slice(0, 200));
-  const lista = itens.map(x => ({ ...x, descricao:x.descricao || desc.get(x.codigo_interno) || '' }));
+  const lista = await comDescricoes(itensImportados(body.itens));   // descrição do catálogo
   const quando = agora();
   await db('romaneio_conferencias', { method:'PATCH', params:{ id:`eq.${c.id}`, loja_id:`eq.${loja}`, importado:'is.null' },
    body:{ importado:lista, importado_em:quando, importado_arquivo:'Procfit (Transferência)', atualizado_em:quando } });
+  return { sucesso:true, itens:lista.length, unidades:lista.reduce((s, x) => s + x.quantidade, 0) };
+ }
+ // V160: o PC pergunta, durante a leitura dos itens de um pendente, se algo entrou na frente (para parar e voltar depois).
+ if (pathname === '/agente/romaneios/tem-acao' && req.method === 'GET'){
+  const motivo = await temAcaoNaFrente(loja);
+  return { sucesso:true, acao:!!motivo, motivo };
+ }
+ // V160: itens de um romaneio PENDENTE sem lista, lidos pelo PC na Transferência (ou o erro da leitura).
+ if (pathname === '/agente/romaneios/itens-pendente' && req.method === 'POST'){
+  const confId = id(body?.id, 'Romaneio'), quando = agora();
+  const filtro = { id:`eq.${confId}`, loja_id:`eq.${loja}`, situacao:'eq.pendente', importado:'is.null' };
+  if (body?.erro){
+   await db('romaneio_conferencias', { method:'PATCH', params:filtro,
+    body:{ mensagem:(ITENS_ERRO + norm(body.erro)).slice(0, 500), atualizado_em:quando } });
+   return { sucesso:true };
+  }
+  const lista = await comDescricoes(itensImportados(body?.itens));
+  const r = await db('romaneio_conferencias', { method:'PATCH', prefer:'return=representation', params:filtro,
+   body:{ importado:lista, importado_em:quando, importado_arquivo:'Procfit (Transferência)', mensagem:null, atualizado_em:quando } });
+  if (!r?.length) return { sucesso:true, ignorado:'o romaneio não está mais pendente sem lista' };
   return { sucesso:true, itens:lista.length, unidades:lista.reduce((s, x) => s + x.quantidade, 0) };
  }
  // V129: lista de impressoras do PC (o site mostra para escolher no "Imprimir documentos").
