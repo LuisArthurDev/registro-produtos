@@ -1,7 +1,8 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V161** (dezembro/2026).
+Versão atual: **V162** (dezembro/2026).
+- **V162:** a tela de bipagem do romaneio voltou a ser como era antes da V161 (o redesenho de acessibilidade foi desfeito). O Invalidar romaneio continua. O **Conector v9.2** só mostra a janelinha dos bipes na frente da tela se você ligar: opção "Mostrar a janela de bipagem na frente durante a conferência" na janela do Conector, ou no menu do ícone perto do relógio. Ela vem desligada.
 - **V161 (Invalidar romaneio e bipagem acessível):** nos **Romaneios pendentes**, o botão **Invalidar** pede por escrito o que aconteceu (obrigatório) e tira o romaneio dos pendentes. Ele fica no quadro **Romaneios invalidados** (romaneio, observação, data e quem invalidou), de onde sai por **Enviar por e-mail** (abre o app de e-mail com o texto pronto e lembra o endereço no aparelho), **Copiar texto** ou **Baixar planilha** (CSV). Depois é só **Apagar** um a um ou **Apagar todos**. Sem SQL nova: fica `cancelada` com a mensagem `INVALIDADO:{obs,por,em}`. Não aparece no Histórico, não sai com o "Limpar" e, enquanto estiver na lista, a importação não o traz de volta aos pendentes. A tela de bipagem ficou mais fácil de usar no celular:
   - botão grande "Ler código pela câmera" e campo de código maior;
   - quantidade bipada em destaque, com área de toque de 48 px;

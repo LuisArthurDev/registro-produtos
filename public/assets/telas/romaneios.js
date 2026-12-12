@@ -219,19 +219,13 @@ export function telaRomaneios(ctx, ...args) {
     l = guardadosDe(id).filter(x => x.codigo !== g.codigo); salvarGuardados(id, l);
    }
   }
-  // V161: bipagem mais acessível no celular — câmera em botão grande com texto, campo grande, produto lido anunciado
-  // (aria-live), quantidade em destaque, botões com área de toque de 48 px e a Bipagem rápida como chave liga/desliga.
-  const formItem = () => `<form id="rom-item" class="rom-form rom-form-item rom-bipar" autocomplete="off" aria-label="Bipar produtos do romaneio">
-   <button type="button" class="primary rom-scan-grande rom-full" id="rom-scan"><span aria-hidden="true">📷</span> Ler código pela câmera</button>
-   <label class="rom-field rom-codigo rom-full">Ou digite / use o leitor (EAN, código interno ou etiqueta L…)
-    <input name="codigo" inputmode="text" maxlength="20" placeholder="Bipe ou digite aqui" enterkeyhint="done" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-describedby="rom-produto"></label>
-   <p id="rom-produto" class="rom-full rom-produto" role="status" aria-live="polite"></p>
-   <div id="rom-montagem" class="rom-full" hidden aria-live="polite"></div>
-   <button class="primary rom-submit rom-full" type="submit" id="rom-lancar" disabled>Lançar produto</button>
-   <label class="rom-full rom-rapida rom-chave"><input type="checkbox" name="rapida" role="switch"${bipagemRapida() ? ' checked' : ''}>
-    <span class="rom-chave-trilho" aria-hidden="true"></span>
-    <span><strong>Bipagem rápida</strong><small>Sem o modal de Lote: guarda os bipes (somando o mesmo produto) e envia tudo de uma vez.</small></span></label>
-   <div id="rom-guardados" class="rom-full" hidden aria-live="polite"></div></form>`;
+  const formItem = () => `<form id="rom-item" class="rom-form rom-form-item" autocomplete="off">
+   <label class="rom-field rom-codigo">Código (EAN, cód. interno ou etiqueta L…)<span class="input-with-button"><input name="codigo" inputmode="text" maxlength="20" placeholder="Bipe aqui"><button type="button" class="btn-outline" id="rom-scan" title="Ler pela câmera" aria-label="Ler pela câmera">📷</button></span></label>
+   <button class="primary rom-submit" type="submit" id="rom-lancar" disabled>Lançar produto</button>
+   <label class="rom-full rom-rapida"><input type="checkbox" name="rapida"${bipagemRapida() ? ' checked' : ''}> <strong>Bipagem rápida</strong> <small class="footer-hint">— sem o modal de Lote: guarda os bipes (somando o mesmo produto) e envia tudo de uma vez</small></label>
+   <div id="rom-guardados" class="rom-full" hidden></div>
+   <div id="rom-montagem" class="rom-full" hidden></div>
+   <p id="rom-produto" class="footer-hint rom-full"></p></form>`;
 
   // V118: o romaneio no Procfit (ativa) + os da fila. O celular bipa no escolhido; o padrão é o mais novo.
   let selId = null, mostrarConferidos = false, mostrarBipagens = false;
@@ -733,12 +727,9 @@ export function telaRomaneios(ctx, ...args) {
     b.hidden = !!item.elements.rapida?.checked && !montagem.n;   // V142: na rápida o bipe já lança (o botão só some se não houver bipes juntados)
     b.textContent = montagem.n ? `Lançar produto (${montagem.n})` : 'Lançar produto';
     box.hidden = !montagem.n;
-    box.innerHTML = montagem.n ? `<div class="notice rom-montagem-box${montagem.info?.aviso ? ' warn' : ''}">
-     <div class="rom-montagem-linha"><span class="rom-qtd-grande" aria-hidden="true">${montagem.n}</span>
-      <div class="rom-montagem-txt"><strong>${H(montagem.codigo)}</strong><span>${H(montagem.info?.texto || (montagem.info === null ? 'consultando…' : 'sem cadastro no site'))}</span>
-       <span class="sr-only">${montagem.n} unidade(s) bipada(s)</span></div>
-      <button type="button" class="btn-outline danger rom-btn-toque" data-rom-limpar-bipes aria-label="Limpar os ${montagem.n} bipe(s) de ${H(montagem.codigo)}">Limpar</button></div>
-     <small>Bipe o mesmo produto de novo para somar. Outro código só depois de lançar este.</small></div>` : '';
+    box.innerHTML = montagem.n ? `<div class="notice${montagem.info?.aviso ? ' warn' : ''}"><strong>${H(montagem.codigo)}</strong> · ${H(montagem.info?.texto || (montagem.info === null ? 'consultando…' : 'sem cadastro no site'))}
+     · <strong>${montagem.n} unidade(s)</strong> <button type="button" class="action-link danger-text" data-rom-limpar-bipes>Limpar</button>
+     <br><small class="footer-hint">Bipe o mesmo produto de novo para somar. Outro código só depois de lançar este.</small></div>` : '';
    }
    async function enviarItem(cod, quantidade, lote){
     const r = await request('/romaneios/itens',{method:'POST',body:{conferencia_id:selecionada().id,codigo:cod,quantidade,lote:lote || null}});
@@ -784,10 +775,9 @@ export function telaRomaneios(ctx, ...args) {
     const l = guardadosDe(c.id), un = l.reduce((s, x) => s + x.n, 0);
     box.hidden = !l.length;
     box.innerHTML = l.length ? `<div class="notice"><strong>Guardados (ainda não foram ao Procfit):</strong> ${l.length} produto(s) · ${un} unidade(s)
-     <ul class="rom-guardados-lista">${l.map(g => `<li${g.aviso ? ' class="danger-text"' : ''}><span class="rom-qtd-media" aria-hidden="true">${g.n}</span>
-      <span class="rom-montagem-txt"><strong>${H(g.codigo)}</strong><span>${H(g.texto || 'consultando…')}</span><span class="sr-only">${g.n} unidade(s)</span></span>
-      <button type="button" class="btn-outline danger rom-btn-toque" data-rom-tirar-guardado="${H(g.codigo)}" aria-label="Tirar 1 unidade de ${H(g.codigo)}">Tirar 1</button></li>`).join('')}</ul>
-     <button type="button" class="primary rom-btn-largo" data-rom-enviar-guardados>Enviar tudo ao Procfit (${l.length} produto(s), ${un} un.)</button>
+     <ul class="rom-guardados-lista">${l.map(g => `<li${g.aviso ? ' class="danger-text"' : ''}><strong>${H(g.codigo)}</strong> · ${H(g.texto || 'consultando…')} · <strong>${g.n} un.</strong>
+      <button type="button" class="action-link danger-text" data-rom-tirar-guardado="${H(g.codigo)}">Tirar 1</button></li>`).join('')}</ul>
+     <button type="button" class="primary" data-rom-enviar-guardados>Enviar tudo ao Procfit (${l.length} produto(s), ${un} un.)</button>
      <small class="footer-hint">Ao tocar em Finalizar, o que estiver guardado é enviado antes.</small></div>` : '';
    }
    item.addEventListener('click', async e => {
@@ -846,7 +836,7 @@ export function telaRomaneios(ctx, ...args) {
    d.innerHTML = `<form method="dialog" class="form-grid" autocomplete="off">
     <div class="modal-head"><strong id="rom-lote-titulo">Lançar produto</strong></div>
     <p><strong>${H(m.codigo)}</strong> · ${H(m.info?.texto || 'sem cadastro no site')}<br><strong>${H(m.n)} unidade(s)</strong></p>
-    <label class="rom-field rom-lote-campo">Lote <small class="footer-hint">(opcional)</small><input name="lote" maxlength="100" autocomplete="off" enterkeyhint="done" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
+    <label class="rom-field">Lote <small class="footer-hint">(opcional)</small><input name="lote" maxlength="100" autocomplete="off"></label>
     <p class="danger-text" data-rom-lote-erro hidden></p>
     <div class="form-actions"><button type="button" class="btn-outline" data-rom-lote-cancelar>Cancelar</button>
      <button type="submit" class="primary">Confirmar lançamento</button></div></form>`;
