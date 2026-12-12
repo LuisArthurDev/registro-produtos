@@ -1283,3 +1283,7 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
  .shell.sidebar-collapsed .sidebar .side-launch,.shell.sidebar-collapsed .sidebar .side-logout{justify-content:flex-start;padding:7px 10px}
  .shell.sidebar-collapsed .sidebar .side-action-icon{font-size:inherit}
 }
+/* V158: PIN mascarado sem type=password (o navegador não oferece salvar a senha) e loja desativada após informada. */
+.pin-mascarado{-webkit-text-security:disc;text-security:disc;font-family:text-security-disc,system-ui,sans-serif;letter-spacing:.18em}
+.pin-mascarado::placeholder{letter-spacing:normal}
+.store-input-wrap input:disabled{opacity:1;-webkit-text-fill-color:currentColor;background:var(--panel2);color:var(--text);cursor:not-allowed;border-color:#34787c}

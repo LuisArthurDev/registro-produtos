@@ -1025,17 +1025,61 @@ window.addEventListener('online',()=>{
 function setupRememberedStore(){
  const input=$('#login-loja'),clear=$('#login-loja-clear'),saved=localStorage.getItem(STORE_KEY)||'';
  const valid=/^\d{1,12}$/.test(saved);
- input.value=valid?saved:'';input.readOnly=valid;clear.hidden=!valid;
- input.title=valid?'Clique no X para trocar de loja':'';
+ // Loja informada = campo desativado (não aceita digitação nem foco); só o X libera para trocar.
+ const travar=on=>{input.readOnly=on;input.disabled=on;clear.hidden=!on;input.title=on?'Toque no X para trocar de loja':'';};
+ input.value=valid?saved:'';input.readOnly=valid;travar(valid);
  const save=()=>{const clean=input.value.replace(/\D/g,'').slice(0,12);input.value=clean;
    if(!input.readOnly&&clean)localStorage.setItem(STORE_KEY,clean);
    if(!input.readOnly&&!clean)localStorage.removeItem(STORE_KEY);
  };
  input.addEventListener('input',save);
- input.addEventListener('blur',()=>{save();if(input.value){input.readOnly=true;clear.hidden=false;input.title='Clique no X para trocar de loja';}});
- clear.onclick=()=>{input.readOnly=false;input.value='';localStorage.removeItem(STORE_KEY);clear.hidden=true;input.title='';input.focus();};
+ input.addEventListener('blur',()=>{save();if(input.value)travar(true);});
+ // Enter na loja trava e segue para o PIN, sem enviar o formulário incompleto.
+ input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();save();if(input.value){travar(true);$('#login-pin')?.focus();}}});
+ clear.onclick=()=>{travar(false);input.value='';localStorage.removeItem(STORE_KEY);input.focus();};
 }
 setupRememberedStore();
+// Nomes sugeridos no login: SOMENTE os que já entraram neste aparelho (nada vem do servidor,
+// para não expor a lista de funcionários). Guardados por loja; nunca guarda PIN.
+const NOMES_LOGIN_KEY='rv_login_nomes_v1';
+function nomesLogin(){try{const v=JSON.parse(localStorage.getItem(NOMES_LOGIN_KEY)||'[]');return Array.isArray(v)?v.filter(x=>x&&typeof x.nome==='string'):[];}catch{return [];}}
+function lembrarNomeLogin(nome,loja){
+ nome=String(nome||'').trim().replace(/\s+/g,' ');if(!nome||nome.length>120)return;
+ const lista=nomesLogin().filter(x=>!(x.nome.toLowerCase()===nome.toLowerCase()&&String(x.loja||'')===String(loja||'')));
+ lista.unshift({nome,loja:String(loja||''),em:Date.now()});
+ try{localStorage.setItem(NOMES_LOGIN_KEY,JSON.stringify(lista.slice(0,20)));}catch{}
+ atualizarSugestoesLogin();
+}
+function atualizarSugestoesLogin(){
+ const lista=$('#login-nomes'),loja=$('#login-loja')?.value||'';if(!lista)return;
+ const vistos=new Set();lista.replaceChildren();
+ for(const x of nomesLogin().sort((a,b)=>(String(b.loja)===loja)-(String(a.loja)===loja))){
+  if(loja&&x.loja&&x.loja!==loja)continue;
+  const k=x.nome.toLowerCase();if(vistos.has(k))continue;vistos.add(k);
+  const o=document.createElement('option');o.value=x.nome;lista.append(o);
+ }
+}
+// PIN sem "Salvar senha" do navegador: campo de texto mascarado (sem type=password o
+// gerenciador de senhas não oferece salvar). Navegador sem suporte à máscara mantém password.
+function protegerCamposPin(){
+ if(!(window.CSS?.supports?.('-webkit-text-security','disc')))return;
+ for(const el of document.querySelectorAll('#form-login input[type="password"],#meu-pin-form input[type="password"],#pin-form input[type="password"],#dual-mode-form input[type="password"]')){
+  el.type='text';el.classList.add('pin-mascarado');el.autocomplete='off';
+  el.setAttribute('autocorrect','off');el.setAttribute('autocapitalize','off');el.spellcheck=false;el.dataset.lpignore='true';el.setAttribute('data-1p-ignore','');
+ }
+}
+(()=>{
+ const nome=$('#login-nome');
+ if(nome){
+  nome.autocomplete='off';nome.setAttribute('autocorrect','off');nome.setAttribute('autocapitalize','words');nome.spellcheck=false;
+  let dl=$('#login-nomes');if(!dl){dl=document.createElement('datalist');dl.id='login-nomes';nome.after(dl);}
+  nome.setAttribute('list','login-nomes');
+  $('#login-loja')?.addEventListener('blur',atualizarSugestoesLogin);
+  $('#login-loja-clear')?.addEventListener('click',atualizarSugestoesLogin);
+  atualizarSugestoesLogin();
+ }
+ protegerCamposPin();
+})();
 configurarMinhaSenha();
 configurarAcessoDuplo();
 prepararPush();
@@ -1057,6 +1101,6 @@ $('#push-consent-no').onclick=async()=>{
 // Oferecer após login: a autorização é vinculada à conta, nunca a uma conta desconhecida.
 
 $('#btn-revalidar-sessao').onclick=()=>restoreSession();
-$('#form-login').onsubmit=async e=>{e.preventDefault();const f=e.target,btn=$('#btn-login');btn.disabled=true;const txt=btn.innerHTML;btn.textContent='Verificando acesso…';$('#login-erro').hidden=true;try{const d=await request('/login',{method:'POST',body:{nome:f.elements.nome.value,loja:f.elements.loja.value,pin:f.elements.pin.value,manterConectado:$('#login-manter').checked},retries:1,timeout:50000});state.token=d.token;state.user=d.usuario;const store=$('#login-manter').checked?localStorage:sessionStorage;store.setItem(TOKEN_KEY,d.token);if(!$('#login-manter').checked)localStorage.removeItem(TOKEN_KEY);else sessionStorage.removeItem(TOKEN_KEY);if(d.usuario.loja)state.loja=String(d.usuario.loja);if(f.elements.loja.value) localStorage.setItem(STORE_KEY,f.elements.loja.value);f.elements.pin.value='';showApp(true);}catch(x){$('#login-erro').textContent=x.message;$('#login-erro').hidden=false;}finally{btn.disabled=false;btn.innerHTML=txt;}};
+$('#form-login').onsubmit=async e=>{e.preventDefault();const f=e.target,btn=$('#btn-login');btn.disabled=true;const txt=btn.innerHTML;btn.textContent='Verificando acesso…';$('#login-erro').hidden=true;try{const d=await request('/login',{method:'POST',body:{nome:f.elements.nome.value,loja:f.elements.loja.value,pin:f.elements.pin.value,manterConectado:$('#login-manter').checked},retries:1,timeout:50000});state.token=d.token;state.user=d.usuario;lembrarNomeLogin(f.elements.nome.value,f.elements.loja.value);const store=$('#login-manter').checked?localStorage:sessionStorage;store.setItem(TOKEN_KEY,d.token);if(!$('#login-manter').checked)localStorage.removeItem(TOKEN_KEY);else sessionStorage.removeItem(TOKEN_KEY);if(d.usuario.loja)state.loja=String(d.usuario.loja);if(f.elements.loja.value) localStorage.setItem(STORE_KEY,f.elements.loja.value);f.elements.pin.value='';showApp(true);}catch(x){$('#login-erro').textContent=x.message;$('#login-erro').hidden=false;}finally{btn.disabled=false;btn.innerHTML=txt;}};
 $('#btn-logout').onclick=()=>logout();$('#sidebar-collapse').onclick=()=>{if(window.matchMedia('(max-width:900px)').matches){mobileClose();return;}const el=$('#app-shell');const collapsed=el.classList.toggle('sidebar-collapsed');localStorage.setItem(SIDEBAR_KEY,collapsed?'1':'0');$('#sidebar-collapse').textContent='◈';$('#sidebar-collapse').setAttribute('aria-expanded',String(!collapsed));$('#sidebar-collapse').setAttribute('aria-label',collapsed?'Expandir menu':'Recolher menu');$('#sidebar-collapse').title=collapsed?'Expandir menu':'Recolher menu';};
 $('#stock-descent-cancel').onclick=()=>$('#stock-descent-dialog').close();$('#ean-scanner-close').onclick=()=>{void fecharScanner();};$('#ean-scanner-cancel').onclick=()=>{void fecharScanner();};document.addEventListener('visibilitychange',()=>{if(document.hidden)void fecharScanner();});window.addEventListener('pagehide',()=>{void fecharScanner();});$('#launch-close').onclick=()=>$('#launch-dialog').close();$('#launch-to-panel').onclick=()=>{$('#launch-dialog').close();if(isAdmin())navigate('dashboard');};$('#launch-dialog').addEventListener('close',()=>{void fecharScanner();if(state.user&&!isGeral()&&state.route==='mapas')renderRoute('mapas');});$('#menu-toggle').onclick=()=>{$('#sidebar').classList.toggle('open');$('#menu-backdrop').hidden=!$('#sidebar').classList.contains('open');};$('#menu-backdrop').onclick=mobileClose;document.addEventListener('keydown',e=>{if(e.key==='Escape')mobileClose();});window.addEventListener('hashchange',()=>{if(state.user){const h=location.hash.slice(1);if(h!==state.route)navigate(h);}});const network=()=>{$('#net-pill').textContent=navigator.onLine?'● Conectado':'● Sem rede';$('#net-pill').classList.toggle('offline',!navigator.onLine);};window.addEventListener('online',network);window.addEventListener('offline',network);document.addEventListener('visibilitychange',()=>{if(!document.hidden)void consultarNovidades();});network();instalarIconesDeAcao();instalarOrganizacaoDeAcoes();$('#today-label').textContent=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'full'}).format(new Date());restoreSession();
