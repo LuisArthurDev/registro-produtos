@@ -41,7 +41,7 @@ import { telaGeneric } from './telas/generic.js';
 import { telaTransferenciasPainel } from './telas/transferenciasPainel.js';
 import { telaPerdas } from './telas/perdas.js';
 import { telaRomaneios } from './telas/romaneios.js?v=157';
-import { telaTransferencia } from './telas/transferencia.js?v=152';
+import { telaTransferencia } from './telas/transferencia.js?v=164';
 import { lerArquivoRomaneios } from './romaneio-importacao.js';
 /* Registro de Validades — frontend unificado. Não armazene chaves administrativas aqui. */
 iniciarTabelasResponsivas();

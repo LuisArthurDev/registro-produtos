@@ -42,7 +42,7 @@ test('V151: na fila offline dá para finalizar (fica na fila marcado) e começar
 });
 
 test('V152: bipe que não chegou ao site fica guardado no celular e a tela não some sem internet', () => {
- assert.match(tela, /catch \(err\) \{ guardarFalha\(c\.id, codigo, err\);/);
+ assert.match(tela, /catch \(err\) \{ guardarFalha\(x\.confId, x\.codigo, err\); \}/);   // V164: envio pela fila
  assert.match(tela, /const deRede = err =>/);
  assert.match(tela, /if \(dados && aviso\)\{ aviso\.hidden = false;/);
  assert.match(tela, /else if \(!document\.hidden\) void reenviarGuardados\(\);/);

@@ -210,7 +210,8 @@ export function telaTransferencia(ctx){
   const recebe = ['localizar','escolher','aberta','erro'].includes(c.situacao) && !c.finalizar_pedido_em;
   const lista = contagemTransf(c.esperado, itens);
   const total = lista.reduce((s, x) => s + Number(x.qtde || 0), 0), feitos = lista.reduce((s, x) => s + Math.min(x.bipado, Number(x.qtde || 0)), 0);
-  const etiquetas = itens.filter(i => ETIQUETA_L.test(i.codigo) && ['lancado','pendente'].includes(i.situacao)).length;
+  // V164: etiqueta L conta no produto quando o PC lê na F1-Coleta de qual produto ela é; só as ainda sem produto ficam à parte.
+  const etiquetas = itens.filter(i => ETIQUETA_L.test(i.codigo) && !i.codigo_interno && ['lancado','pendente'].includes(i.situacao)).length;
   const livre = dados?.agente?.bloqueio_desligado === true;          // V144: "Conferir no PC" ligado
   box.innerHTML = `<div class="rom-head"><div><h2>Romaneio ${H(c.romaneio)} ${pill(txt, cor)}</h2>
     <p class="footer-hint">Recebimento ${H(c.recebimento || '—')}${(c.recebimentos || []).length > 1 ? ` (atual; no Follow Up: ${(c.recebimentos || []).map(r => H(r.recebimento)).join(', ')})` : ''} · conferência Procfit ${H(c.procfit_conferencia || '—')} · aba especial: <strong>${H(aba(c.aba_especial))}</strong> · criada ${dtBR(c.criado_em)}</p></div>
@@ -235,14 +236,14 @@ export function telaTransferencia(ctx){
      <button class="primary" type="submit">Enviar</button>
      <span class="footer-hint">Também dá para bipar no leitor do PC: o programa mostra a janelinha de bipes. A câmera reabre sozinha depois de cada leitura; para parar, feche a câmera.</span></form>
     <p id="tr-produto" class="footer-hint"></p>` : ''}
-   ${lista.length ? `<h3>Itens do romaneio · ${feitos}/${total} unidade(s) bipada(s)${etiquetas ? ` · ${etiquetas} etiqueta(s) L (o Procfit identifica o produto)` : ''}</h3>
+   ${lista.length ? `<h3>Itens do romaneio · ${feitos}/${total} unidade(s) bipada(s)${etiquetas ? ` · ${etiquetas} etiqueta(s) L esperando o Procfit dizer o produto` : ''}</h3>
     ${table(['Produto','Descrição','Bipado / No romaneio'], lista.map(x => { const q = Number(x.qtde || 0), k = x.bipado === q ? 'green' : x.bipado > q ? 'amber' : x.bipado ? '' : 'red';
      return `<tr><td>${H(x.produto)}</td><td>${H(x.descricao || '')}</td><td>${pill(`${x.bipado} / ${q}`, k)}</td></tr>`; }))}`
     : (c.situacao === 'localizar' ? '<p class="footer-hint">Os itens do romaneio aparecem aqui quando o PC abrir a conferência no Procfit. Já pode bipar: os códigos ficam na fila.</p>' : '')}
    <div id="tr-guardados" hidden></div>
    <h3>Bipagens · ${itens.filter(i => i.situacao !== 'cancelado').length}</h3>
    ${table(['#','Código','Produto','Situação','Ações'], itens.slice().reverse().map(i => { const [t, k] = ITEM[i.situacao] || [i.situacao, ''];
-    return `<tr><td>${H(i.seq)}</td><td>${H(i.codigo)}</td><td>${H(i.descricao || (ETIQUETA_L.test(i.codigo) ? 'Etiqueta (Procfit identifica)' : 'Sem cadastro no site'))}</td>
+    return `<tr><td>${H(i.seq)}</td><td>${H(i.codigo)}</td><td>${H(i.descricao || (i.codigo_interno ? `Cód. ${i.codigo_interno}` : ETIQUETA_L.test(i.codigo) ? 'Etiqueta (Procfit identifica)' : 'Sem cadastro no site'))}${ETIQUETA_L.test(i.codigo) && i.codigo_interno && i.descricao ? ` <small>(cód. ${H(i.codigo_interno)})</small>` : ''}</td>
      <td>${pill(t, k)}${i.mensagem ? `<br><small>${H(i.mensagem)}</small>` : ''}</td>
      <td class="row-actions">${i.situacao === 'erro' ? `<button type="button" class="action-link" data-tr-reenviar="${H(i.id)}">Reenviar</button>` : ''}
       ${['pendente','erro'].includes(i.situacao) ? `<button type="button" class="action-link danger-text" data-tr-retirar="${H(i.id)}">Retirar</button>` : ''}</td></tr>`; }))}`;
@@ -335,18 +336,32 @@ export function telaTransferencia(ctx){
  function ligarItem(c){
   const f = $('#tr-item'); if (!f) return;
   $('#tr-scan').onclick = () => { consultas.clear(); cameraViva = true; if (!abrirCamera()) reabrirCamera(); };
-  f.onsubmit = async e => { e.preventDefault();
-   const codigo = f.elements.codigo.value.trim().toUpperCase(); if (!codigo) return;
-   const b = f.querySelector('[type=submit]'); b.disabled = true;
-   try {
-    const r = await request('/romaneios/transf/itens',{method:'POST',body:{conferencia_id:c.id, codigo}});
-    toast(r.na_lista === false ? 'Enviado ao Procfit — atenção: este produto NÃO está na lista do romaneio.' : r.etiqueta ? 'Etiqueta enviada ao Procfit.' : 'Código enviado ao Procfit.', r.na_lista === false);
-    f.elements.codigo.value = '';
-   } catch (err) { guardarFalha(c.id, codigo, err); if (f.elements.codigo.value.trim().toUpperCase() === codigo) f.elements.codigo.value = ''; }
-   finally { b.disabled = false; }
-   await carregar();
-   if (!cameraViva && document.activeElement?.tagName !== 'INPUT') $('#tr-codigo')?.focus();   // com câmera: sem teclado
+  // V164: leitor no campo de digitação. Antes o botão ficava desligado durante o envio: o ENTER do bipe seguinte
+  // era ignorado (o navegador não envia formulário com o botão desligado) e o código ficava no campo, e a tela
+  // redesenhada a cada 3 s devolvia ao campo o código que estava sendo enviado (bipe duplicado no ENTER seguinte).
+  // Agora o código sai do campo na hora do ENTER e entra numa fila enviada um por vez, na ordem.
+  f.onsubmit = e => { e.preventDefault();
+   const campo = f.elements.codigo, codigo = campo.value.trim().toUpperCase();
+   campo.value = '';
+   if (!codigo) return;
+   filaBipes.push({ confId:c.id, codigo }); void enviarFilaBipes();
+   if (!cameraViva) campo.focus();
   };
+ }
+ const filaBipes = []; let enviandoBipes = false;
+ async function enviarFilaBipes(){
+  if (enviandoBipes) return; enviandoBipes = true;
+  try {
+   while (filaBipes.length){
+    const x = filaBipes.shift();
+    try {
+     const r = await request('/romaneios/transf/itens',{method:'POST',body:{conferencia_id:x.confId, codigo:x.codigo}});
+     toast(r.na_lista === false ? `${x.codigo}: enviado ao Procfit — atenção: este produto NÃO está na lista do romaneio.` : r.etiqueta ? 'Etiqueta enviada ao Procfit.' : 'Código enviado ao Procfit.', r.na_lista === false);
+    } catch (err) { guardarFalha(x.confId, x.codigo, err); }
+   }
+  } finally { enviandoBipes = false; }
+  await carregar();
+  if (!cameraViva && document.activeElement?.tagName !== 'INPUT') $('#tr-codigo')?.focus();   // com câmera: sem teclado
  }
 
  function desenharHistorico(){

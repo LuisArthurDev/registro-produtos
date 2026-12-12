@@ -159,17 +159,27 @@ async function rotaUsuario(req, actor, loja, pathname, body, query){
  return rotaUsuario2(req, actor, loja, pathname, body);
 }
 
+/** Produto do cadastro do site pelo código interno (com ou sem zeros à esquerda). */
+async function produtoPorInterno(ci){
+ const codigo = codInterno(ci); if (!codigo) return null;
+ const variantes = [codigo, ...Array.from({ length:Math.max(0, 8 - codigo.length) }, (_, n) => codigo.padStart(codigo.length + n + 1, '0'))];
+ return (await rows('produtos', { codigo_interno:`in.(${variantes.join(',')})`, select:'codigo_interno,descricao' }, 20, 1))[0] || null;
+}
+
 /** Um código bipado (celular ou, V144, leitor do PC pelo conector — criadoPor null) vira uma linha (1 unidade). */
 export async function gravarTransfItem(loja, c, codigoBruto, criadoPor){
   if (!['localizar','escolher','aberta','erro'].includes(c.situacao) || c.finalizar_pedido_em)
    throw bad('Esta conferência não recebe mais códigos.', 409);
   const { codigo, etiqueta, interno } = codigoTransf(codigoBruto);
   let produto = null;
-  if (interno){   // V140: código interno digitado; descrição pelo cadastro (com ou sem zeros à esquerda)
-   const variantes = [codigo, ...Array.from({ length:Math.max(0, 8 - codigo.length) }, (_, n) => codigo.padStart(codigo.length + n + 1, '0'))];
-   produto = (await rows('produtos', { codigo_interno:`in.(${variantes.join(',')})`, select:'codigo_interno,descricao' }, 20, 1))[0] || null;
+  if (interno) produto = await produtoPorInterno(codigo);   // V140: código interno digitado
+  else if (etiqueta){
+   // V164: a mesma etiqueta L já lançada nesta conferência: o PC já disse de qual produto ela é.
+   const ja = await one('transf_itens', { conferencia_id:`eq.${c.id}`, codigo:`eq.${codigo}`, codigo_interno:'not.is.null',
+    select:'codigo_interno,descricao', order:'seq.desc' });
+   if (ja) produto = { codigo_interno:ja.codigo_interno, descricao:ja.descricao };
   }
-  else if (!etiqueta) produto = (await rows('produtos', { ean:`eq.${codigo}`, select:'codigo_interno,descricao' }, 5, 1))[0] || null;
+  else produto = (await rows('produtos', { ean:`eq.${codigo}`, select:'codigo_interno,descricao' }, 5, 1))[0] || null;
   const ci = interno ? codigo : codInterno(produto?.codigo_interno);
   // V163: EAN sem cadastro no site → o PC busca no Cadastro de Produtos do Procfit e o site cadastra.
   if (!interno && !etiqueta && !produto) await pedirCadastroProcfit(loja, codigo, 'transferencia');
@@ -449,7 +459,15 @@ export async function transfAgente(loja, pathname, body){
      ...(norm(body.descricao) ? { descricao:norm(body.descricao).slice(0, 200) } : {}) }
     : { situacao:'erro', processado_em:agora(), mensagem:mensagem || 'O Procfit não aceitou o código.' } });
   if (!r?.length) return { sucesso:true, ignorado:'o código mudou de situação (retirado no site?)' };
-  return { sucesso:true };
+  // V164: etiqueta L lançada — o PC leu na F1-Coleta de qual produto ela é: a unidade passa a contar no produto
+  // (inclusive as outras bipagens da mesma etiqueta nesta conferência).
+  const ciL = body.sucesso === true && ETIQUETA_L.test(norm(r[0].codigo)) ? codInterno(body.codigo_interno) : '';
+  if (ciL){
+   const cad = await produtoPorInterno(ciL).catch(() => null);
+   await db('transf_itens', { method:'PATCH', params:{ conferencia_id:`eq.${c.id}`, codigo:`eq.${r[0].codigo}`, codigo_interno:'is.null' },
+    body:{ codigo_interno:ciL, ...(cad?.descricao && !norm(body.descricao) ? { descricao:cad.descricao } : {}) } });
+  }
+  return { sucesso:true, ...(ciL ? { codigo_interno:ciL } : {}) };
  }
  if (etapa === 'sincronizar'){                                       // V144: lançados direto no Procfit → bipagens no site
   if (!['aberta','finalizando'].includes(c.situacao)) return { sucesso:true, adicionados:0, ignorado:'conferência não está aberta' };
