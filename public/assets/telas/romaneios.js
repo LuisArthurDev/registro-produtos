@@ -100,6 +100,7 @@ export function telaRomaneios(ctx, ...args) {
    <div id="rom-ret-impressao"></div>
    <div id="rom-retiradas-lista"></div></section>
   <section class="card card-pad rom-card rom-login-card" id="rom-login" hidden></section>
+  <section class="card card-pad rom-card" id="rom-segundo-plano" hidden></section>
   <section class="card card-pad rom-card" id="rom-ativa"></section>
   <section class="card card-pad rom-card" id="rom-pend-card">
    <div class="rom-head"><div><h2>Romaneios pendentes</h2>
@@ -236,13 +237,27 @@ export function telaRomaneios(ctx, ...args) {
    const l = emAndamento();
    if (selId === 'nenhuma') return null;
    if (!l.length){ selId = null; return null; }
-   if (!l.some(c => c.id === selId)){ const minhas = l.filter(c => c.minha); selId = minhas.length ? minhas[minhas.length - 1].id : (l.some(c => c.minha === undefined) ? l[l.length - 1].id : null); }
+   // V166: depois de Finalizar o romaneio vai para "Finalizando em segundo plano" e a tela fica livre para o próximo
+   // (como na Conferência de Transferência); "Abrir" na lista ainda mostra ele inteiro.
+   if (!l.some(c => c.id === selId)){ const minhas = l.filter(c => c.minha && !segundoPlano(c)), livres = l.filter(c => !segundoPlano(c)); selId = minhas.length ? minhas[minhas.length - 1].id : (livres.length && livres.some(c => c.minha === undefined) ? livres[livres.length - 1].id : null); }
    if (selId) sessionStorage.setItem('rom-selecionada', selId); else sessionStorage.removeItem('rom-selecionada');
    return selId ? l.find(c => c.id === selId) : null;
   }
-  const minimizadasHtml = (atual) => { const l = emAndamento().filter(x => x.id !== atual?.id); return !l.length ? '' :
+  const minimizadasHtml = (atual) => { const l = emAndamento().filter(x => x.id !== atual?.id && !segundoPlano(x)); return !l.length ? '' :
    `<div class="notice"><strong>Conferências minimizadas · ${l.length}</strong> <span class="footer-hint">— o programa do PC faz uma de cada vez, na ordem</span>
     <div class="page-subnav rom-tabs rom-trocar" role="tablist">${l.map(x => `<button type="button" class="btn-outline" data-rom-sel-conf="${H(x.id)}">${H(x.romaneio)} · ${H((SITUACAO[x.situacao] || [x.situacao])[0])}${x.minha ? ' · você' : x.criado_por_nome ? ` · ${H(x.criado_por_nome)}` : ''}</button>`).join('')}</div></div>`; };
+  const segundoPlano = c => c.situacao === 'finalizando' || !!c.finalizar_pedido_em;
+  function desenharSegundoPlano(){
+   const l = emAndamento().filter(segundoPlano), box = $('#rom-segundo-plano');
+   box.hidden = !l.length;
+   box.innerHTML = !l.length ? '' : `<h2>Finalizando em segundo plano</h2>
+    <p class="footer-hint">O programa do PC grava um de cada vez (Diverg. e Ctrl+G). Já dá para começar ou bipar o próximo romaneio.</p>
+    ${l.map(c => { const [txt, cor] = SITUACAO[c.situacao] || [c.situacao, ''];
+     return `<div class="notice ${c.situacao === 'erro' ? 'danger' : ''}"><div class="rom-head"><div><h3>Romaneio ${H(c.romaneio)} ${pill(txt, cor)}</h3>
+      <p class="footer-hint">${c.procfit_conferencia ? `Conferência Procfit ${H(c.procfit_conferencia)} · ` : ''}finalização pedida ${dtBR(c.finalizar_pedido_em)}${c.minha === false && c.criado_por_nome ? ` · ${H(c.criado_por_nome)}` : ''}</p>
+      ${c.situacao === 'erro' && c.mensagem ? `<p>${H(c.mensagem)}</p>` : ''}</div>
+      <div class="rom-head-actions"><button type="button" class="${c.situacao === 'erro' ? 'primary' : 'btn-outline'}" data-rom-sel-conf="${H(c.id)}">${c.situacao === 'erro' ? 'Abrir e retomar' : 'Abrir'}</button></div></div></div>`; }).join('')}`;
+  }
   const recebeItens = c => !!c && ['fila','abrindo','aberta'].includes(c.situacao) && !c.finalizar_pedido_em;
   function desenharAtiva(){
    const c = selecionada(), box = $('#rom-ativa'), todos = emAndamento();
@@ -710,7 +725,7 @@ export function telaRomaneios(ctx, ...args) {
     // V139: a resposta pode chegar depois de trocar de tela (atualização a cada 3 s): sem a tela, não desenha
     // (antes dava "Cannot set properties of null (setting 'innerHTML')").
     if (!document.querySelector('#rom-root')) return;
-    desenharAgente(); desenharLogin(); desenharAtiva(); desenharPendentes(); desenharInvalidados(); desenharNota(); desenharAjustes(); desenharLista(); }
+    desenharAgente(); desenharLogin(); desenharSegundoPlano(); desenharAtiva(); desenharPendentes(); desenharInvalidados(); desenharNota(); desenharAjustes(); desenharLista(); }
    catch (e) { if (document.querySelector('#rom-root')) toast(e.message, true); }
    finally { ocupado = false; }
   }
@@ -858,6 +873,10 @@ export function telaRomaneios(ctx, ...args) {
    d.showModal(); f.elements.lote.focus();
   }
 
+  $('#rom-segundo-plano').addEventListener('click', e => {             // V166: Abrir um romaneio que está gravando
+   const s = e.target.closest('[data-rom-sel-conf]'); if (!s) return;
+   selId = s.dataset.romSelConf; desenharAtiva(); $('#rom-ativa').scrollIntoView({ behavior:'smooth', block:'start' });
+  });
   $('#rom-ativa').addEventListener('click', async e => {
    const ret = e.target.closest('[data-rom-retirar]'), ree = e.target.closest('[data-rom-reenviar]'), c = selecionada();
    const sel = e.target.closest('[data-rom-sel-conf]'), conf = e.target.closest('[data-rom-conferidos]');
@@ -915,7 +934,8 @@ export function telaRomaneios(ctx, ...args) {
    const texto = botao.textContent; botao.disabled = true; botao.textContent = 'Enviando…'; avisar('');
    try {
     if (botao.id === 'rom-finalizar' && guardadosDe(c.id).length) await enviarGuardados(c.id);   // V143: guardados vão antes
-    await request(rota,{method:'POST',body:{conferencia_id:c.id}}); toast(sucesso);
+    await request(rota,{method:'POST',body:{conferencia_id:c.id}}); toast(botao.id === 'rom-finalizar' ? 'Finalização pedida: o PC grava em segundo plano. Já pode começar o próximo romaneio.' : sucesso);
+    if (botao.id === 'rom-finalizar'){ selId = null; sessionStorage.removeItem('rom-selecionada'); chaveForm = ''; }   // V166: tela livre
     if (botao.id === 'rom-cancelar') salvarGuardados(c.id, []); }
    catch (err) { avisar(err.message); toast(err.message,true); }
    finally { botao.disabled = false; botao.textContent = texto; }

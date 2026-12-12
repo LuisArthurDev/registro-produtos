@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { escolherAtiva, vezDoPc } from '../api/_lib/transferencia.js';
+import { escolherAtiva, vezDoPc, proximaTransf, diferencaAba } from '../api/_lib/transferencia.js';
 
 const ler = f => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const A = '11111111-1111-4111-8111-111111111111', B = '22222222-2222-4222-8222-222222222222';
@@ -44,4 +44,26 @@ test('V166: gerente vê no Painel só Conferência e Retiradas (e o servidor lib
  assert.match(app, /if\(!isAdmin\(\)&&!isGerente\(\)&&!isGeral\(\)&&!IS_VIEW_PAGE&&!IS_LAUNCH_PAGE\)/);
  assert.match(ler('api/index.js'), /const conferencia=pathname==='\/romaneios'\|\|pathname\.startsWith\('\/romaneios\/'\);/);
  assert.match(ler('api/_lib/romaneios.js'), /\['admin','gerente'\]\.includes\(actor\.perfil\)/);
+});
+
+test('V166: editar conferência com ocorrência — PC abre pelo Registro + lápis; na aba só entra o que faltou', () => {
+ const base = { id:A, romaneio:'1', situacao:'localizar', procfit_conferencia:'99', loja_id:151 };
+ assert.equal(proximaTransf({ ...base, editar_em:'2026-12-12T18:00:00Z' }, []).acao, 'transf_editar');
+ assert.equal(proximaTransf(base, []).acao, 'transf_abrir');
+ const g = (ean, q) => ({ ean, lote:'L1', validade:'2027-12-31', quantidade:q });
+ assert.deepEqual(diferencaAba([g('7891', 3), g('7892', 1)], [g('7891', 2)]), [g('7891', 1), g('7892', 1)]);
+ assert.deepEqual(diferencaAba([g('7891', 2)], [g('7891', 2)]), []);
+ const api = ler('api/_lib/transferencia.js'), tela = ler('public/assets/telas/transferencia.js');
+ assert.match(api, /pathname === '\/romaneios\/transf\/editar'/);
+ assert.match(api, /situacao:'in\.\(cancelada,ocorrencia\)', fechar_procfit:'eq\.true'/);
+ assert.match(tela, /data-tr-editar=/);
+ assert.match(ler('supabase/073_conferencias_simultaneas_v166.sql'), /ADD COLUMN IF NOT EXISTS editar_em timestamptz/);
+});
+
+test('V166: Retiradas finalizam em segundo plano (a tela fica livre para o próximo romaneio)', () => {
+ const rom = ler('public/assets/telas/romaneios.js');
+ assert.match(rom, /id="rom-segundo-plano"/);
+ assert.match(rom, /const segundoPlano = c => c\.situacao === 'finalizando' \|\| !!c\.finalizar_pedido_em;/);
+ assert.match(rom, /if \(botao\.id === 'rom-finalizar'\)\{ selId = null;/);
+ assert.match(rom, /desenharSegundoPlano\(\); desenharAtiva\(\);/);
 });
