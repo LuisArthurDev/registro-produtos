@@ -213,7 +213,9 @@ export function telaTransferencia(ctx){
   const lendo = c => c.reler_pedido_em && Date.now() - new Date(c.reler_pedido_em).getTime() < 30 * 60000;
   box.innerHTML = lista.map(c => `<div class="notice danger"><div class="rom-head"><div><h2>Abrir ocorrência — romaneio ${H(c.romaneio)}</h2>
    <p class="footer-hint">Recebimento ${H(c.recebimento || '—')} · conferência Procfit ${H(c.procfit_conferencia || '—')} · gravada ${dtBR(c.finalizado_em)}${c.relido_em ? ` · divergência lida de novo ${dtBR(c.relido_em)}` : ''}</p></div>
-   <div class="rom-head-actions"><button type="button" class="btn-outline" data-tr-reler="${H(c.id)}" ${lendo(c) || !c.procfit_conferencia ? 'disabled' : ''}
+   <div class="rom-head-actions"><button type="button" class="primary" data-tr-editar="${H(c.id)}" ${lendo(c) || !c.procfit_conferencia ? 'disabled' : ''}
+    title="Esqueceu de bipar algo? O PC abre esta conferência no Procfit (Registro + lápis): bipe o que faltou e Finalize de novo.">Editar conferência</button>
+    <button type="button" class="btn-outline" data-tr-reler="${H(c.id)}" ${lendo(c) || !c.procfit_conferencia ? 'disabled' : ''}
     title="Corrigiu no Procfit? O PC lê o Divergências Romaneio de novo. Se zerar, conclui sem ocorrência.">${lendo(c) ? 'PC lendo a divergência…' : 'Puxar divergência do Procfit'}</button>
     <input type="text" inputmode="numeric" maxlength="40" placeholder="Nº da ocorrência" aria-label="Número da ocorrência"
     data-tr-oc-numero="${H(c.id)}" style="max-width:170px"><button type="button" class="primary" data-tr-ocorrencia="${H(c.id)}">Salvar nº da ocorrência</button></div></div>
@@ -294,6 +296,7 @@ export function telaTransferencia(ctx){
   const etiquetas = itens.filter(i => ETIQUETA_L.test(i.codigo) && !i.codigo_interno && ['lancado','pendente'].includes(i.situacao)).length;
   const livre = dados?.agente?.bloqueio_desligado === true;          // V144: "Conferir no PC" ligado
   box.innerHTML = `<div class="rom-head"><div><h2>Romaneio ${H(c.romaneio)} ${pill(txt, cor)}</h2>
+    ${c.editar_em ? `<div class="notice warn"><strong>Editando a conferência ${H(c.procfit_conferencia || '')} (tinha ocorrência).</strong> Bipe o que faltou e toque em Finalizar. Cancelar volta para a ocorrência, como estava gravada.</div>` : ''}
     ${c.vez ? `<p class="footer-hint"><strong>${H(textoVez(c.vez))}</strong>${c.criado_por_nome ? ` · começada por ${H(c.criado_por_nome)}` : ''}</p>` : ''}
     <p class="footer-hint">Recebimento ${H(c.recebimento || '—')}${(c.recebimentos || []).length > 1 ? ` (atual; no Follow Up: ${(c.recebimentos || []).map(r => H(r.recebimento)).join(', ')})` : ''} · conferência Procfit ${H(c.procfit_conferencia || '—')} · aba especial: <strong>${H(aba(c.aba_especial))}</strong> · criada ${dtBR(c.criado_em)}</p></div>
    <div class="rom-head-actions">
@@ -518,6 +521,17 @@ export function telaTransferencia(ctx){
   if (cid){
    if (!await confirmDialog('Cancelar conferência','Esta conferência já pediu a finalização. Se ainda não foi gravada, o programa do PC aperta o X no Procfit (nada é gravado). Continuar?')) return;
    return acao('/romaneios/transf/cancelar',{id:cid.dataset.trCancelarId},'Conferência cancelada.'); }
+  // V166: editar a conferência com ocorrência (esqueceu de bipar): volta a receber códigos e grava de novo.
+  const ed = t.closest('[data-tr-editar]');
+  if (ed && !ed.disabled){
+   const x = (dados?.ocorrencias || []).find(o => o.id === ed.dataset.trEditar);
+   if (!await confirmDialog('Editar conferência', `O programa do PC abre a conferência ${x?.procfit_conferencia || ''} do romaneio ${x?.romaneio || ''} no Procfit pelo Registro e aperta o lápis. `
+    + 'Bipe o que faltou e toque em Finalizar: ele lança, lê o Divergências Romaneio e grava (Ctrl+G) de novo. Se cancelar a edição, a conferência fica como estava gravada. Continuar?')) return;
+   ed.disabled = true;
+   try { await request('/romaneios/transf/editar',{method:'POST',body:{id:ed.dataset.trEditar}}); selecionar(ed.dataset.trEditar); $('#tr-ativa').dataset.modo = '';
+    toast('Edição pedida: quando o PC abrir no Procfit, bipe o que faltou.'); }
+   catch (err) { toast(err.message, true); }
+   return carregar(); }
   const rl = t.closest('[data-tr-reler]');
   if (rl && !rl.disabled){
    if (!await confirmDialog('Puxar divergência do Procfit','O programa do PC abre esta conferência pelo Registro e lê o Divergências Romaneio de novo (não muda nada no Procfit). '
@@ -554,6 +568,9 @@ export function telaTransferencia(ctx){
   }
   if (t.closest('#tr-retomar') && c) return acao('/romaneios/transf/retomar',{id:c.id},'Conferência retomada.');
   if (t.closest('#tr-cancelar') && c){
+   if (c.editar_em){                                                 // V166: cancelar a edição volta para a ocorrência
+    if (!await confirmDialog('Cancelar edição', 'A conferência volta para a ocorrência como estava gravada. Se já estiver aberta no Procfit, o programa do PC aperta o X (o que foi lançado nesta edição não é gravado). Continuar?')) return;
+    return acao('/romaneios/transf/cancelar',{id:c.id},'Edição cancelada: a conferência voltou para a ocorrência.'); }
    if (!await confirmDialog('Cancelar conferência', c.procfit_conferencia ? 'A conferência já está aberta no Procfit: o programa do PC vai apertar o X e confirmar (nada é gravado). Continuar?' : 'Cancelar esta conferência?')) return;
    return acao('/romaneios/transf/cancelar',{id:c.id},'Conferência cancelada.'); }
   const ver = t.closest('[data-tr-ver]');

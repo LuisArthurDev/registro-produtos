@@ -19,7 +19,7 @@ test('após login móvel abre Lançamentos mesmo com hash antigo do Dashboard',(
   assert.match(app,/f\.elements\.pin\.value='';showApp\(true\)/);
 });
 test('link explícito para o Painel Conferente é exclusivo de administrador',()=>{
-  assert.match(app,/\(isAdmin\(\)\|\|isGerente\(\)\)\?'<a class="btn-outline" href="\/#dashboard">← Painel<\/a>':''/);
+  assert.match(app,/\(isAdmin\(\)\|\|isGerente\(\)\)\?\(isGerente\(\)\?'<a class="btn-outline" href="\/#conf-transferencia">← Painel<\/a>':'<a class="btn-outline" href="\/#dashboard">← Painel<\/a>'\):''/);   // V166: gerente vai à Conferência
   assert.match(app,/state\.user\?\.perfil==='funcionario' \|\| \(mobile && \(fromLogin \|\| !location\.hash\)\)/);
   assert.match(htmlLaunch,/id="launch-to-panel"/);
 });

@@ -1615,7 +1615,9 @@ async function handle(req){
     const lancamento=req.method==='POST'&&pathname==='/mapas';
     const secoes=req.method==='POST'&&pathname==='/organizacao-secoes';
     const sair=pathname==='/logout'&&req.method==='POST';
-    if(!(consulta||lancamento||secoes||sair))throw bad('A operação não faz parte das permissões de Gerente.',403);
+    // V166: o gerente usa as abas Conferência (de Transferência) e Retiradas por inteiro.
+    const conferencia=pathname==='/romaneios'||pathname.startsWith('/romaneios/');
+    if(!(consulta||lancamento||secoes||sair||conferencia))throw bad('A operação não faz parte das permissões de Gerente.',403);
   }
   // Indicadores pequenos: consultar apenas o lançamento mais recente por aba, sem carregar listas completas.
   // Reconhecimento assistido de mapas manuscritos. Apenas consulta: nunca grava lançamentos.

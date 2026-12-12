@@ -616,7 +616,7 @@ export function nfeResultado(motivo){
 
 // ---------------------------------------------------------------- usuário (Painel Conferente)
 export async function romaneiosUsuario(req, actor, pathname, body, query){
- if (actor.perfil !== 'admin' || !actor.loja_id) throw bad('Conferência de Romaneio: acesso do conferente da loja.', 403);
+ if (!['admin','gerente'].includes(actor.perfil) || !actor.loja_id) throw bad('Conferência de Romaneio: acesso do conferente ou do gerente da loja.', 403);   // V166: gerente também
  const loja = actor.loja_id;
  // V139: Conferência de Transferência (recebimento na loja) — módulo próprio.
  if (pathname === '/romaneios/transf' || pathname.startsWith('/romaneios/transf/')) return transfUsuario(req, actor, pathname, body, query);

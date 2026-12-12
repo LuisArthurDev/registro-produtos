@@ -320,7 +320,9 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)void mante
 
 function isAdmin(){return state.user?.perfil==='admin';}
 function isGerente(){return state.user?.perfil==='gerente';}
-const gerenteMenuIds=new Set(['dashboard','mapas','controle-validade','perdas','estoque-mapa','saldo','produtos','queima','transferencias','sinalizacoes','organizacao-secoes']);
+// V166: o gerente vê no Painel só a Conferência (de Transferência) e as Retiradas.
+const gerenteMenuIds=new Set(['conf-transferencia','romaneios']);
+function rotaInicial(){return isGeral()?'painel-geral':isGerente()?'conf-transferencia':'dashboard';}
 const podeMenu=m=>isAdmin()||(isGerente()?gerenteMenuIds.has(m[0]):m[0]==='notificacoes');
 function isGeral(){return state.user?.perfil==='geral';}
 function canManage(){return isAdmin()||isGeral();}
@@ -431,7 +433,7 @@ function showApp(fromLogin=false){
     navigate('visualizacao');return;
   }
   const allowed=items.map(x=>x[0]),requested=(location.hash||'').replace('#','');
-  navigate(allowed.includes(requested)?requested:(isGeral()?'painel-geral':'dashboard'));
+  navigate(allowed.includes(requested)?requested:rotaInicial());
   if(requested==='lancamentos'&&!isGeral())queueMicrotask(abrirNovoLancamento);
 }
 async function logout(call=true){
@@ -448,7 +450,7 @@ async function logout(call=true){
 function mobileClose(){$('#sidebar').classList.remove('open');$('#menu-backdrop').hidden=true;}
 function navigate(route){
  void fecharScanner();
- if(!isAdmin()&&!isGeral()&&!IS_VIEW_PAGE&&!IS_LAUNCH_PAGE){
+ if(!isAdmin()&&!isGerente()&&!isGeral()&&!IS_VIEW_PAGE&&!IS_LAUNCH_PAGE){
    // URL/hash digitado manualmente não concede acesso ao Dashboard.
    window.location.replace(window.matchMedia('(max-width: 900px)').matches?'/lancamentos.html':'/visualizacao.html');return;
  }
@@ -457,7 +459,7 @@ function navigate(route){
  if(IS_VIEW_PAGE){
    if(route!=='visualizacao'){
      if(route==='lancamentos'){window.location.assign('/lancamentos.html');return;}
-     if(isAdmin()){window.location.assign('/#'+encodeURIComponent(route));return;}
+     if(isAdmin()||isGerente()){window.location.assign('/#'+encodeURIComponent(isGerente()&&!gerenteMenuIds.has(route)?rotaInicial():route));return;}
      route='visualizacao'; // funcionário não possui acesso ao painel
    }
    state.route='visualizacao';
@@ -473,7 +475,7 @@ function navigate(route){
  }
  const allowed=isGeral()?menusGeral.map(x=>x[0]):menus.filter(podeMenu).map(x=>x[0]);
  if(route==='lancamentos'){if(!isGeral())return abrirNovoLancamento();route='mapas';}
- if(!allowed.includes(route))route=isGeral()?'painel-geral':'dashboard';
+ if(!allowed.includes(route))route=rotaInicial();
  state.route=route;marcarNovidadesComoVistas(route);location.hash=route;mobileClose();
  document.querySelectorAll('[data-route]').forEach(b=>b.classList.toggle('active',b.dataset.route===route));
  $('#breadcrumb-current').textContent=[...menus,...menusGeral].find(m=>m[0]===route)?.[2]||'Painel';
@@ -495,7 +497,7 @@ async function renderRoute(route){
   if(isGeral()&&!['painel-geral','admins-geral','notificacoes'].includes(route))throw new Error('Use o Painel Geral para administrar as lojas.');
   switch(route){case 'painel-geral':await painelGeral();break;case 'admins-geral':await administradoresGeral();break;
    case 'dashboard':await dashboard();break;case 'lancamentos':await lancamentos(false);break;case 'visualizacao':await renderVisualizacao({request,content,user:state.user,isAdmin,statusVal,badgeValidade,nowBrISO,toast,confirmDialog});break;case 'mapas':await mapas();break;case 'controle-validade':await controleValidade();break;
-   case 'perdas':await perdas();break;case 'romaneios':if(!isAdmin())throw new Error('Romaneios: acesso do conferente da loja.');await romaneios();break;case 'conf-transferencia':if(!isAdmin())throw new Error('Conferência de Transferência: acesso do conferente da loja.');telaTransferencia({$,H,abrirScannerEAN,scannerLivre,confirmDialog,dtBR,header,pill,request,state,table,toast});break;case 'transferencias':await transferenciasPainel();break;case 'estoque-mapa':await mapas('Estoque');break;case 'saldo':await saldo();break;
+   case 'perdas':await perdas();break;case 'romaneios':if(!(isAdmin()||isGerente()))throw new Error('Romaneios: acesso do conferente da loja.');await romaneios();break;case 'conf-transferencia':if(!(isAdmin()||isGerente()))throw new Error('Conferência de Transferência: acesso do conferente da loja.');telaTransferencia({$,H,abrirScannerEAN,scannerLivre,confirmDialog,dtBR,header,pill,request,state,table,toast});break;case 'transferencias':await transferenciasPainel();break;case 'estoque-mapa':await mapas('Estoque');break;case 'saldo':await saldo();break;
    case 'produtos':await produtos();break;case 'usuarios':await usuarios();break;case 'organizacao-secoes':if(!(isAdmin()||isGerente()))throw new Error('Seções: acesso reservado ao administrador da loja.');await renderOrganizacaoSecoes({request,content,header,toast});break;case 'auditoria':await historicoPaginado();break;
    case 'pendencias':await pendencias();break;case 'notificacoes':await notificacoes();break;default:await generic(route,menus.find(m=>m[0]===route)?.[2]||route);}
   if(renderEpoch!==routeRenderEpoch||state.route!==route)return;
@@ -1103,4 +1105,4 @@ $('#push-consent-no').onclick=async()=>{
 $('#btn-revalidar-sessao').onclick=()=>restoreSession();
 $('#form-login').onsubmit=async e=>{e.preventDefault();const f=e.target,btn=$('#btn-login');btn.disabled=true;const txt=btn.innerHTML;btn.textContent='Verificando acesso…';$('#login-erro').hidden=true;try{const d=await request('/login',{method:'POST',body:{nome:f.elements.nome.value,loja:f.elements.loja.value,pin:f.elements.pin.value,manterConectado:$('#login-manter').checked},retries:1,timeout:50000});state.token=d.token;state.user=d.usuario;lembrarNomeLogin(f.elements.nome.value,f.elements.loja.value);const store=$('#login-manter').checked?localStorage:sessionStorage;store.setItem(TOKEN_KEY,d.token);if(!$('#login-manter').checked)localStorage.removeItem(TOKEN_KEY);else sessionStorage.removeItem(TOKEN_KEY);if(d.usuario.loja)state.loja=String(d.usuario.loja);if(f.elements.loja.value) localStorage.setItem(STORE_KEY,f.elements.loja.value);f.elements.pin.value='';showApp(true);}catch(x){$('#login-erro').textContent=x.message;$('#login-erro').hidden=false;}finally{btn.disabled=false;btn.innerHTML=txt;}};
 $('#btn-logout').onclick=()=>logout();$('#sidebar-collapse').onclick=()=>{if(window.matchMedia('(max-width:900px)').matches){mobileClose();return;}const el=$('#app-shell');const collapsed=el.classList.toggle('sidebar-collapsed');localStorage.setItem(SIDEBAR_KEY,collapsed?'1':'0');$('#sidebar-collapse').textContent='◈';$('#sidebar-collapse').setAttribute('aria-expanded',String(!collapsed));$('#sidebar-collapse').setAttribute('aria-label',collapsed?'Expandir menu':'Recolher menu');$('#sidebar-collapse').title=collapsed?'Expandir menu':'Recolher menu';};
-$('#stock-descent-cancel').onclick=()=>$('#stock-descent-dialog').close();$('#ean-scanner-close').onclick=()=>{void fecharScanner();};$('#ean-scanner-cancel').onclick=()=>{void fecharScanner();};document.addEventListener('visibilitychange',()=>{if(document.hidden)void fecharScanner();});window.addEventListener('pagehide',()=>{void fecharScanner();});$('#launch-close').onclick=()=>$('#launch-dialog').close();$('#launch-to-panel').onclick=()=>{$('#launch-dialog').close();if(isAdmin())navigate('dashboard');};$('#launch-dialog').addEventListener('close',()=>{void fecharScanner();if(state.user&&!isGeral()&&state.route==='mapas')renderRoute('mapas');});$('#menu-toggle').onclick=()=>{$('#sidebar').classList.toggle('open');$('#menu-backdrop').hidden=!$('#sidebar').classList.contains('open');};$('#menu-backdrop').onclick=mobileClose;document.addEventListener('keydown',e=>{if(e.key==='Escape')mobileClose();});window.addEventListener('hashchange',()=>{if(state.user){const h=location.hash.slice(1);if(h!==state.route)navigate(h);}});const network=()=>{$('#net-pill').textContent=navigator.onLine?'● Conectado':'● Sem rede';$('#net-pill').classList.toggle('offline',!navigator.onLine);};window.addEventListener('online',network);window.addEventListener('offline',network);document.addEventListener('visibilitychange',()=>{if(!document.hidden)void consultarNovidades();});network();instalarIconesDeAcao();instalarOrganizacaoDeAcoes();$('#today-label').textContent=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'full'}).format(new Date());restoreSession();
+$('#stock-descent-cancel').onclick=()=>$('#stock-descent-dialog').close();$('#ean-scanner-close').onclick=()=>{void fecharScanner();};$('#ean-scanner-cancel').onclick=()=>{void fecharScanner();};document.addEventListener('visibilitychange',()=>{if(document.hidden)void fecharScanner();});window.addEventListener('pagehide',()=>{void fecharScanner();});$('#launch-close').onclick=()=>$('#launch-dialog').close();$('#launch-to-panel').onclick=()=>{$('#launch-dialog').close();if(isAdmin()||isGerente())navigate(rotaInicial());};$('#launch-dialog').addEventListener('close',()=>{void fecharScanner();if(state.user&&!isGeral()&&state.route==='mapas')renderRoute('mapas');});$('#menu-toggle').onclick=()=>{$('#sidebar').classList.toggle('open');$('#menu-backdrop').hidden=!$('#sidebar').classList.contains('open');};$('#menu-backdrop').onclick=mobileClose;document.addEventListener('keydown',e=>{if(e.key==='Escape')mobileClose();});window.addEventListener('hashchange',()=>{if(state.user){const h=location.hash.slice(1);if(h!==state.route)navigate(h);}});const network=()=>{$('#net-pill').textContent=navigator.onLine?'● Conectado':'● Sem rede';$('#net-pill').classList.toggle('offline',!navigator.onLine);};window.addEventListener('online',network);window.addEventListener('offline',network);document.addEventListener('visibilitychange',()=>{if(!document.hidden)void consultarNovidades();});network();instalarIconesDeAcao();instalarOrganizacaoDeAcoes();$('#today-label').textContent=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'full'}).format(new Date());restoreSession();

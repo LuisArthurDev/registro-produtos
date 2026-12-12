@@ -284,8 +284,40 @@ async function rotaUsuario2(req, actor, loja, pathname, body){
   await mudar(loja, c.id, ['erro'], { situacao:volta, mensagem:null });
   return { sucesso:true, situacao:volta };
  }
+ if (pathname === '/romaneios/transf/editar' && req.method === 'POST'){
+  // V166: ocorrência por esquecer de bipar — o PC abre a conferência gravada pelo Registro, aperta o lápis e ela volta
+  // a receber códigos como uma conferência nova; Finalizar lança, lê o Divergências e grava (Ctrl+G) de novo.
+  const c = await conf(loja, body.id);
+  if (c.situacao !== 'ocorrencia') throw bad('Só dá para editar uma conferência que está esperando ocorrência.', 409);
+  if (!c.procfit_conferencia) throw bad('Esta conferência não tem número no Procfit: não dá para abrir pelo Registro.', 409);
+  try {
+   await mudar(loja, c.id, ['ocorrencia'], { situacao:'localizar', editar_em:agora(), reler_pedido_em:null, finalizar_pedido_em:null,
+    mensagem:`Editando: o programa do PC abre a conferência ${c.procfit_conferencia} pelo Registro e aperta o lápis. Bipe o que faltou e toque em Finalizar.` });
+  } catch (e) {
+   const txt = String(e?.message || e?.detail || '');
+   if (/editar_em/.test(txt)) throw bad('Rode a SQL 073 no Supabase para editar a conferência pelo site.', 409);
+   if (e.status === 409 && !/mudou de situação/.test(txt)) throw bad(`O romaneio ${c.romaneio} já tem outra conferência em andamento.`, 409);
+   throw e;
+  }
+  await audit(actor, 'transf_editar', { romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia });
+  await religarBloqueio(loja);
+  return { sucesso:true };
+ }
  if (pathname === '/romaneios/transf/cancelar' && req.method === 'POST'){
   const c = await conf(loja, body.id);
+  if (c.editar_em && T_ATIVAS.includes(c.situacao)){
+   // V166: cancelar a edição volta para a ocorrência. Já aberta no Procfit: o PC aperta o X (a conferência fica como
+   // estava gravada) e o que foi lançado nesta edição sai do site.
+   const aberta = c.situacao !== 'localizar';
+   await mudar(loja, c.id, T_ATIVAS, { situacao:'ocorrencia', editar_em:null, fechar_procfit:aberta, finalizar_pedido_em:null,
+    mensagem:aberta ? 'Edição cancelada no site. O programa do PC vai apertar o X no Procfit (a conferência fica como estava gravada).' : 'Edição cancelada no site.' });
+   await db('transf_itens', { method:'PATCH', params:{ conferencia_id:`eq.${c.id}`, situacao:'in.(pendente,erro)' }, body:{ situacao:'cancelado' } });
+   await db('transf_itens', { method:'PATCH', params:{ conferencia_id:`eq.${c.id}`, situacao:'eq.lancado', processado_em:`gte.${c.editar_em}` },
+    body:{ situacao:'cancelado', mensagem:'Lançado na edição cancelada (X no Procfit).' } });
+   await audit(actor, 'transf_editar_cancelar', { romaneio:c.romaneio, procfit_conferencia:c.procfit_conferencia });
+   await religarBloqueio(loja);
+   return { sucesso:true };
+  }
   // Já aberta no Procfit (tem número): o PC aperta o X e confirma (os dados não gravados são perdidos).
   const noProcfit = !!c.procfit_conferencia && !['ocorrencia','concluida','importar'].includes(c.situacao);   // importar: conferência antiga, já gravada
   await mudar(loja, c.id, T_ATIVAS, { situacao:'cancelada', fechar_procfit:noProcfit,
@@ -370,7 +402,8 @@ function proximaTransfAcao(c, itens){
   recebimentos:(c.recebimentos || []).map(x => x.recebimento).filter(Boolean) };
  if (c.situacao === 'erro') return { acao:'nada', ativa:true, transf:true, pausado:true, mensagem:c.mensagem };
  if (['escolher','importar'].includes(c.situacao)) return null;      // esperando a pessoa: o PC fica livre
- if (c.situacao === 'localizar') return { acao:'transf_abrir', ativa:true, transf:t };
+ // V166: editar (ocorrência): abre a conferência gravada pelo Registro e aperta o lápis, em vez de Ctrl+I.
+ if (c.situacao === 'localizar') return { acao:c.editar_em && c.procfit_conferencia ? 'transf_editar' : 'transf_abrir', ativa:true, transf:t };
  const pend = itens.filter(i => i.situacao === 'pendente').sort((a, b) => a.seq - b.seq)[0];
  // codigo_interno: se o Procfit recusar o EAN (ex.: "produto não está no romaneio"), o PC tenta pelo código interno.
  // V165: com lote e validade o PC faz a etiqueta (Etiquetas de Lote Validade), imprime e lança a etiqueta L.
@@ -396,7 +429,7 @@ export function vezDoPc(ativas){
 export async function proximoTransfAgente(loja){
  try {
   const desde = new Date(Date.now() - T_FECHAR_MS).toISOString();
-  const f = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:'eq.cancelada', fechar_procfit:'eq.true',
+  const f = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:'in.(cancelada,ocorrencia)', fechar_procfit:'eq.true',   // V166: ocorrencia = edição cancelada
    atualizado_em:`gte.${desde}`, order:'atualizado_em.asc', select:'id,romaneio,procfit_conferencia' });
   if (f) return { acao:'transf_fechar', ativa:false, transf:f };
   const ativas = await rows('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, order:'criado_em.asc' }, 50, 1);
@@ -465,18 +498,25 @@ export function eanDaLinha(x, eansCad, bipados){
  return lista.find(e => bipados?.has(e)) || lista[0] || '';
 }
 
-async function lancarAba(loja, c, lidos){
+/** V166: na edição a F1-Coleta lida no fim tem tudo (o de antes + o que faltou): na aba entra só a diferença. */
+export function diferencaAba(novos, antes){
+ const tira = new Map((antes || []).map(g => [`${g.ean}|${g.lote}|${g.validade}`, Number(g.quantidade) || 0]));
+ return (novos || []).map(g => ({ ...g, quantidade:g.quantidade - (tira.get(`${g.ean}|${g.lote}|${g.validade}`) || 0) })).filter(g => g.quantidade > 0);
+}
+async function lancarAba(loja, c, lidos, antes = null){
  lidos = Array.isArray(lidos) ? lidos.slice(0, 5000) : [];
- const comCad = await comEans(lidos.map(x => ({ ...x, codigo_interno:x?.produto })));
  const bip = await rows('transf_itens', { conferencia_id:`eq.${c.id}`, situacao:'eq.lancado', select:'codigo' }, 2000, 3).catch(() => []);
  const bipados = new Set((bip || []).map(x => norm(x.codigo)));
- const { grupos, ignorados } = agruparAba(comCad.map(x => ({ ...x, ean:eanDaLinha(x, x.eans, bipados) })));
+ const agrupar = async l => agruparAba((await comEans(l.map(x => ({ ...x, codigo_interno:x?.produto })))).map(x => ({ ...x, ean:eanDaLinha(x, x.eans, bipados) })));
+ let { grupos, ignorados } = await agrupar(lidos);
+ if (antes){ grupos = diferencaAba(grupos, (await agrupar(antes.slice(0, 5000))).grupos); ignorados = []; }
+ const prefixo = antes ? `transf-${c.id}-ed${Date.parse(c.editar_em) || 0}` : `transf-${c.id}`;
  const hoje = new Date().toLocaleDateString('en-CA', { timeZone:'America/Sao_Paulo' });
  const lancados = [], recusados = [...ignorados];
  for (const [n, g] of grupos.entries()){
   if (g.validade <= hoje){ recusados.push({ ...g, motivo:'validade vencida (hoje ou antes)' }); continue; }
   try {
-   const r = await db('rpc/gravar_lancamento', { method:'POST', body:{ p_request_id:`transf-${c.id}-${n + 1}`, p_usuario_id:c.criado_por,
+   const r = await db('rpc/gravar_lancamento', { method:'POST', body:{ p_request_id:`${prefixo}-${n + 1}`, p_usuario_id:c.criado_por,
     p_loja_id:loja, p_mapa_nome:c.aba_especial, p_tipo_mapa:c.aba_especial, p_ean:g.ean, p_lote:g.lote, p_validade:g.validade,
     p_quantidade:g.quantidade, p_confirmar_duplicado:true } });
    if (r?.status === 'saved') lancados.push(g);                    // reenvio com o mesmo request_id não duplica
@@ -595,12 +635,19 @@ export async function transfAgente(loja, pathname, body){
   const esperado = body.esperado !== undefined ? esperadoTransf(body.esperado) : (c.esperado || []);
   const divergencias = esperado.filter(x => Number(x.div) !== 0);
   let aba_resultado = null;
-  if (c.aba_especial && Array.isArray(body.lidos)) aba_resultado = await lancarAba(loja, c, body.lidos);
+  // V166: na edição, só o que faltou entra na aba; o resultado soma ao da gravação anterior.
+  const antes = c.editar_em && Array.isArray(c.aba_lidos) ? c.aba_lidos : null;
+  if (c.aba_especial && Array.isArray(body.lidos)){
+   aba_resultado = await lancarAba(loja, c, body.lidos, antes);
+   if (antes && c.aba_resultado) aba_resultado = { ...aba_resultado, lancados:[...(c.aba_resultado.lancados || []), ...aba_resultado.lancados],
+    recusados:[...(c.aba_resultado.recusados || []), ...aba_resultado.recusados] };
+  }
   else if (c.aba_especial) aba_resultado = { aba:c.aba_especial, lancados:[], recusados:[], erro:mensagem || 'O PC não leu Lote e Validade da F1-Coleta.', em:agora() };
   const recebFim = norm(body.recebimento).replace(/\D/g, '').slice(0, 20);   // V144: o maior, quando eram vários
   await mudar(loja, c.id, ['finalizando'], { situacao:divergencias.length ? 'ocorrencia' : 'concluida', finalizado_em:agora(),
    ...(recebFim ? { recebimento:recebFim } : {}),
    esperado, esperado_em:agora(), divergencias, mensagem:null,
+   ...(c.editar_em ? { editar_em:null } : {}),                        // V166: edição gravada
    ...(c.aba_especial ? { aba_lidos:Array.isArray(body.lidos) ? body.lidos.slice(0, 5000) : null, aba_resultado } : {}) });
   return { sucesso:true, divergencias:divergencias.length, aba:aba_resultado ? { lancados:aba_resultado.lancados.length, recusados:aba_resultado.recusados.length } : null };
  }
@@ -624,9 +671,10 @@ export async function transfAgente(loja, pathname, body){
   return { sucesso:true };
  }
  if (etapa === 'fechado'){                                          // X do cancelamento apertado (ou não)
-  await db('transf_conferencias', { method:'PATCH', params:{ id:`eq.${c.id}`, loja_id:`eq.${loja}`, situacao:'eq.cancelada' },
-   body:{ fechar_procfit:false, atualizado_em:agora(), mensagem:body.sucesso === true ? `Cancelada no site; X apertado no Procfit.${mensagem ? ' ' + mensagem : ''}`
-    : `Cancelada no site, mas o programa do PC não apertou o X: ${mensagem || 'motivo não informado'}. Confira o Procfit.` } });
+  const ed = c.situacao === 'ocorrencia', o = ed ? 'Edição cancelada no site' : 'Cancelada no site';   // V166
+  await db('transf_conferencias', { method:'PATCH', params:{ id:`eq.${c.id}`, loja_id:`eq.${loja}`, situacao:'in.(cancelada,ocorrencia)', fechar_procfit:'eq.true' },
+   body:{ fechar_procfit:false, atualizado_em:agora(), mensagem:body.sucesso === true ? `${o}; X apertado no Procfit.${mensagem ? ' ' + mensagem : ''}`
+    : `${o}, mas o programa do PC não apertou o X: ${mensagem || 'motivo não informado'}. Confira o Procfit.` } });
   return { sucesso:true };
  }
  throw bad('Etapa inválida.', 422);

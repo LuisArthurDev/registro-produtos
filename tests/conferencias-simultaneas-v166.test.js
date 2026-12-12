@@ -36,3 +36,12 @@ test('V166: SQL 073, Minimizar nas duas telas e versão', () => {
  assert.match(ler('api/_lib/romaneios.js'), /criado_por_nome:nomes\.get\(c\.criado_por\)/);
  assert.match(ler('public/sw.js'), /registro-validades-v166-conferencias-simultaneas/);
 });
+
+test('V166: gerente vê no Painel só Conferência e Retiradas (e o servidor libera /romaneios)', () => {
+ const app = ler('public/assets/app.js');
+ assert.match(app, /const gerenteMenuIds=new Set\(\['conf-transferencia','romaneios'\]\);/);
+ assert.match(app, /isGerente\(\)\?'conf-transferencia':'dashboard'/);
+ assert.match(app, /if\(!isAdmin\(\)&&!isGerente\(\)&&!isGeral\(\)&&!IS_VIEW_PAGE&&!IS_LAUNCH_PAGE\)/);
+ assert.match(ler('api/index.js'), /const conferencia=pathname==='\/romaneios'\|\|pathname\.startsWith\('\/romaneios\/'\);/);
+ assert.match(ler('api/_lib/romaneios.js'), /\['admin','gerente'\]\.includes\(actor\.perfil\)/);
+});
