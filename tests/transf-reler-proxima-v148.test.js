@@ -52,7 +52,8 @@ test('V152: bipe que não chegou ao site fica guardado no celular e a tela não 
 test('V148: depois de Finalizar dá para começar outro romaneio (índice só para a que recebe códigos)', () => {
  assert.match(sql, /finalizar_pedido_em is null/);
  assert.match(sql, /add column if not exists reler_pedido_em/);
- assert.match(api, /const ja = ativas\.find\(x => !x\.finalizar_pedido_em\)/);
+ // V166: várias conferências ao mesmo tempo — a trava passou a ser só o mesmo romaneio (SQL 073).
+ assert.match(api, /const mesmo = ativas\.find\(x => String\(x\.romaneio\) === romaneio\)/);
  assert.match(api, /ainda está sendo finalizado/);
  assert.match(api, /T_ATIVAS\.includes\(c\.situacao\) && !c\.finalizar_pedido_em/);
  assert.match(tela, /function desenharFinalizando\(\)/);

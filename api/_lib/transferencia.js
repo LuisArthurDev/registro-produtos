@@ -112,6 +112,21 @@ export function loteValidade(lote, validade, hoje = new Date()){
  return { lote:l, validade:v };
 }
 
+/** V166: qual conferência a pessoa vê aberta. "nenhuma" = minimizou tudo (mostra Nova conferência); um id da lista =
+ * a que ela abriu; sem escolha = a mais recente dela (as dos outros ficam minimizadas). */
+export function escolherAtiva(recebendo, pedida, usuarioId){
+ if (pedida === 'nenhuma') return null;
+ if (pedida && UUID.test(String(pedida))){ const x = recebendo.find(c => c.id === pedida); if (x) return x; }
+ const minhas = recebendo.filter(c => c.criado_por === usuarioId);
+ return minhas.length ? minhas[minhas.length - 1] : null;
+}
+async function nomesDe(ids){
+ const lista = [...new Set((ids || []).filter(x => UUID.test(String(x || ''))))];
+ if (!lista.length) return new Map();
+ const r = await rows('usuarios', { id:`in.(${lista.join(',')})`, select:'id,nome' }, 50, 1).catch(() => []);
+ return new Map((r || []).map(u => [u.id, u.nome]));
+}
+
 // ------------------------------------------------------------------ usuário (site)
 export async function transfUsuario(req, actor, pathname, body, query){
  const loja = actor.loja_id;
@@ -124,13 +139,22 @@ async function rotaUsuario(req, actor, loja, pathname, body, query){
   const lista = await rows('transf_conferencias', { loja_id:`eq.${loja}`, limpo_em:'is.null', order:'criado_em.desc', select:'*' }, 200, 1);
   // V148: depois de Finalizar já se começa outro romaneio: "ativa" é a que recebe códigos; as que pediram a
   // finalização seguem em segundo plano (o PC faz uma de cada vez, a mais antiga primeiro).
-  const ativa = lista.find(c => T_ATIVAS.includes(c.situacao) && !c.finalizar_pedido_em) || null;
+  // V166: várias pessoas conferem ao mesmo tempo (opção A: fila). Cada uma vê a sua; as outras ficam minimizadas.
+  // O PC lança no Procfit uma de cada vez, na ordem em que foram criadas; os bipes das outras esperam no site.
+  const recebendo = lista.filter(c => T_ATIVAS.includes(c.situacao) && !c.finalizar_pedido_em).reverse();   // mais antiga primeiro
+  const ativa = escolherAtiva(recebendo, query?.get?.('conferencia_id') ?? query?.conferencia_id, actor.id);
   const finalizando = lista.filter(c => T_ATIVAS.includes(c.situacao) && c.finalizar_pedido_em).reverse();
   // Mesmo estado do programa do PC da aba Romaneios: online, fila offline e pedido de login do Procfit.
-  const [itens, ag] = await Promise.all([ativa ? itensDe(ativa.id) : [], agenteDaLoja(loja).catch(() => null)]);
+  const [itens, ag, nomes] = await Promise.all([ativa ? itensDe(ativa.id) : [], agenteDaLoja(loja).catch(() => null),
+   nomesDe(recebendo.map(c => c.criado_por))]);
   const agente = estadoAgente(ag);
+  const fila = [...finalizando, ...recebendo].sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)));
+  const minimizadas = recebendo.filter(c => c.id !== ativa?.id).map(c => ({ id:c.id, romaneio:c.romaneio, situacao:c.situacao,
+   criado_em:c.criado_em, criado_por:c.criado_por, criado_por_nome:nomes.get(c.criado_por) || null, minha:c.criado_por === actor.id,
+   vez:fila.findIndex(x => x.id === c.id) + 1 }));
   // Ocorrências por abrir ficam no topo até alguém marcar "Ocorrência aberta".
-  return { sucesso:true, agente, ativa:ativa ? { ...ativa, itens } : null, abas:ABAS_ESPECIAIS, finalizando,
+  return { sucesso:true, agente, ativa:ativa ? { ...ativa, itens, vez:fila.findIndex(x => x.id === ativa.id) + 1,
+   criado_por_nome:nomes.get(ativa.criado_por) || null } : null, minimizadas, abas:ABAS_ESPECIAIS, finalizando,
    ocorrencias:lista.filter(c => c.situacao === 'ocorrencia'),
    historico:lista.filter(c => !T_ATIVAS.includes(c.situacao)).slice(0, 60) };
  }
@@ -144,14 +168,16 @@ async function rotaUsuario(req, actor, loja, pathname, body, query){
   const aba = norm(body.aba_especial) || null;
   if (aba && !ABAS_ESPECIAIS.includes(aba)) throw bad('Aba especial inválida.', 422);
   const ativas = await rows('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, select:'romaneio,finalizar_pedido_em' }, 50, 1);
-  const ja = ativas.find(x => !x.finalizar_pedido_em);
-  if (ja) throw bad(`Já há uma conferência de transferência em andamento (romaneio ${ja.romaneio}). Finalize ou cancele antes.`, 409);
-  if (ativas.some(x => String(x.romaneio) === romaneio)) throw bad(`O romaneio ${romaneio} ainda está sendo finalizado. Espere terminar.`, 409);
+  // V166: várias conferências ao mesmo tempo (uma fila no PC); o mesmo romaneio não entra duas vezes.
+  const mesmo = ativas.find(x => String(x.romaneio) === romaneio);
+  if (mesmo) throw bad(mesmo.finalizar_pedido_em ? `O romaneio ${romaneio} ainda está sendo finalizado. Espere terminar.`
+   : `O romaneio ${romaneio} já está sendo conferido. Abra a conferência dele na lista de minimizadas.`, 409);
   let r;
   try { r = await db('transf_conferencias', { method:'POST', prefer:'return=representation',
    body:{ loja_id:loja, romaneio, aba_especial:aba, criado_por:actor.id, criado_em:agora() } }); }
   catch (e) {
-   if (e.status === 409) throw bad(ativas.length ? 'Para começar outro romaneio enquanto o anterior finaliza, rode a SQL 070 no Supabase.'
+   if (e.status === 409) throw bad(ativas.some(x => !x.finalizar_pedido_em) ? 'Para conferir mais de um romaneio ao mesmo tempo, rode a SQL 073 no Supabase.'
+    : ativas.length ? 'Para começar outro romaneio enquanto o anterior finaliza, rode a SQL 070 no Supabase.'
     : 'Já há uma conferência de transferência em andamento nesta loja.', 409);
    throw e;
   }
@@ -356,6 +382,16 @@ function proximaTransfAcao(c, itens){
  return { acao:'nada', ativa:true, transf:true };
 }
 
+/** V166 (várias conferências, opção A): a vez do PC. Primeiro a que já ocupa a tela do Procfit (aberta, finalizando ou
+ * parada com erro), para nunca descartar uma conferência aberta; senão a mais antiga a abrir. As que esperam a pessoa
+ * (escolher o Recebimento, escolher o mapa) não seguram a fila. */
+export function vezDoPc(ativas){
+ const l = (ativas || []).slice().sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)));
+ return l.find(c => ['aberta','finalizando'].includes(c.situacao) || (c.situacao === 'erro' && c.procfit_conferencia))
+  || l.find(c => !['escolher','importar'].includes(c.situacao))
+  || l[0] || null;
+}
+
 /** Chamado pelo proximoAgente quando não há Conferência de Romaneio (Checkout) em andamento. */
 export async function proximoTransfAgente(loja){
  try {
@@ -363,7 +399,8 @@ export async function proximoTransfAgente(loja){
   const f = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:'eq.cancelada', fechar_procfit:'eq.true',
    atualizado_em:`gte.${desde}`, order:'atualizado_em.asc', select:'id,romaneio,procfit_conferencia' });
   if (f) return { acao:'transf_fechar', ativa:false, transf:f };
-  const c = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, order:'criado_em.asc' });
+  const ativas = await rows('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, order:'criado_em.asc' }, 50, 1);
+  const c = vezDoPc(ativas);
   if (!c) return releituraPendente(loja, desde);
   const itens = ['aberta','finalizando'].includes(c.situacao) ? await itensDe(c.id) : [];
   return proximaTransf(c, itens);
@@ -381,14 +418,15 @@ async function releituraPendente(loja, desde){
 
 /** V144: conferência de transferência que recebe códigos agora (a mais antiga ativa). */
 async function transfRecebendo(loja){
- return one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:'in.(localizar,aberta,erro)', finalizar_pedido_em:'is.null', order:'criado_em.asc' });
+ // V166: com várias, o leitor do PC vai para a que está aberta no Procfit (a vez do PC).
+ const l = await rows('transf_conferencias', { loja_id:`eq.${loja}`, situacao:'in.(localizar,aberta,erro)', finalizar_pedido_em:'is.null', order:'criado_em.asc' }, 50, 1);
+ return l.length ? vezDoPc(l) : null;
 }
 /** V144: janelinha do conector durante a Conferência de Transferência (null = nenhuma ativa). */
 export async function transfPainel(loja){
  try {
   // V148: mostra a que recebe códigos; sem ela, a mais antiga finalizando.
-  const c = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, finalizar_pedido_em:'is.null', order:'criado_em.asc' })
-   || await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, order:'criado_em.asc' });
+  const c = vezDoPc(await rows('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, order:'criado_em.asc' }, 50, 1));   // V166
   if (!c) return null;
   return { sucesso:true, tipo:'transf', conferencia:{ id:c.id, romaneio:c.romaneio, situacao:c.situacao, recebimento:c.recebimento || null,
    recebimentos:(c.recebimentos || []).map(x => x.recebimento), procfit_conferencia:c.procfit_conferencia || null,
@@ -399,8 +437,8 @@ export async function transfPainel(loja){
 /** V145: Ctrl+Enter no teclado do PC = Finalizar a Conferência de Transferência em andamento (null = nenhuma). */
 export async function transfFinalizarPc(loja){
  let c;
- try { c = await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, finalizar_pedido_em:'is.null', order:'criado_em.asc' })
-  || await one('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, order:'criado_em.asc' }); }
+ // V166: com várias, o Ctrl+Enter do PC finaliza a que está aberta no Procfit (a vez do PC).
+ try { c = vezDoPc(await rows('transf_conferencias', { loja_id:`eq.${loja}`, situacao:`in.(${T_ATIVAS.join(',')})`, order:'criado_em.asc' }, 50, 1)); }
  catch (e) { if (semTabela(e)) return null; throw e; }
  if (!c) return null;
  if (c.situacao === 'finalizando') throw bad('A finalização já foi pedida: o programa do PC grava assim que lançar os códigos.', 409);

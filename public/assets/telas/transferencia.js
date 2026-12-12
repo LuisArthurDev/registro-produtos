@@ -35,6 +35,7 @@ export function telaTransferencia(ctx){
   <section class="card card-pad rom-card rom-login-card" id="tr-login" hidden></section>
   <section class="card card-pad rom-card" id="tr-ocorrencias" hidden></section>
   <section class="card card-pad rom-card" id="tr-finalizando" hidden></section>
+  <section class="card card-pad rom-card" id="tr-minimizadas" hidden></section>
   <div id="tr-aviso-rede" class="notice warn" hidden></div>
   <section class="card card-pad rom-card" id="tr-ativa"></section>
   <section class="card card-pad rom-card">
@@ -244,6 +245,22 @@ export function telaTransferencia(ctx){
  if (imp && scannerLivre()) modalImportar(imp);                     // abre sozinho uma vez (não por cima da câmera)
  }
 
+ // V166: conferências simultâneas (opção A). Cada pessoa vê a sua; as outras (e a que ela minimizou) ficam aqui.
+ // O PC lança no Procfit uma de cada vez, na ordem: as outras recebem bipes, que esperam no site.
+ const CHAVE_SEL = 'transf-selecionada';
+ const selecionada = () => sessionStorage.getItem(CHAVE_SEL) || '';
+ const selecionar = v => { if (v) sessionStorage.setItem(CHAVE_SEL, v); else sessionStorage.removeItem(CHAVE_SEL); };
+ const textoVez = v => !v ? '' : v === 1 ? 'É a vez dela no programa do PC.' : `Na fila do programa do PC: ${v}ª. Pode bipar: os códigos esperam no site até chegar a vez.`;
+ function desenharMinimizadas(){
+  const l = dados?.minimizadas || [], box = $('#tr-minimizadas');
+  box.hidden = !l.length;
+  box.innerHTML = !l.length ? '' : `<h2>Conferências minimizadas · ${l.length}</h2>
+   <p class="footer-hint">Conferências em andamento de outras pessoas (ou que você minimizou). O programa do PC lança uma de cada vez, na ordem.</p>
+   ${table(['Romaneio','Quem','Situação','Fila do PC',''], l.map(c => { const [txt, cor] = SIT[c.situacao] || [c.situacao, ''];
+    return `<tr><td>${H(c.romaneio)}</td><td>${H(c.minha ? 'Você' : c.criado_por_nome || '—')}</td><td>${pill(txt, cor)}</td><td>${c.vez ? `${H(c.vez)}ª` : '—'}</td>
+     <td><button type="button" class="primary" data-tr-abrir-id="${H(c.id)}">Abrir</button></td></tr>`; }))}`;
+ }
+
  function desenharAtiva(){
   const c = dados?.ativa, box = $('#tr-ativa');
   if (!c){
@@ -260,6 +277,7 @@ export function telaTransferencia(ctx){
      abre a conferência no Procfit e mostra aqui os itens do romaneio. Com aba especial, no fim ele lê o Lote e a Validade da F1-Coleta e lança na aba.</p>`;
    $('#tr-nova').onsubmit = async e => { e.preventDefault(); const f = e.currentTarget, b = f.querySelector('[type=submit]'); b.disabled = true;
     try { await request('/romaneios/transf',{method:'POST',body:{romaneio:f.elements.romaneio.value.trim(), aba_especial:f.elements.aba_especial.value || null}});
+     selecionar('');                                                   // V166: mostra a que acabou de criar
      toast('Conferência criada. O programa do PC vai procurar o Recebimento e abrir no Procfit.'); box.dataset.modo = ''; }
     catch (err) { toast(err.message,true); b.disabled = false; return; }
     await carregar(); };
@@ -276,6 +294,7 @@ export function telaTransferencia(ctx){
   const etiquetas = itens.filter(i => ETIQUETA_L.test(i.codigo) && !i.codigo_interno && ['lancado','pendente'].includes(i.situacao)).length;
   const livre = dados?.agente?.bloqueio_desligado === true;          // V144: "Conferir no PC" ligado
   box.innerHTML = `<div class="rom-head"><div><h2>Romaneio ${H(c.romaneio)} ${pill(txt, cor)}</h2>
+    ${c.vez ? `<p class="footer-hint"><strong>${H(textoVez(c.vez))}</strong>${c.criado_por_nome ? ` · começada por ${H(c.criado_por_nome)}` : ''}</p>` : ''}
     <p class="footer-hint">Recebimento ${H(c.recebimento || '—')}${(c.recebimentos || []).length > 1 ? ` (atual; no Follow Up: ${(c.recebimentos || []).map(r => H(r.recebimento)).join(', ')})` : ''} · conferência Procfit ${H(c.procfit_conferencia || '—')} · aba especial: <strong>${H(aba(c.aba_especial))}</strong> · criada ${dtBR(c.criado_em)}</p></div>
    <div class="rom-head-actions">
     ${['aberta','localizar'].includes(c.situacao) ? '<button id="tr-finalizar" class="primary" type="button">Finalizar</button>' : ''}
@@ -283,6 +302,7 @@ export function telaTransferencia(ctx){
     ${dados?.agente?.configurado ? (livre
      ? '<button id="tr-bloqueio" class="primary" type="button" data-icon-keep-label title="O PC está livre. Toque para o programa voltar a bloquear e trazer para o site o que foi lançado direto no Procfit.">Bloquear o PC de novo</button>'
      : '<button id="tr-bloqueio" class="btn-outline" type="button" data-icon-keep-label title="Desliga o bloqueio de teclado e mouse do PC para lançar itens direto no Procfit.">Conferir no PC</button>') : ''}
+    <button id="tr-minimizar" class="btn-outline" type="button" title="Guarda esta conferência na lista de minimizadas para começar ou abrir outra (os bipes continuam guardados).">Minimizar</button>
     <button id="tr-cancelar" class="btn-outline danger" type="button">Cancelar</button></div></div>
    ${c.mensagem ? `<div class="notice ${c.situacao === 'erro' ? 'danger' : ''}">${H(c.mensagem)}</div>` : ''}
    ${c.situacao === 'escolher' ? `<div class="notice warn"><p>Escolha o Recebimento deste romaneio:</p>${table(['Recebimento','NF','Status','Data receb.',''],
@@ -452,7 +472,7 @@ export function telaTransferencia(ctx){
  async function carregar(){
   if (ocupado) return; ocupado = true;
   const aviso = $('#tr-aviso-rede');
-  try { dados = await request('/romaneios/transf'); }
+  try { const sel = selecionada(); dados = await request(`/romaneios/transf${sel ? `?conferencia_id=${encodeURIComponent(sel)}` : ''}`); }
   catch (e) {
    // V152: sem internet por um instante não apaga a conferência da tela (antes o campo sumia, os bipes da câmera
    // se perdiam e ela não reabria). Só avisa; a tela continua e tenta de novo em 3 s.
@@ -463,7 +483,7 @@ export function telaTransferencia(ctx){
   finally { ocupado = false; }
   if (aviso) aviso.hidden = true;
   if (!document.querySelector('#tr-root')) return;                   // saiu da tela durante a consulta
-  desenharAgente(); desenharLogin(); desenharOcorrencias(); desenharFinalizando();
+  desenharAgente(); desenharLogin(); desenharOcorrencias(); desenharFinalizando(); desenharMinimizadas();
   if (scannerLivre()) desenharAtiva();                                // V150: com a câmera aberta não recria o campo do código
   desenharHistorico();
   void reenviarGuardados();
@@ -478,6 +498,10 @@ export function telaTransferencia(ctx){
    if (!numero){ toast('Digite o número da ocorrência.', true); campo?.focus(); return; }
    if (!await confirmDialog('Ocorrência aberta',`Salvar a ocorrência nº ${numero} para este romaneio?`)) return;
    return acao('/romaneios/transf/ocorrencia',{id:oc.dataset.trOcorrencia, numero},`Ocorrência nº ${numero} registrada.`); }
+  // V166: minimizar a conferência aberta (mostra Nova conferência) ou abrir uma minimizada.
+  if (t.closest('#tr-minimizar') && c){ selecionar('nenhuma'); $('#tr-ativa').dataset.modo = ''; toast(`Romaneio ${c.romaneio} minimizado: os bipes continuam guardados.`); return carregar(); }
+  const ab = t.closest('[data-tr-abrir-id]');
+  if (ab){ selecionar(ab.dataset.trAbrirId); $('#tr-ativa').dataset.modo = ''; return carregar(); }
   const gr = t.closest('[data-tr-guard-reenviar]');
   if (gr) return reenviarGuardados(gr.dataset.trGuardReenviar);
   const gd = t.closest('[data-tr-guard-descartar]');

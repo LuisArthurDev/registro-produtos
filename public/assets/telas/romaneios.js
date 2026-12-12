@@ -228,32 +228,40 @@ export function telaRomaneios(ctx, ...args) {
    <p id="rom-produto" class="footer-hint rom-full"></p></form>`;
 
   // V118: o romaneio no Procfit (ativa) + os da fila. O celular bipa no escolhido; o padrão é o mais novo.
-  let selId = null, mostrarConferidos = false, mostrarBipagens = false;
+  // V166: conferências simultâneas — cada login abre a sua (a mais nova dele); as dos outros ficam minimizadas.
+  // "Minimizar" (selId = 'nenhuma') mostra Nova conferência; as abas de cima reabrem qualquer uma.
+  let selId = sessionStorage.getItem('rom-selecionada') || null, mostrarConferidos = false, mostrarBipagens = false;
   const emAndamento = () => [dados?.ativa, ...(dados?.fila || [])].filter(Boolean);
   function selecionada(){
    const l = emAndamento();
+   if (selId === 'nenhuma') return null;
    if (!l.length){ selId = null; return null; }
-   if (!l.some(c => c.id === selId)) selId = l[l.length - 1].id;
-   return l.find(c => c.id === selId);
+   if (!l.some(c => c.id === selId)){ const minhas = l.filter(c => c.minha); selId = minhas.length ? minhas[minhas.length - 1].id : (l.some(c => c.minha === undefined) ? l[l.length - 1].id : null); }
+   if (selId) sessionStorage.setItem('rom-selecionada', selId); else sessionStorage.removeItem('rom-selecionada');
+   return selId ? l.find(c => c.id === selId) : null;
   }
+  const minimizadasHtml = (atual) => { const l = emAndamento().filter(x => x.id !== atual?.id); return !l.length ? '' :
+   `<div class="notice"><strong>Conferências minimizadas · ${l.length}</strong> <span class="footer-hint">— o programa do PC faz uma de cada vez, na ordem</span>
+    <div class="page-subnav rom-tabs rom-trocar" role="tablist">${l.map(x => `<button type="button" class="btn-outline" data-rom-sel-conf="${H(x.id)}">${H(x.romaneio)} · ${H((SITUACAO[x.situacao] || [x.situacao])[0])}${x.minha ? ' · você' : x.criado_por_nome ? ` · ${H(x.criado_por_nome)}` : ''}</button>`).join('')}</div></div>`; };
   const recebeItens = c => !!c && ['fila','abrindo','aberta'].includes(c.situacao) && !c.finalizar_pedido_em;
   function desenharAtiva(){
    const c = selecionada(), box = $('#rom-ativa'), todos = emAndamento();
-   const chave = c ? `${c.id}:${recebeItens(c)?'form':'sem'}` : 'nova';
+   const chave = c ? `${c.id}:${recebeItens(c)?'form':'sem'}` : `nova:${todos.map(x => x.id).join(',')}`;   // V166: não redesenha (e não apaga o digitado) só porque a situação mudou
    if (chave !== chaveForm){
     chaveForm = chave;
-    box.innerHTML = !c ? formNova() : `<div id="rom-trocar"></div><div id="rom-cab"></div>${recebeItens(c)?formItem():''}
+    box.innerHTML = !c ? minimizadasHtml(null) + formNova(todos.length > 0) : `<div id="rom-trocar"></div><div id="rom-cab"></div>${recebeItens(c)?formItem():''}
      <div id="rom-importado"></div><div id="rom-esperado"></div><div id="rom-itens"></div>
      <div class="rom-acoes"><button id="rom-finalizar" class="primary" type="button">Finalizar no Procfit (Ctrl+G)</button>
      <button id="rom-retomar" class="btn-outline" type="button" hidden>Retomar</button>
      <button id="rom-bloqueio" class="btn-outline" type="button" data-icon-keep-label>Conferir no PC</button>
+     <button id="rom-minimizar" class="btn-outline" type="button" title="Guarda este romaneio nas minimizadas para começar ou abrir outro (os bipes continuam guardados).">Minimizar</button>
      <button id="rom-cancelar" class="btn-outline danger" type="button">Cancelar conferência</button></div>
      <details class="rom-proximo"><summary><strong>＋ Próximo romaneio</strong> · entra na fila e já dá para bipar</summary>${formNova(true)}</details>`;
     ligarFormularios();
    }
    if (!c) return;
    $('#rom-trocar').innerHTML = todos.length > 1 ? `<div class="page-subnav rom-tabs rom-trocar" role="tablist">${todos.map(x =>
-    `<button type="button" class="btn-outline" data-rom-sel-conf="${H(x.id)}" aria-pressed="${x.id === c.id}">${H(x.romaneio)} · ${H((SITUACAO[x.situacao] || [x.situacao])[0])}</button>`).join('')}</div>` : '';
+    `<button type="button" class="btn-outline" data-rom-sel-conf="${H(x.id)}" aria-pressed="${x.id === c.id}">${H(x.romaneio)} · ${H((SITUACAO[x.situacao] || [x.situacao])[0])}${x.minha ? '' : x.criado_por_nome ? ` · ${H(x.criado_por_nome)}` : ''}</button>`).join('')}</div>` : '';
    const [txt, cor] = SITUACAO[c.situacao] || [c.situacao,''];
    const anterior = dados?.ativa && dados.ativa.id !== c.id ? dados.ativa.romaneio : null;
    const edicao = !!c.editar_procfit;
@@ -854,6 +862,8 @@ export function telaRomaneios(ctx, ...args) {
    const ret = e.target.closest('[data-rom-retirar]'), ree = e.target.closest('[data-rom-reenviar]'), c = selecionada();
    const sel = e.target.closest('[data-rom-sel-conf]'), conf = e.target.closest('[data-rom-conferidos]');
    if (sel){ selId = sel.dataset.romSelConf; return desenharAtiva(); }
+   if (e.target.closest('#rom-minimizar') && c){ selId = 'nenhuma'; sessionStorage.setItem('rom-selecionada', 'nenhuma');   // V166
+    toast(`Romaneio ${c.romaneio} minimizado: os bipes continuam guardados.`); return desenharAtiva(); }
    if (conf){ mostrarConferidos = !mostrarConferidos; return desenharAtiva(); }
    if (e.target.closest('[data-rom-bipagens]')){ mostrarBipagens = !mostrarBipagens; return desenharAtiva(); }
    if (ret){

@@ -638,7 +638,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
  }
 
  if (pathname === '/romaneios' && req.method === 'GET'){
-  const cols ='id,romaneio,volumes,situacao,procfit_conferencia,mensagem,esperado,esperado_em,criado_em,finalizar_pedido_em,finalizado_em,importado,importado_em,importado_arquivo,nota_id';
+  const cols ='id,romaneio,volumes,situacao,procfit_conferencia,mensagem,esperado,esperado_em,criado_em,criado_por,finalizar_pedido_em,finalizado_em,importado,importado_em,importado_arquivo,nota_id';
   const buscar = select => rows('romaneio_conferencias', { loja_id:`eq.${loja}`, limpo_em:'is.null', order:'criado_em.desc', select }, 1000, 2);
   const [lista, agente, notas] = await Promise.all([
    // V128: editar_procfit/editado_em vêm da SQL 057; sem ela a aba continua funcionando (sem o Editar).
@@ -666,7 +666,11 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   const resumo = c => ({ importado_itens:Array.isArray(c.importado) ? c.importado.length : 0,
    com_validade:validades(c).length, validade_mais_proxima:validades(c)[0] || null,
    importado_unidades:Array.isArray(c.importado) ? c.importado.reduce((s, x) => s + Number(x.quantidade || 0), 0) : 0 });
-  return { sucesso:true, agente:estadoAgente(agente), ativa:ativa ? { ...ativa, importado:importadoAtiva, itens } : null, fila,
+  // V166: conferências simultâneas — cada login abre a sua (as outras ficam minimizadas). Nome de quem começou cada uma.
+  const ids = [...new Set([ativa, ...fila].filter(Boolean).map(c => c.criado_por).filter(x => /^[a-f\d-]{36}$/i.test(String(x || ''))))];
+  const nomes = new Map(ids.length ? (await rows('usuarios', { id:`in.(${ids.join(',')})`, select:'id,nome' }, 50, 1).catch(() => [])).map(u => [u.id, u.nome]) : []);
+  const quem = c => c && { ...c, criado_por_nome:nomes.get(c.criado_por) || null, minha:c.criado_por === actor.id };
+  return { sucesso:true, agente:estadoAgente(agente), ativa:ativa ? quem({ ...ativa, importado:importadoAtiva, itens }) : null, fila:fila.map(quem),
    notas:notas.filter(n => NOTA_ATIVAS.includes(n.situacao) || n.situacao === 'lancada' || Date.now() - Date.parse(n.criado_em) < 86400000),
    pendentes:lista.filter(c => c.situacao === 'pendente').map(c => ({ id:c.id, romaneio:c.romaneio, situacao:c.situacao,
     importado_em:c.importado_em, criado_em:c.criado_em, ...resumo(c),
