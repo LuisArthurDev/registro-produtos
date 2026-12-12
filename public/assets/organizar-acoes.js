@@ -73,12 +73,30 @@ function organizarCelula(td) {
   td.dataset.acoesOrganizadas = '1';
 }
 
+/* V158 — Barra de ações em lote (.panel-actions: Mapa de Validade, Estoque, Produtos EAN).
+ * Ficam à vista só a seleção (caixa "Selecionar todos", "Selecionar todos filtrados", "Limpar seleção",
+ * contador) e o botão principal; as ações sobre os selecionados vão para "Ações em lote ▾".
+ * São os MESMOS botões (ids e ouvintes), apenas dentro do menu, ainda dentro da mesma barra. */
+const EH_SELECAO = el => /(^|-)(un)?select(-|$)/.test(el.id || '');
+function organizarLote(barra) {
+  if (barra.dataset.acoesOrganizadas === '1') return;
+  const acoes = [...barra.children].filter(el => el.matches(ACAO) && !el.matches('.primary,[data-acao-principal]') && !EH_SELECAO(el));
+  barra.dataset.acoesOrganizadas = '1';
+  if (acoes.length < 2) return;
+  barra.classList.add('panel-actions--lote');
+  const menu = criarMenu('lote', 'Ações em lote ▾', 'Abrir ações para os itens selecionados');
+  moverParaMenu(menu, acoes.map(el => [el]));
+  const principal = barra.querySelector(':scope > .primary,:scope > [data-acao-principal]');
+  if (principal) barra.insertBefore(menu, principal); else barra.append(menu);
+}
+
 const ABERTOS = 'details.queima-actions-menu[open]';
 function fecharTodos(doc, exceto) { doc.querySelectorAll(ABERTOS).forEach(m => { if (m !== exceto) m.open = false; }); }
 
 export function organizarAcoes(raiz = document) {
   for (const barra of raiz.querySelectorAll('#content .page-head > .toolbar')) organizarBarra(barra);
   for (const td of raiz.querySelectorAll('#content table td')) organizarCelula(td);
+  for (const barra of raiz.querySelectorAll('#content .panel-actions')) organizarLote(barra);
 }
 
 export function instalarOrganizacaoDeAcoes(doc = globalThis.document) {

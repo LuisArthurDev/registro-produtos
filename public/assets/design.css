@@ -218,6 +218,24 @@ td .second{color:var(--muted)}
 .acoes-menu .queima-actions-dropdown :is(button,a):hover{background:#ffffff0d!important}
 .acoes-menu--topo.queima-actions-menu summary{border-radius:var(--r)!important;background:var(--panel2)!important;border:1px solid var(--line)!important;min-height:42px!important;font-weight:600!important}
 
+/* Barra de ações em lote: seleção à vista + "Ações em lote ▾" */
+.panel-actions--lote{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;padding:10px 12px;margin:4px 0 14px;background:#0c1424;border:1px solid var(--line-soft);border-radius:var(--r)}
+.panel-actions--lote>.toolbar-checkbox{margin-right:4px;font-weight:550;color:var(--text-2)}
+.panel-actions--lote>button{min-height:38px}
+.acoes-menu--lote.queima-actions-menu{display:inline-block;position:relative;width:auto;margin:0}
+.acoes-menu--lote.queima-actions-menu summary{display:inline-flex;align-items:center;justify-content:center;width:auto!important;height:auto!important;min-height:38px!important;padding:0 14px!important;font-size:13.5px!important;font-weight:650!important;color:var(--accent)!important;background:var(--accent-soft)!important;border:1px solid var(--accent-line)!important;border-radius:var(--r)!important;white-space:nowrap;cursor:pointer}
+.acoes-menu--lote.queima-actions-menu summary:hover{background:#3fd8c82e!important}
+.acoes-menu--lote .queima-actions-dropdown{min-width:270px}
+.acoes-menu--lote .queima-actions-dropdown :is(button):disabled{opacity:.45}
+@media(max-width:600px){
+  .panel-actions--lote{display:grid;grid-template-columns:auto minmax(0,1fr)}
+  .panel-actions--lote>*{min-width:0}
+  .panel-actions--lote>button.icon-action--labeled{width:100%!important;max-width:none!important;min-width:0!important;justify-content:center!important;white-space:normal!important}
+  .panel-actions--lote>.toolbar-checkbox,.panel-actions--lote>.acoes-menu--lote,.panel-actions--lote>.primary,.panel-actions--lote>span{grid-column:1/-1}
+  .acoes-menu--lote.queima-actions-menu,.acoes-menu--lote.queima-actions-menu summary{width:100%!important}
+  .acoes-menu--lote .queima-actions-dropdown{left:0;right:0;min-width:0}
+}
+
 /* ---------- Diálogos ---------- */
 .dialog{background:#121c2f;border:1px solid var(--line);border-radius:var(--r-xl);box-shadow:var(--shadow-lg)}
 .dialog::backdrop{background:#03070fcc;backdrop-filter:blur(4px)}
