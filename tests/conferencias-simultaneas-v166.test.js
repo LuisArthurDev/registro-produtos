@@ -67,3 +67,11 @@ test('V166: Retiradas finalizam em segundo plano (a tela fica livre para o próx
  assert.match(rom, /if \(botao\.id === 'rom-finalizar'\)\{ selId = null;/);
  assert.match(rom, /desenharSegundoPlano\(\); desenharAtiva\(\);/);
 });
+
+test('V166: Retirada com campo Qtd (padrão 1; cada bipe soma a Qtd e ela volta para 1)', () => {
+ const rom = ler('public/assets/telas/romaneios.js');
+ assert.match(rom, /<input name="qtd" type="number" inputmode="numeric" min="1" max="9999" step="1" value="1"/);
+ assert.match(rom, /const q = qtdBipe\(\); qtdVolta\(\);/);
+ assert.match(rom, /montagem\.n \+= q;/);
+ assert.match(rom, /g\.n \+= q; salvarGuardados/);
+});

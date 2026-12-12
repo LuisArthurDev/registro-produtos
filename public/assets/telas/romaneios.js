@@ -220,7 +220,9 @@ export function telaRomaneios(ctx, ...args) {
     l = guardadosDe(id).filter(x => x.codigo !== g.codigo); salvarGuardados(id, l);
    }
   }
+  // V166: Qtd (padrão 1): cada bipe soma a Qtd informada (2, 3, 10, 20…) e ela volta para 1 depois do bipe.
   const formItem = () => `<form id="rom-item" class="rom-form rom-form-item" autocomplete="off">
+   <label class="rom-field rom-qtd">Qtd<input name="qtd" type="number" inputmode="numeric" min="1" max="9999" step="1" value="1" title="Quantas unidades cada bipe soma (volta para 1 depois do bipe)"></label>
    <label class="rom-field rom-codigo">Código (EAN, cód. interno ou etiqueta L…)<span class="input-with-button"><input name="codigo" inputmode="text" maxlength="20" placeholder="Bipe aqui"><button type="button" class="btn-outline" id="rom-scan" title="Ler pela câmera" aria-label="Ler pela câmera">📷</button></span></label>
    <button class="primary rom-submit" type="submit" id="rom-lancar" disabled>Lançar produto</button>
    <label class="rom-full rom-rapida"><input type="checkbox" name="rapida"${bipagemRapida() ? ' checked' : ''}> <strong>Bipagem rápida</strong> <small class="footer-hint">— sem o modal de Lote: guarda os bipes (somando o mesmo produto) e envia tudo de uma vez</small></label>
@@ -741,7 +743,14 @@ export function telaRomaneios(ctx, ...args) {
     ocupado = false; await carregar(); };
    const item = document.querySelector('#rom-item');
    if (!item) return;
-   const codigo = item.elements.codigo;
+   const codigo = item.elements.codigo, qtdCampo = item.elements.qtd;
+   // V166: quantidade do próximo bipe (1 a 9999); depois do bipe volta para 1.
+   const qtdBipe = () => { const q = Math.round(Number(qtdCampo?.value)); return Number.isFinite(q) && q >= 1 ? Math.min(q, 9999) : 1; };
+   const qtdVolta = () => { if (qtdCampo) qtdCampo.value = '1'; };
+   if (qtdCampo){
+    qtdCampo.addEventListener('focus', () => qtdCampo.select());
+    qtdCampo.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); codigo.focus(); } });   // Enter: volta ao código
+   }
    const montagem = { codigo:'', n:0, info:null };            // V141: bipes do mesmo produto ainda não lançados
    const produtoTxt = (t, aviso=false) => { const p = $('#rom-produto'); if (p){ p.textContent = t; p.classList.toggle('danger-text', !!aviso); } };
    function desenharMontagem(){
@@ -752,7 +761,7 @@ export function telaRomaneios(ctx, ...args) {
     box.hidden = !montagem.n;
     box.innerHTML = montagem.n ? `<div class="notice${montagem.info?.aviso ? ' warn' : ''}"><strong>${H(montagem.codigo)}</strong> · ${H(montagem.info?.texto || (montagem.info === null ? 'consultando…' : 'sem cadastro no site'))}
      · <strong>${montagem.n} unidade(s)</strong> <button type="button" class="action-link danger-text" data-rom-limpar-bipes>Limpar</button>
-     <br><small class="footer-hint">Bipe o mesmo produto de novo para somar. Outro código só depois de lançar este.</small></div>` : '';
+     <br><small class="footer-hint">Bipe o mesmo produto de novo para somar (cada bipe soma a Qtd). Outro código só depois de lançar este.</small></div>` : '';
    }
    async function enviarItem(cod, quantidade, lote){
     const r = await request('/romaneios/itens',{method:'POST',body:{conferencia_id:selecionada().id,codigo:cod,quantidade,lote:lote || null}});
@@ -763,10 +772,11 @@ export function telaRomaneios(ctx, ...args) {
    async function bipar(raw){
     const cod = String(raw || '').trim().toUpperCase(); codigo.value = '';
     if (!cod) return;
+    const q = qtdBipe(); qtdVolta();
     if (modoDoCodigo(cod) === 'F1'){
      // Etiqueta L: vai direto (o Procfit preenche produto e lote na F1), mas não no meio de outro produto.
      if (montagem.n){ toast(`Lance o produto ${montagem.codigo} (${montagem.n} un.) antes de bipar a etiqueta.`, true); return; }
-     produtoTxt(`${cod} · etiqueta (o Procfit identifica o produto)`);
+     produtoTxt(`${cod} · etiqueta (o Procfit identifica o produto)${q > 1 ? ' — a etiqueta L conta 1 unidade' : ''}`);
      try { await enviarItem(cod, 1, null); } catch (err) { toast(err.message, true); }
      return;
     }
@@ -775,7 +785,7 @@ export function telaRomaneios(ctx, ...args) {
      const id = selecionada().id, l = guardadosDe(id);
      let g = l.find(x => x.codigo === cod);
      if (!g){ g = { codigo:cod, n:0, texto:'', aviso:false }; l.push(g); }
-     g.n++; salvarGuardados(id, l); produtoTxt(`${cod} guardado (${g.n} un.)`); desenharGuardados();
+     g.n += q; salvarGuardados(id, l); produtoTxt(`${cod} guardado (${g.n} un.)`); desenharGuardados();
      descrever(cod).then(info => {
       const l2 = guardadosDe(id), g2 = l2.find(x => x.codigo === cod); if (!g2 || !info) return;
       g2.texto = info.texto || ''; g2.aviso = !!info.aviso; salvarGuardados(id, l2); desenharGuardados();
@@ -787,7 +797,7 @@ export function telaRomaneios(ctx, ...args) {
     if (!montagem.n){ montagem.codigo = cod; montagem.info = null;
      descrever(cod).then(info => { if (montagem.codigo === cod){ montagem.info = info || { texto:'' }; desenharMontagem(); } })
       .catch(() => { if (montagem.codigo === cod){ montagem.info = { texto:'' }; desenharMontagem(); } }); }
-    montagem.n++; produtoTxt(''); desenharMontagem();
+    montagem.n += q; produtoTxt(''); desenharMontagem();
    }
    const limparMontagem = () => { montagem.codigo = ''; montagem.n = 0; montagem.info = null; desenharMontagem(); };
    const rapida = item.elements.rapida;

@@ -11,7 +11,7 @@ test('V142: check "Bipagem rápida" salvo no aparelho', () => {
 });
 
 test('V143: bipagem rápida guarda os bipes (somando o mesmo código) e envia tudo de uma vez, uma linha por produto', () => {
- assert.match(t, /rapida\.checked && !montagem\.n\)\{[\s\S]*?g\.n\+\+; salvarGuardados\(id, l\)/);
+ assert.match(t, /rapida\.checked && !montagem\.n\)\{[\s\S]*?g\.n \+= q; salvarGuardados\(id, l\)/);   // V166: soma a Qtd
  assert.match(t, /async function enviarGuardados\(id\)[\s\S]*?quantidade:g\.n,lote:null/);
  assert.match(t, /data-rom-enviar-guardados/);
  // Finalizar manda os guardados antes do pedido de finalização.
