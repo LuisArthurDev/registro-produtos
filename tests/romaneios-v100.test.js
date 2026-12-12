@@ -425,3 +425,33 @@ test('V160: tem-acao avisa o PC quando há conferência (para a busca) e não qu
   assert.equal(r.data.acao,false,JSON.stringify(r.data));
  }finally{e.close();}
 });
+
+// V161: invalidar romaneio pendente com observação; lista para e-mail; apagar.
+test('V161: invalidar exige observação e só vale para pendente; grava cancelada com INVALIDADO',async()=>{
+ const e=ambiente({ativa:conf('pendente',{procfit_conferencia:null,importado:null})});try{
+  const sem=await e.call('romaneios/invalidar','POST',{conferencia_id:CONF,observacao:' '});
+  assert.equal(sem.statusCode,422);
+  const r=await e.call('romaneios/invalidar','POST',{conferencia_id:CONF,observacao:'Chegou sem a caixa 2'});
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  const patch=e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').at(-1);
+  assert.equal(patch.q.get('situacao'),'in.(pendente)');assert.equal(patch.body.situacao,'cancelada');
+  assert.match(patch.body.mensagem,/^INVALIDADO:\{/);
+  assert.equal(JSON.parse(patch.body.mensagem.slice(11)).obs,'Chegou sem a caixa 2');
+ }finally{e.close();}
+ const e2=ambiente({ativa:conf('aberta')});try{
+  const r=await e2.call('romaneios/invalidar','POST',{conferencia_id:CONF,observacao:'Teste de invalidar'});
+  assert.equal(r.statusCode,409);
+ }finally{e2.close();}
+});
+test('V161: apagar invalidados filtra só os invalidados ainda na lista',async()=>{
+ const e=ambiente({ativa:conf('pendente')});try{
+  const r=await e.call('romaneios/invalidados/apagar','POST',{ids:[CONF]});
+  assert.equal(r.statusCode,200,r.data?.mensagem);
+  const patch=e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').at(-1);
+  assert.equal(patch.q.get('situacao'),'eq.cancelada');assert.equal(patch.q.get('mensagem'),'like.INVALIDADO*');
+  assert.equal(patch.q.get('limpo_em'),'is.null');assert.equal(patch.q.get('id'),`in.(${CONF})`);assert.ok(patch.body.limpo_em);
+  await e.call('romaneios/limpar','POST',{});
+  const lim=e.chamadas.filter(c=>c.table==='romaneio_conferencias'&&c.method==='PATCH').at(-1);
+  assert.equal(lim.q.get('or'),'(mensagem.is.null,mensagem.not.like.INVALIDADO*)');
+ }finally{e.close();}
+});

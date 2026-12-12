@@ -42,6 +42,19 @@ async function mudar(loja, conferenciaId, de, para){
  if (!r?.length) throw bad('A conferência mudou de situação. Atualize a tela.', 409);
  return r[0];
 }
+/* V161: romaneio INVALIDADO (pendente com problema, anotado na hora). Sem SQL nova: fica "cancelada" com a mensagem
+ * começando por INVALIDO e um JSON {obs, por, em}. Some do Histórico e do "Limpar"; Apagar (depois de mandar por
+ * e-mail) marca limpo_em. Enquanto estiver na lista, a importação não o traz de volta aos pendentes. */
+export const INVALIDO = 'INVALIDADO:';
+const SEM_INVALIDO = '(mensagem.is.null,mensagem.not.like.INVALIDADO*)';
+export const ehInvalidado = c => c?.situacao === 'cancelada' && String(c?.mensagem || '').startsWith(INVALIDO);
+export function dadosInvalidado(c){
+ let d = {};
+ try { d = JSON.parse(String(c.mensagem).slice(INVALIDO.length)) || {}; } catch { d = { obs:String(c.mensagem).slice(INVALIDO.length).trim() }; }
+ return { id:c.id, romaneio:c.romaneio, observacao:norm(d.obs), por:norm(d.por) || null, em:d.em || c.atualizado_em || null,
+  importado_itens:Array.isArray(c.importado) ? c.importado.length : 0,
+  importado_unidades:Array.isArray(c.importado) ? c.importado.reduce((s, x) => s + Number(x.quantidade || 0), 0) : 0 };
+}
 async function itensDe(conferenciaId){
  return rows('romaneio_itens', { conferencia_id:`eq.${conferenciaId}`, order:'seq.asc',
   select:'id,seq,modo,codigo,quantidade,lote,validade,codigo_interno,descricao,situacao,mensagem,criado_em,processado_em' }, 1000, 5);
@@ -172,9 +185,16 @@ async function importarRomaneios(actor, loja, body){
  for (let i = 0; i < numeros.length; i += 150)
   existentes.push(...await rows('romaneio_conferencias', { loja_id:`eq.${loja}`, romaneio:`in.(${numeros.slice(i, i + 150).join(',')})`,
    limpo_em:'is.null', situacao:'neq.cancelada', select:'id,romaneio,situacao' }, 1000, 2));
+ // V161: invalidados (ainda na lista) não voltam aos pendentes.
+ const invalidados = new Set();
+ for (let i = 0; i < numeros.length; i += 150)
+  for (const x of await rows('romaneio_conferencias', { loja_id:`eq.${loja}`, romaneio:`in.(${numeros.slice(i, i + 150).join(',')})`,
+   limpo_em:'is.null', situacao:'eq.cancelada', mensagem:'like.INVALIDADO*', select:'romaneio,situacao,mensagem' }, 1000, 2))
+   if (ehInvalidado(x)) invalidados.add(x.romaneio);
  const quando = agora(), novos = [];
  let atualizados = 0;
  for (const [romaneio, itens] of porNumero){
+  if (invalidados.has(romaneio)){ ignorados.push({ romaneio, motivo:'invalidado (apague-o da lista de invalidados para importar de novo)' }); continue; }
   const ja = existentes.filter(x => x.romaneio === romaneio);
   const pendente = ja.find(x => x.situacao === 'pendente');
   if (pendente){
@@ -629,7 +649,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   // V118: romaneios na fila (mais antigo primeiro), cada um com seus itens já bipados.
   const fila = await Promise.all(lista.filter(c => c.situacao === FILA).sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)))
    .map(async c => ({ ...c, importado:await comEans(c.importado), itens:await itensDe(c.id) })));
-  const feitas = lista.filter(c => !EM_ANDAMENTO.includes(c.situacao) && c.situacao !== 'pendente');
+  const feitas = lista.filter(c => !EM_ANDAMENTO.includes(c.situacao) && c.situacao !== 'pendente' && !ehInvalidado(c));   // V161
   const contagem = await (async () => {
    const ids = feitas.map(c => c.id);
    if (!ids.length) return {};
@@ -651,6 +671,7 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
     .sort((a, b) => (a.validade_mais_proxima ? 0 : 1) - (b.validade_mais_proxima ? 0 : 1)
      || String(a.validade_mais_proxima || '').localeCompare(String(b.validade_mais_proxima || ''))),
    conferencias:feitas.map(c => ({ ...c, esperado:undefined, importado:undefined, ...resumo(c), unidades:contagem[c.id] || 0 })),
+   invalidados:lista.filter(ehInvalidado).map(dadosInvalidado).sort((a, b) => String(b.em || '').localeCompare(String(a.em || ''))),   // V161
    // V128: alterações de romaneio em andamento (aparecem num quadro próprio, como a nota).
    ajustes:lista.filter(c => ['pendente','alterando','alterado','erro'].includes(c.ajuste_situacao))
     .map(c => ({ id:c.id, romaneio:c.romaneio, situacao:c.ajuste_situacao, itens:c.ajuste || [], mensagem:c.ajuste_mensagem || null,
@@ -1013,10 +1034,36 @@ async function romaneiosUsuario2(req, actor, loja, pathname, body, query){
   // V105: {situacao:'cancelada'} limpa só os cancelados; sem situação, todos os feitos.
   const so = norm(body?.situacao);
   if (so && !FEITAS.includes(so) && so !== 'pendente') throw bad('Situação inválida para limpar.', 422);
-  const r = await db('romaneio_conferencias', { method:'PATCH', params:{ loja_id:`eq.${loja}`, situacao:so ? `eq.${so}` : `in.(${FEITAS.join(',')})`, limpo_em:'is.null' },
+  // V161: os invalidados têm botão próprio (Apagar), não saem com o "Limpar".
+  const r = await db('romaneio_conferencias', { method:'PATCH', params:{ loja_id:`eq.${loja}`, situacao:so ? `eq.${so}` : `in.(${FEITAS.join(',')})`, limpo_em:'is.null', or:SEM_INVALIDO },
    body:{ limpo_em:agora() }, prefer:'return=representation' });
   await audit(actor, 'romaneio_limpar', { quantidade:r?.length || 0, situacao:so || 'feitos' });
   return { sucesso:true, limpos:r?.length || 0 };
+ }
+
+ // V161: invalidar um romaneio pendente, com a observação do que aconteceu (fica numa lista para mandar por e-mail).
+ if (pathname === '/romaneios/invalidar' && req.method === 'POST'){
+  const obs = norm(body?.observacao);
+  if (obs.length < 3) throw bad('Escreva o que aconteceu com o romaneio (pelo menos 3 letras).', 422);
+  if (obs.length > 600) throw bad('Observação longa demais (até 600 caracteres).', 422);
+  const c = await conferencia(loja, body?.conferencia_id);
+  if (c.situacao !== 'pendente') throw bad('Só dá para invalidar um romaneio pendente.', 409);
+  const em = agora();
+  await mudar(loja, c.id, ['pendente'], { situacao:'cancelada',
+   mensagem:INVALIDO + JSON.stringify({ obs, por:norm(actor?.nome).slice(0, 80) || null, em }) });
+  await audit(actor, 'romaneio_invalidar', { romaneio:c.romaneio, observacao:obs });
+  return { sucesso:true };
+ }
+ // V161: apagar invalidados (depois de mandar por e-mail): ids = só esses; sem ids = todos.
+ if (pathname === '/romaneios/invalidados/apagar' && req.method === 'POST'){
+  const ids = Array.isArray(body?.ids) ? body.ids.map(x => id(x, 'Romaneio')) : null;
+  if (ids && !ids.length) throw bad('Escolha pelo menos um romaneio.', 422);
+  if (ids && ids.length > 500) throw bad('Romaneios demais de uma vez (máx. 500).', 422);
+  const r = await db('romaneio_conferencias', { method:'PATCH', prefer:'return=representation',
+   params:{ loja_id:`eq.${loja}`, situacao:'eq.cancelada', mensagem:'like.INVALIDADO*', limpo_em:'is.null', ...(ids ? { id:`in.(${ids.join(',')})` } : {}) },
+   body:{ limpo_em:agora() } });
+  await audit(actor, 'romaneio_invalidados_apagar', { quantidade:r?.length || 0 });
+  return { sucesso:true, apagados:r?.length || 0 };
  }
 
  if (pathname === '/romaneios/login' && req.method === 'POST'){        // V117: senha do Procfit pedida pelo programa do PC

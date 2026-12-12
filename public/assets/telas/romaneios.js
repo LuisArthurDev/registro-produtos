@@ -109,6 +109,16 @@ export function telaRomaneios(ctx, ...args) {
      <input id="rom-arquivo" type="file" accept=".xls,.ods" hidden>
      <button id="rom-limpar-pendentes" class="btn-outline danger" type="button">Limpar pendentes</button></div></div>
    <div id="rom-import-previa"></div><div id="rom-pendentes"></div><div id="rom-pend-detalhe"></div></section>
+  <section class="card card-pad rom-card" id="rom-inval-card" hidden aria-labelledby="rom-inval-titulo">
+   <div class="rom-head"><div><h2 id="rom-inval-titulo">Romaneios invalidados</h2>
+     <p id="rom-inval-total" class="footer-hint"></p></div>
+    <div class="rom-head-actions">
+     <label class="rom-field rom-inval-email">E-mail para enviar<input id="rom-inval-para" type="email" inputmode="email" autocomplete="email" placeholder="nome@empresa.com.br"></label>
+     <button id="rom-inval-enviar" class="primary" type="button">Enviar por e-mail</button>
+     <button id="rom-inval-copiar" class="btn-outline" type="button">Copiar texto</button>
+     <button id="rom-inval-csv" class="btn-outline" type="button">Baixar planilha</button>
+     <button id="rom-inval-apagar" class="btn-outline danger" type="button">Apagar todos</button></div></div>
+   <div id="rom-inval-lista"></div></section>
   <section class="card card-pad rom-card">
    <div class="rom-head"><div><h2>Histórico</h2><p id="rom-total" class="footer-hint"></p></div>
     <div class="rom-head-actions"><button id="rom-limpar-cancelados" class="btn-outline" type="button">Limpar cancelados</button>
@@ -209,13 +219,19 @@ export function telaRomaneios(ctx, ...args) {
     l = guardadosDe(id).filter(x => x.codigo !== g.codigo); salvarGuardados(id, l);
    }
   }
-  const formItem = () => `<form id="rom-item" class="rom-form rom-form-item" autocomplete="off">
-   <label class="rom-field rom-codigo">Código (EAN, cód. interno ou etiqueta L…)<span class="input-with-button"><input name="codigo" inputmode="text" maxlength="20" placeholder="Bipe aqui"><button type="button" class="btn-outline" id="rom-scan" title="Ler pela câmera" aria-label="Ler pela câmera">📷</button></span></label>
-   <button class="primary rom-submit" type="submit" id="rom-lancar" disabled>Lançar produto</button>
-   <label class="rom-full rom-rapida"><input type="checkbox" name="rapida"${bipagemRapida() ? ' checked' : ''}> <strong>Bipagem rápida</strong> <small class="footer-hint">— sem o modal de Lote: guarda os bipes (somando o mesmo produto) e envia tudo de uma vez</small></label>
-   <div id="rom-guardados" class="rom-full" hidden></div>
-   <div id="rom-montagem" class="rom-full" hidden></div>
-   <p id="rom-produto" class="footer-hint rom-full"></p></form>`;
+  // V161: bipagem mais acessível no celular — câmera em botão grande com texto, campo grande, produto lido anunciado
+  // (aria-live), quantidade em destaque, botões com área de toque de 48 px e a Bipagem rápida como chave liga/desliga.
+  const formItem = () => `<form id="rom-item" class="rom-form rom-form-item rom-bipar" autocomplete="off" aria-label="Bipar produtos do romaneio">
+   <button type="button" class="primary rom-scan-grande rom-full" id="rom-scan"><span aria-hidden="true">📷</span> Ler código pela câmera</button>
+   <label class="rom-field rom-codigo rom-full">Ou digite / use o leitor (EAN, código interno ou etiqueta L…)
+    <input name="codigo" inputmode="text" maxlength="20" placeholder="Bipe ou digite aqui" enterkeyhint="done" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-describedby="rom-produto"></label>
+   <p id="rom-produto" class="rom-full rom-produto" role="status" aria-live="polite"></p>
+   <div id="rom-montagem" class="rom-full" hidden aria-live="polite"></div>
+   <button class="primary rom-submit rom-full" type="submit" id="rom-lancar" disabled>Lançar produto</button>
+   <label class="rom-full rom-rapida rom-chave"><input type="checkbox" name="rapida" role="switch"${bipagemRapida() ? ' checked' : ''}>
+    <span class="rom-chave-trilho" aria-hidden="true"></span>
+    <span><strong>Bipagem rápida</strong><small>Sem o modal de Lote: guarda os bipes (somando o mesmo produto) e envia tudo de uma vez.</small></span></label>
+   <div id="rom-guardados" class="rom-full" hidden aria-live="polite"></div></form>`;
 
   // V118: o romaneio no Procfit (ativa) + os da fila. O celular bipa no escolhido; o padrão é o mais novo.
   let selId = null, mostrarConferidos = false, mostrarBipagens = false;
@@ -515,8 +531,100 @@ export function telaRomaneios(ctx, ...args) {
       <input name="volumes" type="number" inputmode="numeric" min="1" max="9999" step="1" required value="1" placeholder="Volumes" aria-label="Volumes do romaneio ${H(p.romaneio)}"${trava}>
       <button class="primary" type="submit"${trava}>Conferir</button></form></td>
      <td class="row-actions"><button type="button" class="action-link" data-rom-pend-ver="${H(p.id)}">Ver itens</button>
+      <button type="button" class="action-link danger-text" data-rom-pend-invalidar="${H(p.id)}" data-romaneio="${H(p.romaneio)}">Invalidar</button>
       <button type="button" class="action-link danger-text" data-rom-pend-cancelar="${H(p.id)}" data-romaneio="${H(p.romaneio)}">Cancelar</button></td></tr>`)) + pager);
   }
+
+  // ------------------------------------------------ V161: romaneios invalidados
+  /** Janela "Invalidar romaneio": a observação do que aconteceu é obrigatória. */
+  function modalInvalidar(confId, romaneio){
+   let d = document.querySelector('#rom-inval-dialog');
+   if (!d){
+    d = document.createElement('dialog'); d.id = 'rom-inval-dialog'; d.className = 'dialog rom-modal';
+    d.setAttribute('aria-labelledby', 'rom-inval-dialog-titulo'); document.body.append(d);
+   }
+   d.innerHTML = `<form method="dialog" class="form-grid" autocomplete="off">
+    <div class="modal-head"><strong id="rom-inval-dialog-titulo">Invalidar o romaneio ${H(romaneio)}</strong></div>
+    <p class="footer-hint">Ele sai dos pendentes e vai para a lista de invalidados, com a sua observação, para mandar por e-mail depois.</p>
+    <label class="rom-field">O que aconteceu? <small class="footer-hint">(obrigatório)</small>
+     <textarea name="observacao" rows="4" maxlength="600" required minlength="3" placeholder="Ex.: chegou sem os produtos da caixa 2; produto trocado; romaneio não é desta loja…"></textarea></label>
+    <p class="danger-text" data-rom-inval-erro role="alert" hidden></p>
+    <div class="form-actions"><button type="button" class="btn-outline" data-rom-inval-cancelar>Voltar</button>
+     <button type="submit" class="primary danger">Invalidar romaneio</button></div></form>`;
+   const f = d.querySelector('form'), erro = d.querySelector('[data-rom-inval-erro]');
+   d.querySelector('[data-rom-inval-cancelar]').onclick = () => d.close();
+   f.onsubmit = async e => { e.preventDefault();
+    const obs = f.elements.observacao.value.trim();
+    if (obs.length < 3){ erro.textContent = 'Escreva o que aconteceu (pelo menos 3 letras).'; erro.hidden = false; f.elements.observacao.focus(); return; }
+    const b = f.querySelector('[type=submit]'); b.disabled = true; erro.hidden = true;
+    try {
+     await request('/romaneios/invalidar',{method:'POST',body:{conferencia_id:confId, observacao:obs}});
+     d.close(); toast(`Romaneio ${romaneio} invalidado.`);
+     if (detalhePend === confId){ detalhePend = null; $('#rom-pend-detalhe').innerHTML = ''; }
+     assinaturaPend = ''; ocupado = false; await carregar();
+    } catch (err) { erro.textContent = err.message; erro.hidden = false; b.disabled = false; }
+   };
+   d.showModal(); f.elements.observacao.focus();
+  }
+
+  const CHAVE_EMAIL_INVAL = 'rom-invalidados-email';
+  const textoInvalidados = l => `Romaneios invalidados (${l.length}) — gerado em ${dtBR(new Date().toISOString())}\n\n` +
+   l.map((x, n) => `${n + 1}) Romaneio ${x.romaneio}${x.importado_itens ? ` (${x.importado_itens} produto(s), ${x.importado_unidades} unidade(s))` : ''}\n` +
+    `   Invalidado em ${x.em ? dtBR(x.em) : '—'}${x.por ? ` por ${x.por}` : ''}\n   O que aconteceu: ${x.observacao || '—'}`).join('\n\n');
+  let assinaturaInval = '';
+  function desenharInvalidados(){
+   const l = dados?.invalidados || [], card = $('#rom-inval-card');
+   const assinatura = JSON.stringify(l.map(x => [x.id, x.observacao]));
+   if (assinatura === assinaturaInval) return;
+   assinaturaInval = assinatura;
+   card.hidden = !l.length;
+   if (!l.length) return;
+   const para = $('#rom-inval-para');
+   if (!para.value){ try { para.value = localStorage.getItem(CHAVE_EMAIL_INVAL) || ''; } catch { /* sem storage */ } }
+   $('#rom-inval-total').textContent = `${l.length} romaneio(s) invalidado(s). Mande por e-mail e depois apague da lista.`;
+   $('#rom-inval-lista').innerHTML = table(['Romaneio','O que aconteceu','Invalidado em','Ações'], l.map(x => `<tr>
+    <td><strong>${H(x.romaneio)}</strong>${x.importado_itens ? `<br><small class="footer-hint">${H(x.importado_itens)} produto(s) · ${H(x.importado_unidades)} un.</small>` : ''}</td>
+    <td class="rom-inval-obs">${H(x.observacao || '—')}</td>
+    <td>${x.em ? dtBR(x.em) : '—'}${x.por ? `<br><small class="footer-hint">${H(x.por)}</small>` : ''}</td>
+    <td class="row-actions"><button type="button" class="action-link danger-text" data-rom-inval-apagar="${H(x.id)}" data-romaneio="${H(x.romaneio)}">Apagar</button></td></tr>`));
+  }
+  async function apagarInvalidados(ids, texto){
+   if (!await confirmDialog('Apagar invalidados', texto)) return;
+   try { const r = await request('/romaneios/invalidados/apagar',{method:'POST',body:ids ? { ids } : {}}); toast(`${r.apagados} romaneio(s) apagado(s) da lista de invalidados.`); }
+   catch (e) { toast(e.message, true); }
+   assinaturaInval = ''; ocupado = false; await carregar();
+  }
+  $('#rom-inval-para').addEventListener('change', e => { try { localStorage.setItem(CHAVE_EMAIL_INVAL, e.target.value.trim()); } catch { /* sem storage */ } });
+  $('#rom-inval-enviar').onclick = () => {
+   const l = dados?.invalidados || []; if (!l.length) return;
+   const para = $('#rom-inval-para').value.trim();
+   if (para && !$('#rom-inval-para').checkValidity()){ toast('O e-mail parece errado. Confira o endereço.', true); $('#rom-inval-para').focus(); return; }
+   const corpo = textoInvalidados(l);
+   if (corpo.length > 1800) toast('Lista grande: se o e-mail abrir cortado, use "Copiar texto" e cole no e-mail.');
+   location.href = `mailto:${encodeURIComponent(para)}?subject=${encodeURIComponent(`Romaneios invalidados (${l.length})`)}&body=${encodeURIComponent(corpo)}`;
+  };
+  $('#rom-inval-copiar').onclick = async () => {
+   const l = dados?.invalidados || []; if (!l.length) return;
+   try { await navigator.clipboard.writeText(textoInvalidados(l)); toast('Texto copiado: cole no e-mail.'); }
+   catch { toast('Não consegui copiar neste aparelho. Use "Enviar por e-mail" ou "Baixar planilha".', true); }
+  };
+  $('#rom-inval-csv').onclick = () => {
+   const l = dados?.invalidados || []; if (!l.length) return;
+   const cel = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+   const csv = '﻿' + [['Romaneio','O que aconteceu','Invalidado em','Por','Produtos','Unidades'].map(cel).join(';'),
+    ...l.map(x => [x.romaneio, x.observacao, x.em ? dtBR(x.em) : '', x.por || '', x.importado_itens || '', x.importado_unidades || ''].map(cel).join(';'))].join('\r\n');
+   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type:'text/csv;charset=utf-8' }));
+   a.download = `romaneios-invalidados-${new Date().toISOString().slice(0, 10)}.csv`; document.body.append(a); a.click();
+   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  };
+  $('#rom-inval-apagar').onclick = () => {
+   const l = dados?.invalidados || []; if (!l.length) return;
+   void apagarInvalidados(null, `Apagar os ${l.length} romaneio(s) invalidado(s) da lista? Faça isso depois de mandar o e-mail.`);
+  };
+  $('#rom-inval-lista').addEventListener('click', e => {
+   const b = e.target.closest('[data-rom-inval-apagar]'); if (!b) return;
+   void apagarInvalidados([b.dataset.romInvalApagar], `Apagar o romaneio ${b.dataset.romaneio} da lista de invalidados?`);
+  });
   async function verPendente(id){
    detalhePend = id; desenharPendentes();
    const { d, corpo:box } = abrirModal('Itens do romaneio', () => { detalhePend = null; try { desenharPendentes(); } catch {} });
@@ -531,7 +639,9 @@ export function telaRomaneios(ctx, ...args) {
 
   $('#rom-pendentes').addEventListener('click', async e => {
    const ver = e.target.closest('[data-rom-pend-ver]'), can = e.target.closest('[data-rom-pend-cancelar]');
+   const inv = e.target.closest('[data-rom-pend-invalidar]');
    if (ver) return verPendente(ver.dataset.romPendVer);
+   if (inv) return modalInvalidar(inv.dataset.romPendInvalidar, inv.dataset.romaneio);   // V161
    if (can){
     if (!await confirmDialog('Cancelar pendente', `Tirar o romaneio ${can.dataset.romaneio} dos pendentes? Ele não foi ao Procfit; vai para a aba Cancelados.`)) return;
     try { await request('/romaneios/cancelar',{method:'POST',body:{conferencia_id:can.dataset.romPendCancelar}}); toast('Pendente cancelado.'); } catch (err) { toast(err.message,true); }
@@ -598,7 +708,7 @@ export function telaRomaneios(ctx, ...args) {
     // V139: a resposta pode chegar depois de trocar de tela (atualização a cada 3 s): sem a tela, não desenha
     // (antes dava "Cannot set properties of null (setting 'innerHTML')").
     if (!document.querySelector('#rom-root')) return;
-    desenharAgente(); desenharLogin(); desenharAtiva(); desenharPendentes(); desenharNota(); desenharAjustes(); desenharLista(); }
+    desenharAgente(); desenharLogin(); desenharAtiva(); desenharPendentes(); desenharInvalidados(); desenharNota(); desenharAjustes(); desenharLista(); }
    catch (e) { if (document.querySelector('#rom-root')) toast(e.message, true); }
    finally { ocupado = false; }
   }
@@ -623,9 +733,12 @@ export function telaRomaneios(ctx, ...args) {
     b.hidden = !!item.elements.rapida?.checked && !montagem.n;   // V142: na rápida o bipe já lança (o botão só some se não houver bipes juntados)
     b.textContent = montagem.n ? `Lançar produto (${montagem.n})` : 'Lançar produto';
     box.hidden = !montagem.n;
-    box.innerHTML = montagem.n ? `<div class="notice${montagem.info?.aviso ? ' warn' : ''}"><strong>${H(montagem.codigo)}</strong> · ${H(montagem.info?.texto || (montagem.info === null ? 'consultando…' : 'sem cadastro no site'))}
-     · <strong>${montagem.n} unidade(s)</strong> <button type="button" class="action-link danger-text" data-rom-limpar-bipes>Limpar</button>
-     <br><small class="footer-hint">Bipe o mesmo produto de novo para somar. Outro código só depois de lançar este.</small></div>` : '';
+    box.innerHTML = montagem.n ? `<div class="notice rom-montagem-box${montagem.info?.aviso ? ' warn' : ''}">
+     <div class="rom-montagem-linha"><span class="rom-qtd-grande" aria-hidden="true">${montagem.n}</span>
+      <div class="rom-montagem-txt"><strong>${H(montagem.codigo)}</strong><span>${H(montagem.info?.texto || (montagem.info === null ? 'consultando…' : 'sem cadastro no site'))}</span>
+       <span class="sr-only">${montagem.n} unidade(s) bipada(s)</span></div>
+      <button type="button" class="btn-outline danger rom-btn-toque" data-rom-limpar-bipes aria-label="Limpar os ${montagem.n} bipe(s) de ${H(montagem.codigo)}">Limpar</button></div>
+     <small>Bipe o mesmo produto de novo para somar. Outro código só depois de lançar este.</small></div>` : '';
    }
    async function enviarItem(cod, quantidade, lote){
     const r = await request('/romaneios/itens',{method:'POST',body:{conferencia_id:selecionada().id,codigo:cod,quantidade,lote:lote || null}});
@@ -671,9 +784,10 @@ export function telaRomaneios(ctx, ...args) {
     const l = guardadosDe(c.id), un = l.reduce((s, x) => s + x.n, 0);
     box.hidden = !l.length;
     box.innerHTML = l.length ? `<div class="notice"><strong>Guardados (ainda não foram ao Procfit):</strong> ${l.length} produto(s) · ${un} unidade(s)
-     <ul class="rom-guardados-lista">${l.map(g => `<li${g.aviso ? ' class="danger-text"' : ''}><strong>${H(g.codigo)}</strong> · ${H(g.texto || 'consultando…')} · <strong>${g.n} un.</strong>
-      <button type="button" class="action-link danger-text" data-rom-tirar-guardado="${H(g.codigo)}">Tirar 1</button></li>`).join('')}</ul>
-     <button type="button" class="primary" data-rom-enviar-guardados>Enviar tudo ao Procfit (${l.length} produto(s), ${un} un.)</button>
+     <ul class="rom-guardados-lista">${l.map(g => `<li${g.aviso ? ' class="danger-text"' : ''}><span class="rom-qtd-media" aria-hidden="true">${g.n}</span>
+      <span class="rom-montagem-txt"><strong>${H(g.codigo)}</strong><span>${H(g.texto || 'consultando…')}</span><span class="sr-only">${g.n} unidade(s)</span></span>
+      <button type="button" class="btn-outline danger rom-btn-toque" data-rom-tirar-guardado="${H(g.codigo)}" aria-label="Tirar 1 unidade de ${H(g.codigo)}">Tirar 1</button></li>`).join('')}</ul>
+     <button type="button" class="primary rom-btn-largo" data-rom-enviar-guardados>Enviar tudo ao Procfit (${l.length} produto(s), ${un} un.)</button>
      <small class="footer-hint">Ao tocar em Finalizar, o que estiver guardado é enviado antes.</small></div>` : '';
    }
    item.addEventListener('click', async e => {
@@ -732,7 +846,7 @@ export function telaRomaneios(ctx, ...args) {
    d.innerHTML = `<form method="dialog" class="form-grid" autocomplete="off">
     <div class="modal-head"><strong id="rom-lote-titulo">Lançar produto</strong></div>
     <p><strong>${H(m.codigo)}</strong> · ${H(m.info?.texto || 'sem cadastro no site')}<br><strong>${H(m.n)} unidade(s)</strong></p>
-    <label class="rom-field">Lote <small class="footer-hint">(opcional)</small><input name="lote" maxlength="100" autocomplete="off"></label>
+    <label class="rom-field rom-lote-campo">Lote <small class="footer-hint">(opcional)</small><input name="lote" maxlength="100" autocomplete="off" enterkeyhint="done" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
     <p class="danger-text" data-rom-lote-erro hidden></p>
     <div class="form-actions"><button type="button" class="btn-outline" data-rom-lote-cancelar>Cancelar</button>
      <button type="submit" class="primary">Confirmar lançamento</button></div></form>`;
