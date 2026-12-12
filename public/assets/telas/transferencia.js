@@ -46,7 +46,16 @@ export function telaTransferencia(ctx){
   <dialog id="tr-importar" class="modal"><form method="dialog" class="card card-pad"><h2 id="tr-importar-titulo"></h2><div id="tr-importar-corpo"></div>
    <label>Importar os produtos no mapa<select id="tr-importar-aba"><option value="">Nenhum (só salvar no site)</option>
     ${Object.keys(ABA_NOME).map(a => `<option value="${H(a)}">${H(ABA_NOME[a])}</option>`).join('')}</select></label>
-   <div class="rom-head-actions"><button class="btn-outline" value="depois">Depois</button><button class="primary" value="importar">Confirmar</button></div></form></dialog></div>`;
+   <div class="rom-head-actions"><button class="btn-outline" value="depois">Depois</button><button class="primary" value="importar">Confirmar</button></div></form></dialog>
+  <dialog id="tr-etq" class="modal"><form method="dialog" class="card card-pad form-grid" autocomplete="off"><h2>Etiqueta de Lote e Validade</h2>
+   <p class="footer-hint" id="tr-etq-texto"></p>
+   <label id="tr-etq-ean-box">EAN do produto<input id="tr-etq-ean" inputmode="numeric" maxlength="14" placeholder="Bipe ou digite o EAN"></label>
+   <label>Lote<input id="tr-etq-lote" maxlength="30" placeholder="Lote do produto" autocapitalize="characters"></label>
+   <label>Validade (mês/ano)<input id="tr-etq-val" inputmode="numeric" maxlength="7" placeholder="MM/AAAA"></label>
+   <p class="danger-text" id="tr-etq-erro" hidden></p>
+   <div class="rom-head-actions"><button class="btn-outline" value="cancelar" formnovalidate>Cancelar</button><button class="primary" value="ok" id="tr-etq-ok">Fazer etiqueta</button></div></form></dialog>
+  <dialog id="tr-imp" class="modal"><form method="dialog" class="card card-pad"><h2>Confirmar impressão da etiqueta</h2><div id="tr-imp-corpo"></div>
+   <div class="rom-head-actions"><button class="btn-outline danger" value="cancelar">Não imprimir</button><button class="primary" value="ok">Imprimir</button></div></form></dialog></div>`;
 
  const tabelaDiverg = lista => table(['Produto','Descrição','No romaneio','Conferido','Divergência'],
   (lista || []).map(x => `<tr><td>${H(x.produto)}</td><td>${H(x.descricao || '')}</td><td>${H(x.qtde)}</td><td>${H(x.conf)}</td>
@@ -81,6 +90,59 @@ export function telaTransferencia(ctx){
    const aba = $('#tr-importar-aba').value || null;
    acao('/romaneios/transf/importar', { id:c.id, aba }, aba ? `Importando no mapa ${ABA_NOME[aba]}…` : 'Itens salvos no site (nenhum mapa).'); };
   d.showModal();
+ }
+
+ // V165: etiqueta de Lote e Validade. Romaneio que já teve etiqueta L: o EAN bipado depois pede lote e validade
+ // (MM/AAAA). Cancelar = o item não é enviado. O botão "Imprimir Etiqueta LV" abre o mesmo modal pedindo também o EAN.
+ const EAN_RE = /^\d{8,14}$/;
+ const temEtiquetaL = c => (c?.itens || []).some(i => ETIQUETA_L.test(i.codigo || '') && i.situacao !== 'cancelado');
+ const mascaraValidade = v => { const d = String(v || '').replace(/\D/g, '').slice(0, 6); return d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d; };
+ function validadeOk(v){
+  const m = String(v).match(/^(0[1-9]|1[0-2])\/(\d{4})$/); if (!m) return 'Digite a validade como MM/AAAA (mês e ano).';
+  const hoje = new Date(), ym = Number(m[2]) * 12 + Number(m[1]);
+  if (ym < hoje.getFullYear() * 12 + hoje.getMonth() + 1) return 'Validade vencida: confira o mês e o ano.';
+  return '';
+ }
+ function modalEtiqueta(ean){
+  return new Promise(ok => {
+   const d = $('#tr-etq'); if (d.open) return ok(null);
+   const pedeEan = !ean, campoEan = $('#tr-etq-ean'), lote = $('#tr-etq-lote'), val = $('#tr-etq-val'), erro = $('#tr-etq-erro');
+   $('#tr-etq-ean-box').hidden = !pedeEan; campoEan.value = ean || ''; lote.value = ''; val.value = ''; erro.hidden = true;
+   $('#tr-etq-texto').textContent = pedeEan ? 'O programa do PC faz a etiqueta no Procfit, pede para você confirmar a impressão e lança a etiqueta L na conferência.'
+    : `EAN ${ean}: este romaneio usa etiqueta L. Digite o lote e a validade; o programa do PC faz a etiqueta, pede para você confirmar a impressão e lança a etiqueta L. Cancelar = este item não é enviado.`;
+   val.oninput = () => { val.value = mascaraValidade(val.value); };
+   lote.oninput = () => { lote.value = lote.value.toUpperCase(); };
+   // ENTER do leitor/teclado num campo: vai para o próximo (não fecha o modal sem querer).
+   const prox = (de, para) => { de.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); para ? para.focus() : $('#tr-etq-ok').click(); } }; };
+   prox(campoEan, lote); prox(lote, val); prox(val, null);
+   $('#tr-etq-ok').onclick = e => {
+    const E = campoEan.value.trim(), L = lote.value.trim().toUpperCase(), V = val.value.trim();
+    const msg = !EAN_RE.test(E) ? 'Digite o EAN (8 a 14 números).' : !/^[A-Z0-9][A-Z0-9./ -]{0,29}$/.test(L) ? 'Digite o lote (letras, números, ponto, barra ou traço).' : validadeOk(V);
+    if (msg){ e.preventDefault(); erro.textContent = msg; erro.hidden = false; return; }
+   };
+   d.onclose = () => {
+    if (d.returnValue !== 'ok'){ toast(ean ? `${ean}: envio cancelado (sem etiqueta).` : 'Etiqueta cancelada.'); return ok(null); }
+    ok({ codigo:campoEan.value.trim(), lote:lote.value.trim().toUpperCase(), validade:val.value.trim() });
+   };
+   d.returnValue = ''; d.showModal(); (pedeEan ? campoEan : lote).focus();
+  });
+ }
+ // O PC abriu a janela Imprimir (impressora BALCAO) e espera a confirmação aqui.
+ const impVistas = new Set();
+ function modalImpressao(c){
+  const it = (c?.itens || []).find(i => i.impressao === 'aguardando' && i.situacao === 'pendente');
+  const d = $('#tr-imp'); if (!it || d.open || impVistas.has(it.id)) return;
+  impVistas.add(it.id);
+  $('#tr-imp-corpo').innerHTML = `<p>Etiqueta <strong>${H(it.etiqueta_num || '')}</strong> · EAN <strong>${H(it.codigo)}</strong>${it.descricao ? ` · ${H(it.descricao)}` : ''}<br>
+   Lote <strong>${H(it.lote || '')}</strong> · validade <strong>${H(it.validade || '')}</strong><br>Impressora: <strong>${H(it.impressora || 'BALCAO')}</strong></p>
+   <p class="footer-hint">Ao confirmar, o PC imprime e lança a etiqueta L na conferência. "Não imprimir" deixa a etiqueta gravada no Procfit e o item não é lançado.</p>`;
+  d.onclose = async () => {
+   try { await request('/romaneios/transf/impressao', { method:'POST', body:{ id:it.id, confirmar:d.returnValue === 'ok' } });
+    toast(d.returnValue === 'ok' ? 'Impressão confirmada: o PC está imprimindo.' : 'Impressão cancelada.'); }
+   catch (err) { toast(err.message, true); impVistas.delete(it.id); }
+   void carregar();
+  };
+  d.returnValue = ''; d.showModal();
  }
 
  function desenharAgente(){
@@ -234,6 +296,7 @@ export function telaTransferencia(ctx){
      <label>Código (EAN, cód. interno ou etiqueta L)<input id="tr-codigo" name="codigo" required inputmode="text" autocomplete="off" placeholder="Bipe ou digite"></label>
      <button id="tr-scan" class="btn-outline" type="button">Câmera</button>
      <button class="primary" type="submit">Enviar</button>
+     <button id="tr-etq-btn" class="btn-outline" type="button">Imprimir Etiqueta LV</button>
      <span class="footer-hint">Também dá para bipar no leitor do PC: o programa mostra a janelinha de bipes. A câmera reabre sozinha depois de cada leitura; para parar, feche a câmera.</span></form>
     <p id="tr-produto" class="footer-hint"></p>` : ''}
    ${lista.length ? `<h3>Itens do romaneio · ${feitos}/${total} unidade(s) bipada(s)${etiquetas ? ` · ${etiquetas} etiqueta(s) L esperando o Procfit dizer o produto` : ''}</h3>
@@ -244,13 +307,14 @@ export function telaTransferencia(ctx){
    <h3>Bipagens · ${itens.filter(i => i.situacao !== 'cancelado').length}</h3>
    ${table(['#','Código','Produto','Situação','Ações'], itens.slice().reverse().map(i => { const [t, k] = ITEM[i.situacao] || [i.situacao, ''];
     return `<tr><td>${H(i.seq)}</td><td>${H(i.codigo)}</td><td>${H(i.descricao || (i.codigo_interno ? `Cód. ${i.codigo_interno}` : ETIQUETA_L.test(i.codigo) ? 'Etiqueta (Procfit identifica)' : 'Sem cadastro no site'))}${ETIQUETA_L.test(i.codigo) && i.codigo_interno && i.descricao ? ` <small>(cód. ${H(i.codigo_interno)})</small>` : ''}</td>
-     <td>${pill(t, k)}${i.mensagem ? `<br><small>${H(i.mensagem)}</small>` : ''}</td>
+     <td>${pill(t, k)}${i.lote ? ` ${pill(i.impressao === 'aguardando' ? 'Confirmar impressão' : i.etiqueta ? `Etiqueta ${i.etiqueta}` : 'Etiqueta LV', i.impressao === 'aguardando' ? 'amber' : 'blue')}<br><small>Lote ${H(i.lote)} · val. ${H(i.validade || '')}</small>` : ''}${i.mensagem ? `<br><small>${H(i.mensagem)}</small>` : ''}</td>
      <td class="row-actions">${i.situacao === 'erro' ? `<button type="button" class="action-link" data-tr-reenviar="${H(i.id)}">Reenviar</button>` : ''}
       ${['pendente','erro'].includes(i.situacao) ? `<button type="button" class="action-link danger-text" data-tr-retirar="${H(i.id)}">Retirar</button>` : ''}</td></tr>`; }))}`;
   desenharGuardados();
   const cod = $('#tr-codigo');
   if (cod){ cod.value = valor; if (foco) cod.focus(); ligarItem(c); }
   if (c.situacao === 'importar') modalImportar(c);                    // abre sozinho uma vez
+  modalImpressao(c);                                                   // V165: o PC espera confirmar a impressão
  }
 
  // Descrição do EAN (cadastro do site) e aviso se não é do romaneio.
@@ -299,10 +363,11 @@ export function telaTransferencia(ctx){
  const lerGuard = id => { try { return JSON.parse(localStorage.getItem(chaveGuard(id)) || '[]'); } catch { return []; } };
  const gravarGuard = (id, l) => { try { if (l.length) localStorage.setItem(chaveGuard(id), JSON.stringify(l)); else localStorage.removeItem(chaveGuard(id)); } catch {} };
  const deRede = err => err?.name !== 'AbortError' && (!err?.code || err.code >= 500 || err.code === 429 || (err.code === 409 && /Muitos códigos/.test(err.message || '')));
- function guardarFalha(confId, codigo, err){
+ function guardarFalha(confId, codigo, err, lv = null){
   const auto = deRede(err);
   const motivo = err?.name === 'AbortError' ? 'O site não respondeu: pode ter entrado. Confira nas Bipagens antes de reenviar.' : String(err?.message || err);
-  gravarGuard(confId, [...lerGuard(confId), { uid:`${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, codigo, motivo, auto, em:new Date().toISOString() }]);
+  gravarGuard(confId, [...lerGuard(confId), { uid:`${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, codigo, motivo, auto, em:new Date().toISOString(),
+   ...(lv?.lote ? { lote:lv.lote, validade:lv.validade } : {}) }]);
   try { navigator.vibrate?.([250, 120, 250]); } catch {}
   toast(`${codigo} NÃO entrou: ${motivo}${auto ? ' Guardado no celular: reenvio sozinho.' : ''}`, true);
   desenharGuardados();
@@ -323,7 +388,7 @@ export function telaTransferencia(ctx){
   if (!x) return;
   reenviando = true;
   try {
-   await request('/romaneios/transf/itens',{method:'POST',body:{conferencia_id:c.id, codigo:x.codigo}});
+   await request('/romaneios/transf/itens',{method:'POST',body:{conferencia_id:c.id, codigo:x.codigo, ...(x.lote ? { lote:x.lote, validade:x.validade } : {})}});
    gravarGuard(c.id, lerGuard(c.id).filter(i => i.uid !== x.uid));
    toast(`${x.codigo} reenviado ao Procfit.`);
    if (!uidForcado) setTimeout(() => void reenviarGuardados(), 100);   // os outros guardados, em seguida
@@ -340,12 +405,24 @@ export function telaTransferencia(ctx){
   // era ignorado (o navegador não envia formulário com o botão desligado) e o código ficava no campo, e a tela
   // redesenhada a cada 3 s devolvia ao campo o código que estava sendo enviado (bipe duplicado no ENTER seguinte).
   // Agora o código sai do campo na hora do ENTER e entra numa fila enviada um por vez, na ordem.
-  f.onsubmit = e => { e.preventDefault();
+  f.onsubmit = async e => { e.preventDefault();
    const campo = f.elements.codigo, codigo = campo.value.trim().toUpperCase();
    campo.value = '';
    if (!codigo) return;
+   // V165: romaneio com etiqueta L + EAN = etiqueta de Lote e Validade (modal); cancelado = não envia.
+   if (EAN_RE.test(codigo) && temEtiquetaL(dados?.ativa)){
+    const lv = await modalEtiqueta(codigo);
+    if (lv) { filaBipes.push({ confId:c.id, codigo, lote:lv.lote, validade:lv.validade }); void enviarFilaBipes(); }
+    if (!cameraViva) $('#tr-codigo')?.focus();
+    return;
+   }
    filaBipes.push({ confId:c.id, codigo }); void enviarFilaBipes();
    if (!cameraViva) campo.focus();
+  };
+  const be = $('#tr-etq-btn');
+  if (be) be.onclick = async () => {
+   const lv = await modalEtiqueta('');
+   if (lv) { filaBipes.push({ confId:c.id, codigo:lv.codigo, lote:lv.lote, validade:lv.validade }); void enviarFilaBipes(); }
   };
  }
  const filaBipes = []; let enviandoBipes = false;
@@ -355,9 +432,9 @@ export function telaTransferencia(ctx){
    while (filaBipes.length){
     const x = filaBipes.shift();
     try {
-     const r = await request('/romaneios/transf/itens',{method:'POST',body:{conferencia_id:x.confId, codigo:x.codigo}});
-     toast(r.na_lista === false ? `${x.codigo}: enviado ao Procfit — atenção: este produto NÃO está na lista do romaneio.` : r.etiqueta ? 'Etiqueta enviada ao Procfit.' : 'Código enviado ao Procfit.', r.na_lista === false);
-    } catch (err) { guardarFalha(x.confId, x.codigo, err); }
+     const r = await request('/romaneios/transf/itens',{method:'POST',body:{conferencia_id:x.confId, codigo:x.codigo, ...(x.lote ? { lote:x.lote, validade:x.validade } : {})}});
+     toast(r.com_etiqueta ? `${x.codigo}: etiqueta pedida ao PC (lote ${x.lote}, validade ${x.validade}). Confirme a impressão quando aparecer.` : r.na_lista === false ? `${x.codigo}: enviado ao Procfit — atenção: este produto NÃO está na lista do romaneio.` : r.etiqueta ? 'Etiqueta enviada ao Procfit.' : 'Código enviado ao Procfit.', r.na_lista === false);
+    } catch (err) { guardarFalha(x.confId, x.codigo, err, x); }
    }
   } finally { enviandoBipes = false; }
   await carregar();

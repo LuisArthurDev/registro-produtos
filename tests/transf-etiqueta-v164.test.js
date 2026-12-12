@@ -73,7 +73,7 @@ test('V164: etiqueta com produto conta no X/Y da tela', () => {
 
 test('V164: leitor no campo — o código sai do campo no ENTER e vai numa fila (sem desligar o botão)', () => {
  const tela = readFileSync(new URL('../public/assets/telas/transferencia.js', import.meta.url), 'utf8');
- assert.match(tela, /campo\.value = '';\s*if \(!codigo\) return;\s*filaBipes\.push/);
+ assert.match(tela, /campo\.value = '';\s*if \(!codigo\) return;/); assert.match(tela, /filaBipes\.push\(\{ confId:c\.id, codigo \}\); void enviarFilaBipes\(\);/);
  assert.match(tela, /async function enviarFilaBipes\(\)/);
  const ligar = tela.slice(tela.indexOf('function ligarItem'), tela.indexOf('function desenharHistorico'));
  assert.doesNotMatch(ligar, /b\.disabled = true/);

@@ -91,8 +91,26 @@ async function mudar(loja, confId, de, para){
  if (!r?.length) throw bad('A conferência mudou de situação. Atualize a tela.', 409);
  return r[0];
 }
-const itensDe = confId => rows('transf_itens', { conferencia_id:`eq.${confId}`, order:'seq.asc',
- select:'id,seq,codigo,codigo_interno,descricao,situacao,mensagem,criado_em,processado_em' }, 3000, 5);
+const COLS_ITEM = 'id,seq,codigo,codigo_interno,descricao,situacao,mensagem,criado_em,processado_em';
+const COLS_ETQ = ',lote,validade,etiqueta_num,etiqueta,impressao,impressora';            // V165 (SQL 072)
+const semEtq = e => /lote|validade|etiqueta|impress/.test(String(e?.message || '')) && /column|schema cache|does not exist/i.test(String(e?.message || ''));
+const SQL072 = 'Rode a SQL 072 no Supabase (etiqueta de Lote e Validade).';
+const itensDe = async confId => {
+ try { return await rows('transf_itens', { conferencia_id:`eq.${confId}`, order:'seq.asc', select:COLS_ITEM + COLS_ETQ }, 3000, 5); }
+ catch (e) { if (!semEtq(e)) throw e; return rows('transf_itens', { conferencia_id:`eq.${confId}`, order:'seq.asc', select:COLS_ITEM }, 3000, 5); }
+};
+/** V165: lote e validade (MM/AAAA) digitados no site para a etiqueta; sem os dois = item comum. */
+export function loteValidade(lote, validade, hoje = new Date()){
+ const l = norm(lote).toUpperCase(), v = norm(validade);
+ if (!l && !v) return null;
+ if (!/^[A-Z0-9][A-Z0-9./ -]{0,29}$/.test(l)) throw bad('Lote inválido: use letras, números, ponto, barra ou traço (até 30).', 422);
+ const m = v.match(/^(0[1-9]|1[0-2])\/(\d{4})$/);
+ if (!m) throw bad('Validade inválida: digite o mês e o ano (MM/AAAA).', 422);
+ const ym = Number(m[2]) * 12 + Number(m[1]), atual = hoje.getFullYear() * 12 + hoje.getMonth() + 1;
+ if (ym < atual) throw bad('Validade vencida: confira o mês e o ano.', 422);
+ if (Number(m[2]) > hoje.getFullYear() + 15) throw bad('Validade muito distante: confira o ano.', 422);
+ return { lote:l, validade:v };
+}
 
 // ------------------------------------------------------------------ usuário (site)
 export async function transfUsuario(req, actor, pathname, body, query){
@@ -149,7 +167,18 @@ async function rotaUsuario(req, actor, loja, pathname, body, query){
   return { sucesso:true };
  }
  if (pathname === '/romaneios/transf/itens' && req.method === 'POST')
-  return gravarTransfItem(loja, await conf(loja, body.conferencia_id), body.codigo, actor.id);
+  return gravarTransfItem(loja, await conf(loja, body.conferencia_id), body.codigo, actor.id, loteValidade(body.lote, body.validade));
+ if (pathname === '/romaneios/transf/impressao' && req.method === 'POST'){   // V165: confirmar a impressão da etiqueta
+  const confirmar = body.confirmar === true;
+  let r;
+  try { r = await db('transf_itens', { method:'PATCH', prefer:'return=representation',
+   params:{ id:`eq.${id(body.id,'Item')}`, loja_id:`eq.${loja}`, impressao:'eq.aguardando' },
+   body:{ impressao:confirmar ? 'confirmada' : 'cancelada', impressao_em:agora() } }); }
+  catch (e) { if (semEtq(e)) throw bad(SQL072, 409); throw e; }
+  if (!r?.length) throw bad('Esta etiqueta não está esperando confirmação de impressão.', 409);
+  await audit(actor, confirmar ? 'transf_etiqueta_imprimir' : 'transf_etiqueta_cancelar', { item:r[0].id, etiqueta:r[0].etiqueta_num || null });
+  return { sucesso:true };
+ }
  if (pathname === '/romaneios/transf/itens' && req.method === 'DELETE'){
   const r = await db('transf_itens', { method:'PATCH', prefer:'return=representation',
    params:{ id:`eq.${id(body.id,'Item')}`, loja_id:`eq.${loja}`, situacao:'in.(pendente,erro)' }, body:{ situacao:'cancelado', processado_em:agora() } });
@@ -167,10 +196,11 @@ async function produtoPorInterno(ci){
 }
 
 /** Um código bipado (celular ou, V144, leitor do PC pelo conector — criadoPor null) vira uma linha (1 unidade). */
-export async function gravarTransfItem(loja, c, codigoBruto, criadoPor){
+export async function gravarTransfItem(loja, c, codigoBruto, criadoPor, lv = null){
   if (!['localizar','escolher','aberta','erro'].includes(c.situacao) || c.finalizar_pedido_em)
    throw bad('Esta conferência não recebe mais códigos.', 409);
   const { codigo, etiqueta, interno } = codigoTransf(codigoBruto);
+  if (lv && (etiqueta || interno)) throw bad('Lote e validade só valem para EAN (o PC faz a etiqueta pelo EAN).', 422);
   let produto = null;
   if (interno) produto = await produtoPorInterno(codigo);   // V140: código interno digitado
   else if (etiqueta){
@@ -187,10 +217,12 @@ export async function gravarTransfItem(loja, c, codigoBruto, criadoPor){
    const ultimo = await one('transf_itens', { conferencia_id:`eq.${c.id}`, select:'seq', order:'seq.desc' });
    try {
     const r = await db('transf_itens', { method:'POST', prefer:'return=representation', body:{ conferencia_id:c.id, loja_id:loja,
-     seq:(ultimo?.seq || 0) + 1, codigo, codigo_interno:ci || null, descricao:produto?.descricao || null, criado_por:criadoPor || null } });
+     seq:(ultimo?.seq || 0) + 1, codigo, codigo_interno:ci || null, descricao:produto?.descricao || null, criado_por:criadoPor || null,
+     ...(lv ? { lote:lv.lote, validade:lv.validade } : {}) } });
     const lista = Array.isArray(c.esperado) && c.esperado.length ? new Set(c.esperado.map(x => codInterno(x.produto))) : null;
-    return { sucesso:true, item:r[0], etiqueta, cadastrado:!!produto, na_lista:lista && ci ? lista.has(ci) : null };
+    return { sucesso:true, item:r[0], etiqueta, com_etiqueta:!!lv, cadastrado:!!produto, na_lista:lista && ci ? lista.has(ci) : null };
    } catch (e) {
+    if (semEtq(e)) throw bad(SQL072, 409);
     if (e.status !== 409) throw e;
     await new Promise(ok => setTimeout(ok, 20 + Math.random() * (40 + t * 40)));
    }
@@ -307,7 +339,7 @@ export function proximaTransf(c, itens){
 }
 function proximaTransfAcao(c, itens){
  const t = { id:c.id, romaneio:c.romaneio, recebimento:c.recebimento || null, procfit_conferencia:c.procfit_conferencia || null,
-  aba_especial:c.aba_especial || null,
+  aba_especial:c.aba_especial || null, loja:c.loja_id || null,   // V165: loja = Centro de Estoque da etiqueta
   // V144: 2+ Recebimentos no Follow Up: bipa no menor (sem romaneio), troca se o item não pertencer, grava no maior.
   recebimentos:(c.recebimentos || []).map(x => x.recebimento).filter(Boolean) };
  if (c.situacao === 'erro') return { acao:'nada', ativa:true, transf:true, pausado:true, mensagem:c.mensagem };
@@ -315,7 +347,9 @@ function proximaTransfAcao(c, itens){
  if (c.situacao === 'localizar') return { acao:'transf_abrir', ativa:true, transf:t };
  const pend = itens.filter(i => i.situacao === 'pendente').sort((a, b) => a.seq - b.seq)[0];
  // codigo_interno: se o Procfit recusar o EAN (ex.: "produto não está no romaneio"), o PC tenta pelo código interno.
- if (pend) return { acao:'transf_item', ativa:true, transf:t, item:{ id:pend.id, seq:pend.seq, codigo:pend.codigo, codigo_interno:pend.codigo_interno || null } };
+ // V165: com lote e validade o PC faz a etiqueta (Etiquetas de Lote Validade), imprime e lança a etiqueta L.
+ if (pend) return { acao:'transf_item', ativa:true, transf:t, item:{ id:pend.id, seq:pend.seq, codigo:pend.codigo, codigo_interno:pend.codigo_interno || null,
+  ...(pend.lote ? { lote:pend.lote, validade:pend.validade, etiqueta_num:pend.etiqueta_num || null, impressao:pend.impressao || null } : {}) } };
  // V153: código recusado pelo Procfit (Erro = pulado) não impede a finalização: ele fica de fora e o
  // Divergências Romaneio mostra a diferença.
  if (c.situacao === 'finalizando') return { acao:'transf_finalizar', ativa:true, transf:t };
@@ -451,12 +485,32 @@ export async function transfAgente(loja, pathname, body){
    mensagem:`O romaneio ${c.romaneio} já foi conferido no Procfit (conferência ${num}). Escolha em qual mapa importar os produtos, ou nenhum.` });
   return { sucesso:true };
  }
+ // V165: etiqueta de Lote e Validade — gravada no Procfit, esperando confirmar a impressão, impressa.
+ if (['etiqueta_gravada','imprimir','impressao_estado','impresso'].includes(etapa)){
+  const itemId = id(body.item_id, 'Item');
+  const alvo = { id:`eq.${itemId}`, conferencia_id:`eq.${c.id}` };
+  try {
+   if (etapa === 'impressao_estado'){
+    const it = await one('transf_itens', { ...alvo, select:'situacao,impressao' });
+    return { sucesso:true, situacao:it?.situacao || null, impressao:it?.impressao || null };
+   }
+   const num = norm(body.etiqueta_num).replace(/\D/g, '').slice(0, 20) || null;
+   const patch = etapa === 'etiqueta_gravada' ? { etiqueta_num:num, mensagem:`Etiqueta ${num} gravada no Procfit.` }
+    : etapa === 'imprimir' ? { impressao:'aguardando', impressao_em:agora(), impressora:norm(body.impressora).slice(0, 120) || null,
+       ...(num ? { etiqueta_num:num } : {}), mensagem:`Etiqueta ${num || ''} pronta: confirme a impressão no site.` }
+    : { impressao:'impressa', impressao_em:agora(), mensagem:'Etiqueta impressa: lançando a etiqueta L no Procfit.' };
+   await db('transf_itens', { method:'PATCH', params:{ ...alvo, situacao:'eq.pendente' }, body:patch });
+  } catch (e) { if (semEtq(e)) throw bad(SQL072, 409); throw e; }
+  return { sucesso:true };
+ }
  if (etapa === 'item'){
   const itemId = id(body.item_id, 'Item');
   const r = await db('transf_itens', { method:'PATCH', prefer:'return=representation',
    params:{ id:`eq.${itemId}`, conferencia_id:`eq.${c.id}`, situacao:'eq.pendente' },
    body:body.sucesso === true ? { situacao:'lancado', processado_em:agora(), mensagem,   // ex.: "lançado pelo código interno"
-     ...(norm(body.descricao) ? { descricao:norm(body.descricao).slice(0, 200) } : {}) }
+     ...(norm(body.descricao) ? { descricao:norm(body.descricao).slice(0, 200) } : {}),
+     ...(/^L\d{10}$/i.test(norm(body.etiqueta)) ? { etiqueta:norm(body.etiqueta).toUpperCase() } : {}),            // V165
+     ...(/^L\d{10}$/i.test(norm(body.etiqueta)) && codInterno(body.codigo_interno) ? { codigo_interno:codInterno(body.codigo_interno) } : {}) }
     : { situacao:'erro', processado_em:agora(), mensagem:mensagem || 'O Procfit não aceitou o código.' } });
   if (!r?.length) return { sucesso:true, ignorado:'o código mudou de situação (retirado no site?)' };
   // V164: etiqueta L lançada — o PC leu na F1-Coleta de qual produto ela é: a unidade passa a contar no produto

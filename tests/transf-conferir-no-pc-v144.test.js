@@ -42,8 +42,8 @@ test('V144: leitor do PC e janelinha também na Conferência de Transferência',
  const rom = readFileSync(new URL('../api/_lib/romaneios.js', import.meta.url), 'utf8');
  assert.match(rom, /'\/agente\/romaneios\/transf-bipe' && req\.method === 'POST'\) return transfBipe\(loja, body\?\.codigo\)/);
  assert.match(rom, /if \(!c\) return \(await transfPainel\(loja\)\)/);
- assert.match(api, /export async function gravarTransfItem\(loja, c, codigoBruto, criadoPor\)/);
- assert.match(api, /return gravarTransfItem\(loja, await conf\(loja, body\.conferencia_id\), body\.codigo, actor\.id\)/);
+ assert.match(api, /export async function gravarTransfItem\(loja, c, codigoBruto, criadoPor(, lv = null)?\)/);
+ assert.match(api, /return gravarTransfItem\(loja, await conf\(loja, body\.conferencia_id\), body\.codigo, actor\.id(, loteValidade\(body\.lote, body\.validade\))?\)/);
 });
 
 test('V145: "Conferir no PC" religa sozinho ao começar, pedir a finalização ou cancelar uma conferência', () => {
