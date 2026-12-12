@@ -7,6 +7,7 @@ import { bad, norm, sha, db, rows, one, urlBase, secret } from './supabase.js';
 import { eanValido, dataValida } from './regras.js';
 import { audit, confirmarSenha } from './acesso.js';
 import { transfUsuario, transfAgente, proximoTransfAgente, transfPainel, transfBipe, transfFinalizarPc } from './transferencia.js';   // V139
+import { pedirCadastroProcfit, proximoCadastro, respostaCadastro } from './cadastroProcfit.js';   // V163
 
 export const ATIVAS = ['abrindo','aberta','finalizando','erro'];
 const FEITAS = ['finalizada','divergencia','cancelada'];
@@ -240,6 +241,8 @@ async function gravarItem(loja, c, body, criadoPor, { envioFinal=false } = {}){
   try {
    const r = await db('romaneio_itens', { method:'POST', prefer:'return=representation', body:{
     conferencia_id:c.id, loja_id:loja, seq:(ultimo?.seq || 0) + 1, modo, codigo, quantidade, lote, validade, codigo_interno, descricao, criado_por:criadoPor } });
+   // V163: EAN sem cadastro no site → o PC busca no Cadastro de Produtos do Procfit e o site cadastra.
+   if (modo === 'F2' && !codigo_interno && /^\d{8,14}$/.test(codigo)) await pedirCadastroProcfit(loja, codigo, 'romaneio');
    return { sucesso:true, item:r[0], semCadastro:modo === 'F2' && !descricao };
   } catch (e) {
    if (e.status !== 409) throw e;
@@ -1162,7 +1165,13 @@ function esperadoValido(lista){
  return [...m.values()];
 }
 
-async function proximoAgente(loja){
+/** V163: o Conector só conhece a ação cadastrar_produto a partir da v9.3 (versão no cabeçalho x-agente-versao). */
+export function conheceCadastro(versao){
+ const m = /(\d+)\.(\d+)/.exec(String(versao || ''));
+ return !!m && (Number(m[1]) > 9 || (Number(m[1]) === 9 && Number(m[2]) >= 3));
+}
+async function proximoAgente(loja, { cadastro = false } = {}){
+  const proxCadastro = () => cadastro ? proximoCadastro(loja) : null;
   // V129: fila offline — o site guarda tudo e o PC fica livre até "Enviar fila ao Conector".
   if (await filaPausada(loja)) return { sucesso:true, acao:'nada', ativa:false, fila_pausada:true };
   // V110: primeiro o X de um cancelamento recente (antes de abrir outra conferência por cima).
@@ -1178,7 +1187,11 @@ async function proximoAgente(loja){
   // das alterações, notas e impressões (o PC trabalha numa coisa de cada vez).
   if (!conf){
    const t = await proximoTransfAgente(loja);
-   if (t) return { sucesso:true, ...t };
+   if (t){
+    // V163: Conferência de Transferência parada esperando bipe → o PC aproveita para cadastrar o produto sem cadastro.
+    if (t.acao === 'nada' && !t.pausado){ const cad = await proxCadastro(); if (cad) return { sucesso:true, ...t, acao:'cadastrar_produto', produto:cad }; }
+    return { sucesso:true, ...t };
+   }
   }
   if (!conf){
    // V118: nada no Procfit → o mais antigo da fila passa a "abrindo" (antes da nota: romaneio tem prioridade).
@@ -1204,6 +1217,9 @@ async function proximoAgente(loja){
    if (imp) return { sucesso:true, ativa:false, ...imp };
    const ver = await proximaVerificacao(loja);
    if (ver) return { sucesso:true, acao:'verificar_nfe', ativa:false, verificar:ver };
+   // V163: produto bipado sem cadastro no site → o PC busca no Cadastro de Produtos do Procfit.
+   const cad = await proxCadastro();
+   if (cad) return { sucesso:true, acao:'cadastrar_produto', ativa:false, produto:cad };
    // V160: PC livre → busca no Procfit os itens dos romaneios pendentes importados sem lista (o que tiver menor prioridade).
    const sem = await proximoSemItens(loja);
    if (sem) return { sucesso:true, acao:'itens_pendente', ativa:false, pendente:sem };
@@ -1212,8 +1228,14 @@ async function proximoAgente(loja){
   if (conf.situacao === 'erro') return { sucesso:true, acao:'nada', ativa:true, pausado:true, mensagem:conf.mensagem };
   const itens = conf.situacao === 'abrindo' ? [] : await itensDe(conf.id);
   // V138: conferencia_ativa — o PC precisa saber qual conferência está aberta mesmo sem item (bloquear e sincronizar).
-  return { sucesso:true, ativa:true, ...proximaAcao(conf, itens), conferencia_ativa:{ id:conf.id, romaneio:conf.romaneio,
-   procfit_conferencia:conf.procfit_conferencia || null, situacao:conf.situacao } };
+  const conferencia_ativa = { id:conf.id, romaneio:conf.romaneio, procfit_conferencia:conf.procfit_conferencia || null, situacao:conf.situacao };
+  const prox = proximaAcao(conf, itens);
+  // V163: conferência aberta esperando bipe → o PC aproveita para cadastrar o produto sem cadastro (volta à conferência depois).
+  if (prox.acao === 'nada' && conf.situacao === 'aberta'){
+   const cad = await proxCadastro();
+   if (cad) return { sucesso:true, ativa:true, acao:'cadastrar_produto', produto:cad, conferencia_ativa };
+  }
+  return { sucesso:true, ativa:true, ...prox, conferencia_ativa };
 }
 
 /* V160: romaneios pendentes sem lista (importados só pelo número). O PC lê os itens na Transferência do Procfit quando
@@ -1284,7 +1306,7 @@ export async function romaneiosAgente(req, pathname, body){
  if (pathname === '/agente/romaneios/transf' && req.method === 'POST') return transfAgente(loja, pathname, body);   // V139
  if (pathname === '/agente/romaneios/proximo' && req.method === 'GET'){
   // V137: toda resposta leva bloquear_pc ("Conferir no PC" no site desliga o bloqueio de teclado/mouse).
-  const [r, bloquear_pc] = await Promise.all([proximoAgente(loja), bloquearPc(loja)]);
+  const [r, bloquear_pc] = await Promise.all([proximoAgente(loja, { cadastro:conheceCadastro(req.headers?.['x-agente-versao']) }), bloquearPc(loja)]);
   return { ...r, bloquear_pc };
  }
  // V117: login do Procfit. POST etapa=pedir (mostra o quadro no site) | fim (apaga o pedido); GET busca a senha uma única vez.
@@ -1407,6 +1429,9 @@ export async function romaneiosAgente(req, pathname, body){
   return { sucesso:true, acao:!!motivo, motivo };
  }
  // V160: itens de um romaneio PENDENTE sem lista, lidos pelo PC na Transferência (ou o erro da leitura).
+ // V163: o PC devolve o que leu no Cadastro de Produtos do Procfit para um EAN sem cadastro no site.
+ if (pathname === '/agente/romaneios/produto-procfit' && req.method === 'POST') return respostaCadastro(loja, body);
+
  if (pathname === '/agente/romaneios/itens-pendente' && req.method === 'POST'){
   const confId = id(body?.id, 'Romaneio'), quando = agora();
   const filtro = { id:`eq.${confId}`, loja_id:`eq.${loja}`, situacao:'eq.pendente', importado:'is.null' };

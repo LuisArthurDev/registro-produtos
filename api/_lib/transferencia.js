@@ -7,7 +7,8 @@
 import { bad, norm, db, rows, one } from './supabase.js';
 import { eanValido, dataValida } from './regras.js';
 import { audit } from './acesso.js';
-import { comEans, agenteDaLoja, estadoAgente, religarBloqueio } from './romaneios.js';   // ciclo de import ok: só é chamado em tempo de execução
+import { comEans, agenteDaLoja, estadoAgente, religarBloqueio } from './romaneios.js';
+import { pedirCadastroProcfit } from './cadastroProcfit.js';   // V163   // ciclo de import ok: só é chamado em tempo de execução
 
 export const T_ATIVAS = ['localizar','escolher','aberta','finalizando','erro','importar'];
 export const ABAS_ESPECIAIS = ['Estoque','Termolabil','Psicotropicos','Antibioticos'];
@@ -170,6 +171,8 @@ export async function gravarTransfItem(loja, c, codigoBruto, criadoPor){
   }
   else if (!etiqueta) produto = (await rows('produtos', { ean:`eq.${codigo}`, select:'codigo_interno,descricao' }, 5, 1))[0] || null;
   const ci = interno ? codigo : codInterno(produto?.codigo_interno);
+  // V163: EAN sem cadastro no site → o PC busca no Cadastro de Produtos do Procfit e o site cadastra.
+  if (!interno && !etiqueta && !produto) await pedirCadastroProcfit(loja, codigo, 'transferencia');
   for (let t = 0; t < 10; t++){
    const ultimo = await one('transf_itens', { conferencia_id:`eq.${c.id}`, select:'seq', order:'seq.desc' });
    try {
