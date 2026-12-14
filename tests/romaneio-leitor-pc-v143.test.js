@@ -6,8 +6,8 @@ import { itemDaLista } from '../api/_lib/romaneios.js';
 const t = readFileSync(new URL('../api/_lib/romaneios.js', import.meta.url), 'utf8');
 
 test('V143: celular e leitor do PC gravam o item pela mesma função (mesmas checagens)', () => {
- assert.match(t, /async function gravarItem\(loja, c, body, criadoPor, \{ envioFinal=false \} = \{\}\)/);
- assert.match(t, /'\/romaneios\/itens' && req\.method === 'POST'\)\s*return gravarItem\(loja, await conferencia\(loja, body\.conferencia_id\), body, actor\.id\)/);
+ assert.match(t, /async function gravarItem\(loja, c, body, criadoPor, \{ envioFinal=false, ultimoP=null \} = \{\}\)/);
+ assert.match(t, /'\/romaneios\/itens' && req\.method === 'POST'\)\{[\s\S]{0,300}?return gravarItem\(loja, await conferencia\(loja, confId\), body, actor\.id, \{ ultimoP \}\)/);
 });
 
 test('V143: rotas do conector — conferir sem gravar, envio final com quantidade e a janelinha', () => {

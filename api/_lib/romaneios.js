@@ -229,7 +229,8 @@ async function retomarSeParada(loja, confId){
 
 /** Confere um item bipado (código, quantidade, lote) e acha o produto; romaneio importado exige o produto da lista. */
 /** Grava um item na conferência (celular ou, V143, leitor do PC pelo conector — criadoPor null). */
-async function gravarItem(loja, c, body, criadoPor, { envioFinal=false } = {}){
+const ultimoSeqItem = confId => one('romaneio_itens', { conferencia_id:`eq.${confId}`, select:'seq', order:'seq.desc' });
+async function gravarItem(loja, c, body, criadoPor, { envioFinal=false, ultimoP=null } = {}){
  // V143: envio final da bipagem rápida do PC — chega junto com o pedido de finalização (o PC lança antes do Ctrl+G).
  if (![FILA,'abrindo','aberta', ...(envioFinal ? ['finalizando'] : [])].includes(c.situacao)) throw bad('Esta conferência não recebe mais itens.', 409);
  if (c.finalizar_pedido_em && !envioFinal) throw bad('A finalização deste romaneio já foi pedida: ele não recebe mais itens.', 409);
@@ -237,7 +238,9 @@ async function gravarItem(loja, c, body, criadoPor, { envioFinal=false } = {}){
  // V118: vários celulares bipando juntos disputam o próximo número (seq). Tenta até 10 vezes, com uma espera
  // curta e aleatória entre as tentativas (antes eram 3 e o erro técnico "duplicate" chegava ao celular).
  for (let tentativa = 0; tentativa < ITEM_TENTATIVAS; tentativa++){
-  const ultimo = await one('romaneio_itens', { conferencia_id:`eq.${c.id}`, select:'seq', order:'seq.desc' });
+  let ultimo;
+  if (tentativa === 0 && ultimoP){ const r0 = await ultimoP; if (r0.e) throw r0.e; ultimo = r0.v; }
+  else ultimo = await ultimoSeqItem(c.id);
   try {
    const r = await db('romaneio_itens', { method:'POST', prefer:'return=representation', body:{
     conferencia_id:c.id, loja_id:loja, seq:(ultimo?.seq || 0) + 1, modo, codigo, quantidade, lote, validade, codigo_interno, descricao, criado_por:criadoPor } });
@@ -860,8 +863,12 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   return { sucesso:true, conferencia:criada[0], fila:naFila };
  }
 
- if (pathname === '/romaneios/itens' && req.method === 'POST')
-  return gravarItem(loja, await conferencia(loja, body.conferencia_id), body, actor.id);
+ if (pathname === '/romaneios/itens' && req.method === 'POST'){
+  // V168: o número (seq) do próximo item é buscado junto com a conferência (uma consulta a menos em fila por bipe).
+  const confId = id(body.conferencia_id, 'Conferência');
+  const ultimoP = ultimoSeqItem(confId).then(v => ({ v }), e => ({ e }));
+  return gravarItem(loja, await conferencia(loja, confId), body, actor.id, { ultimoP });
+ }
 
  if (pathname === '/romaneios/itens' && req.method === 'DELETE'){
   const itemId = id(body.id, 'Item');

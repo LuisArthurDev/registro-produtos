@@ -220,13 +220,71 @@ export function telaRomaneios(ctx, ...args) {
     l = guardadosDe(id).filter(x => x.codigo !== g.codigo); salvarGuardados(id, l);
    }
   }
+  // V168: fila de envio do modo normal. O produto lançado entra aqui e vai ao site por trás, um por vez, na ordem:
+  // a pessoa já bipa o próximo sem esperar. A fila fica guardada no aparelho: sem rede, reenvia sozinha; recusado
+  // pelo site ou sem resposta (pode ter entrado), espera Reenviar ou Descartar (para não contar em dobro).
+  const chaveFila = id => `rom-fila-${id}`;
+  const filaDe = id => { try { const v = JSON.parse(localStorage.getItem(chaveFila(id)) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+  const salvarFila = (id, l) => { try { if (l.length) localStorage.setItem(chaveFila(id), JSON.stringify(l)); else localStorage.removeItem(chaveFila(id)); } catch { /* sem storage */ } };
+  const deRede = err => err?.name !== 'AbortError' && (!err?.code || err.code >= 500 || err.code === 429);
+  const SEM_RESPOSTA = 'O site não respondeu: pode ter entrado. Confira nos Itens bipados antes de reenviar.';
+  const envios = new Map();
+  let antesDeFinalizar = null;                                   // lança o produto que estava sendo bipado
+  function enfileirar(id, codigo, quantidade, lote){
+   salvarFila(id, [...filaDe(id), { uid:`${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, codigo, quantidade, lote:lote || null }]);
+   desenharEnvio(); void enviarFila(id);
+  }
+  function enviarFila(id, uidForcado = null){
+   if (envios.has(id)) return envios.get(id);
+   const p = enviarFilaAgora(id, uidForcado).finally(() => envios.delete(id));
+   envios.set(id, p); return p;
+  }
+  async function enviarFilaAgora(id, uidForcado){
+   // Um envio que estava no ar quando a página fechou: não se sabe se entrou.
+   salvarFila(id, filaDe(id).map(i => i.tentando ? { ...i, tentando:false, motivo:SEM_RESPOSTA, auto:false } : i));
+   let enviados = 0;
+   try {
+    for (;;){
+     const x = uidForcado ? filaDe(id).find(i => i.uid === uidForcado) : filaDe(id).find(i => !i.motivo || i.auto);
+     if (!x) break;
+     salvarFila(id, filaDe(id).map(i => i.uid === x.uid ? { ...i, tentando:true } : i));
+     try {
+      const r = await request('/romaneios/itens',{method:'POST',body:{conferencia_id:id,codigo:x.codigo,quantidade:x.quantidade,lote:x.lote || null}});
+      salvarFila(id, filaDe(id).filter(i => i.uid !== x.uid)); enviados++;
+      if (r?.semCadastro) toast(`${x.codigo}: EAN sem cadastro no site (o Procfit confere).`);
+     } catch (err) {
+      const auto = deRede(err), motivo = err?.name === 'AbortError' ? SEM_RESPOSTA : String(err?.message || err);
+      salvarFila(id, filaDe(id).map(i => i.uid === x.uid ? { ...i, tentando:false, motivo, auto } : i));
+      if (!x.motivo || uidForcado){                               // avisa uma vez (não a cada nova tentativa)
+       try { navigator.vibrate?.([250, 120, 250]); } catch { /* sem vibração */ }
+       toast(`${x.codigo} NÃO entrou: ${motivo}${auto ? ' Fica guardado no aparelho e é reenviado sozinho.' : ''}`, true);
+      }
+      break;                                                       // mantém a ordem: o próximo só depois deste
+     }
+     if (uidForcado) break;
+    }
+   } finally { desenharEnvio(); }
+   if (enviados){ ocupado = false; void carregar(); }
+  }
+  function desenharEnvio(){
+   const box = $('#rom-envio'), c = selecionada(); if (!box || !c) return;
+   const l = filaDe(c.id), problemas = l.filter(i => i.motivo && !i.auto), esperando = l.length - problemas.length;
+   box.hidden = !l.length;
+   box.innerHTML = !l.length ? '' : `${esperando ? `<p class="footer-hint">Enviando ao site: ${esperando} produto(s)…${l.some(i => i.auto) ? ' Sem conexão agora: reenvia sozinho.' : ''}</p>` : ''}
+    ${problemas.length ? `<div class="notice danger"><strong>Não entraram · ${problemas.length}</strong>
+     ${table(['Código','Qtd','Lote','Motivo',''], problemas.map(x => `<tr><td>${H(x.codigo)}</td><td>${H(x.quantidade)}</td><td>${H(x.lote || '—')}</td><td>${H(x.motivo)}</td>
+      <td class="row-actions"><button type="button" class="action-link" data-rom-envio-reenviar="${H(x.uid)}">Reenviar</button>
+       <button type="button" class="action-link danger-text" data-rom-envio-descartar="${H(x.uid)}">Descartar</button></td></tr>`))}</div>` : ''}`;
+  }
   // V166: Qtd (padrão 1): cada bipe soma a Qtd informada (2, 3, 10, 20…) e ela volta para 1 depois do bipe.
   const formItem = () => `<form id="rom-item" class="rom-form rom-form-item" autocomplete="off">
    <label class="rom-field rom-qtd">Qtd<input name="qtd" type="number" inputmode="numeric" min="1" max="9999" step="1" value="1" title="Quantas unidades cada bipe soma (volta para 1 depois do bipe)"></label>
-   <label class="rom-field rom-codigo">Código (EAN, cód. interno ou etiqueta L…)<span class="input-with-button"><input name="codigo" inputmode="text" maxlength="20" placeholder="Bipe aqui"><button type="button" class="btn-outline" id="rom-scan" title="Ler pela câmera" aria-label="Ler pela câmera">📷</button></span></label>
+   <label class="rom-field rom-codigo">Código (EAN, cód. interno ou etiqueta L…)<span class="input-with-button"><input name="codigo" inputmode="text" maxlength="20" placeholder="Bipe aqui"><button type="button" class="btn-outline" id="rom-scan" title="Ler pela câmera (fica aberta: bipe um produto atrás do outro)" aria-label="Ler pela câmera">📷</button></span></label>
+   <label class="rom-field rom-lote">Lote <small class="footer-hint">(opcional)</small><input name="lote" maxlength="100" autocomplete="off" placeholder="Lote do produto bipado"></label>
    <button class="primary rom-submit" type="submit" id="rom-lancar" disabled>Lançar produto</button>
    <label class="rom-full rom-rapida"><input type="checkbox" name="rapida"${bipagemRapida() ? ' checked' : ''}> <strong>Bipagem rápida</strong> <small class="footer-hint">— sem o modal de Lote: guarda os bipes (somando o mesmo produto) e envia tudo de uma vez</small></label>
    <div id="rom-guardados" class="rom-full" hidden></div>
+   <div id="rom-envio" class="rom-full" hidden></div>
    <div id="rom-montagem" class="rom-full" hidden></div>
    <p id="rom-produto" class="footer-hint rom-full"></p></form>`;
 
@@ -326,6 +384,7 @@ export function telaRomaneios(ctx, ...args) {
    bq.textContent = livre ? 'Bloquear o PC de novo' : 'Conferir no PC';
    bq.title = livre ? 'O PC está livre (sem bloqueio de teclado e mouse). Toque para o programa voltar a bloquear enquanto trabalha.'
     : 'Desliga o bloqueio de teclado e mouse do PC enquanto o programa confere.';
+   desenharEnvio();                                                    // V168
   }
 
   // V108: só romaneios Finalizados (sem Diverg.) que ainda não estão em nota entram na nota.
@@ -725,6 +784,8 @@ export function telaRomaneios(ctx, ...args) {
    ocupado = true;
    try {
     const novo = await request('/romaneios');
+    // V168: o que ficou na fila de envio sem rede (ou de antes de recarregar a página) vai sozinho.
+    if (dados) for (const c of emAndamento()) if (!segundoPlano(c) && filaDe(c.id).some(i => !i.motivo || i.auto || i.tentando)) void enviarFila(c.id);
     // V167: na atualização automática (3 s), se o servidor respondeu "não mudou" (304), não redesenha nada.
     if (automatico && desenhadoUmaVez && novo?.__semMudanca === true) return;
     dados = novo;
@@ -748,7 +809,9 @@ export function telaRomaneios(ctx, ...args) {
     ocupado = false; await carregar(); };
    const item = document.querySelector('#rom-item');
    if (!item) return;
-   const codigo = item.elements.codigo, qtdCampo = item.elements.qtd;
+   const codigo = item.elements.codigo, qtdCampo = item.elements.qtd, loteCampo = item.elements.lote;
+   // V168: Enter no Lote volta ao código (o leitor de mão bipa o próximo, que já lança este produto com o lote).
+   loteCampo?.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); codigo.focus(); } });
    // V166: quantidade do próximo bipe (1 a 9999); depois do bipe volta para 1.
    const qtdBipe = () => { const q = Math.round(Number(qtdCampo?.value)); return Number.isFinite(q) && q >= 1 ? Math.min(q, 9999) : 1; };
    const qtdVolta = () => { if (qtdCampo) qtdCampo.value = '1'; };
@@ -763,28 +826,39 @@ export function telaRomaneios(ctx, ...args) {
     b.disabled = !montagem.n;
     b.hidden = !!item.elements.rapida?.checked && !montagem.n;   // V142: na rápida o bipe já lança (o botão só some se não houver bipes juntados)
     b.textContent = montagem.n ? `Lançar produto (${montagem.n})` : 'Lançar produto';
+    const rotuloLote = loteCampo?.closest('label'); if (rotuloLote) rotuloLote.hidden = !!item.elements.rapida?.checked;   // a rápida não tem lote
     box.hidden = !montagem.n;
     box.innerHTML = montagem.n ? `<div class="notice${montagem.info?.aviso ? ' warn' : ''}"><strong>${H(montagem.codigo)}</strong> · ${H(montagem.info?.texto || (montagem.info === null ? 'consultando…' : 'sem cadastro no site'))}
      · <strong>${montagem.n} unidade(s)</strong> <button type="button" class="action-link danger-text" data-rom-limpar-bipes>Limpar</button>
-     <br><small class="footer-hint">Bipe o mesmo produto de novo para somar (cada bipe soma a Qtd). Outro código só depois de lançar este.</small></div>` : '';
+     <br><small class="footer-hint">Bipe o mesmo produto de novo para somar (cada bipe soma a Qtd). Tem lote? Digite no campo Lote. Bipar outro código lança este sozinho (com o lote digitado).</small></div>` : '';
    }
-   async function enviarItem(cod, quantidade, lote){
-    const r = await request('/romaneios/itens',{method:'POST',body:{conferencia_id:selecionada().id,codigo:cod,quantidade,lote:lote || null}});
-    toast(r.semCadastro ? 'Item enviado (EAN sem cadastro no site; o Procfit confere).' : 'Item enviado ao Procfit.');
-    ocupado = false; await carregar();
+   // V168: "Lançar" não espera o site: o produto vai para a fila de envio e a tela já fica livre para o próximo.
+   function lancarMontagem(semLote = false){
+    const c = selecionada();
+    if (!montagem.n || !c) return false;
+    const lote = semLote ? '' : (loteCampo?.value || '').trim();
+    enfileirar(c.id, montagem.codigo, montagem.n, lote);
+    toast(`Lançado: ${montagem.codigo} · ${montagem.n} un.${lote ? ` · lote ${lote}` : ''}`);
+    if (loteCampo) loteCampo.value = '';
+    limparMontagem(); produtoTxt('');
+    return true;
    }
+   antesDeFinalizar = () => lancarMontagem(rapida.checked);
    // Um bipe (leitor de mão, digitado + Enter ou câmera).
-   async function bipar(raw){
+   function bipar(raw){
     const cod = String(raw || '').trim().toUpperCase(); codigo.value = '';
     if (!cod) return;
     const q = qtdBipe(); qtdVolta();
+    if (!selecionada()) return;
     if (modoDoCodigo(cod) === 'F1'){
-     // Etiqueta L: vai direto (o Procfit preenche produto e lote na F1), mas não no meio de outro produto.
-     if (montagem.n){ toast(`Lance o produto ${montagem.codigo} (${montagem.n} un.) antes de bipar a etiqueta.`, true); return; }
+     // Etiqueta L: vai direto (o Procfit preenche produto e lote na F1). V168: o produto que estava sendo bipado é lançado antes.
+     if (montagem.n) lancarMontagem(rapida.checked);
      produtoTxt(`${cod} · etiqueta (o Procfit identifica o produto)${q > 1 ? ' — a etiqueta L conta 1 unidade' : ''}`);
-     try { await enviarItem(cod, 1, null); } catch (err) { toast(err.message, true); }
+     enfileirar(selecionada().id, cod, 1, null);
      return;
     }
+    // V168: outro código lança sozinho o produto que estava sendo bipado (com a quantidade e o lote dele).
+    if (montagem.n && cod !== montagem.codigo) lancarMontagem(rapida.checked);
     // V143: bipagem rápida — guarda (soma o mesmo código); vai tudo junto em "Enviar tudo" ou ao Finalizar.
     if (rapida.checked && !montagem.n){
      const id = selecionada().id, l = guardadosDe(id);
@@ -797,8 +871,6 @@ export function telaRomaneios(ctx, ...args) {
      }).catch(() => {});
      return;
     }
-    if (montagem.n && cod !== montagem.codigo){
-     toast(`Código diferente (${cod}). Lance o produto ${montagem.codigo} (${montagem.n} un.) antes de bipar outro.`, true); return; }
     if (!montagem.n){ montagem.codigo = cod; montagem.info = null;
      descrever(cod).then(info => { if (montagem.codigo === cod){ montagem.info = info || { texto:'' }; desenharMontagem(); } })
       .catch(() => { if (montagem.codigo === cod){ montagem.info = { texto:'' }; desenharMontagem(); } }); }
@@ -820,6 +892,13 @@ export function telaRomaneios(ctx, ...args) {
    }
    item.addEventListener('click', async e => {
     if (e.target.closest('[data-rom-limpar-bipes]')){ limparMontagem(); codigo.focus(); return; }
+    const reenv = e.target.closest('[data-rom-envio-reenviar]');           // V168: fila de envio
+    if (reenv){ reenv.disabled = true; await enviarFila(selecionada().id, reenv.dataset.romEnvioReenviar); return; }
+    const desc = e.target.closest('[data-rom-envio-descartar]');
+    if (desc){
+     if (!await confirmDialog('Descartar bipe','Este produto não vai ao Procfit. Se ele já aparece nos Itens bipados, descarte; senão, Reenvie. Descartar?')) return;
+     const id = selecionada().id; salvarFila(id, filaDe(id).filter(i => i.uid !== desc.dataset.romEnvioDescartar)); desenharEnvio(); return;
+    }
     const tirar = e.target.closest('[data-rom-tirar-guardado]');
     if (tirar){ const id = selecionada().id, l = guardadosDe(id), g = l.find(x => x.codigo === tirar.dataset.romTirarGuardado);
      if (g){ g.n--; salvarGuardados(id, l.filter(x => x.n > 0)); } desenharGuardados(); codigo.focus(); return; }
@@ -830,7 +909,7 @@ export function telaRomaneios(ctx, ...args) {
      desenharGuardados(); ocupado = false; await carregar(); }
    });
    // Leitor de mão: o ENTER do bipe soma o código (não envia).
-   codigo.addEventListener('keydown', e => { if (e.key!=='Enter') return; e.preventDefault(); void bipar(codigo.value); });
+   codigo.addEventListener('keydown', e => { if (e.key!=='Enter') return; e.preventDefault(); bipar(codigo.value); });
    // V134: o leitor mostra "EAN · descrição" embaixo da câmera (e avisa se não é do romaneio); o texto fica no formulário.
    const consultas = new Map();
    const descrever = ean => {
@@ -843,49 +922,18 @@ export function telaRomaneios(ctx, ...args) {
     return consultas.get(ean);
    };
    // V140: a câmera também lê a etiqueta L (F1). V141: cada leitura conta como um bipe (soma ao mesmo produto).
-   const abrirCamera = () => { try { consultas.clear(); abrirScannerEAN({input:codigo,descrever,etiquetas:true,onDetected:ean=>{ void bipar(ean); }}); }
+   // V168: câmera contínua — fica aberta e cada leitura entra na hora; outro código lança o anterior sozinho.
+   const abrirCamera = () => { try { consultas.clear(); abrirScannerEAN({input:codigo,descrever,etiquetas:true,continuo:true,onDetected:ean=>{ bipar(ean); }}); }
     catch (e) { toast(e.message,true); } };
    $('#rom-scan').onclick = abrirCamera;
-   // "Lançar produto": modal com o Lote (opcional). Confirmado, envia a quantidade bipada e reabre a câmera.
+   // "Lançar produto" (V168: sem janela de Lote — o lote é o do campo Lote): vai para a fila de envio na hora.
    item.onsubmit = e => { e.preventDefault();
-    if (codigo.value.trim()) void bipar(codigo.value);        // digitou e tocou em Lançar sem Enter
+    if (codigo.value.trim()) bipar(codigo.value);             // digitou e tocou em Lançar sem Enter
     if (!montagem.n){ if (!rapida.checked) toast('Bipe o produto antes de lançar.', true); return; }
-    if (rapida.checked){          // V142: bipes juntados antes de ligar a rápida vão sem o modal de Lote
-     const { codigo:cod, n } = montagem; limparMontagem();
-     enviarItem(cod, n, null).catch(err => toast(err.message, true)); return;
-    }
-    modalLote({ ...montagem }, async lote => {
-     await enviarItem(montagem.codigo, montagem.n, lote);
-     limparMontagem(); produtoTxt('');
-     setTimeout(() => { if ($('#rom-scan')) $('#rom-scan').click(); else abrirCamera(); }, 300);
-    });
+    lancarMontagem(rapida.checked);                            // V142: na rápida, os bipes juntados antes vão sem lote
+    if (!window.matchMedia?.('(pointer: coarse)').matches) codigo.focus();   // no celular não abre o teclado
    };
-   desenharMontagem(); desenharGuardados();
-  }
-
-  /** V141: modal do lançamento — produto, quantidade bipada e Lote (opcional). confirmar(lote) envia; erro fica no modal. */
-  function modalLote(m, confirmar){
-   let d = document.querySelector('#rom-lote-dialog');
-   if (!d){
-    d = document.createElement('dialog'); d.id = 'rom-lote-dialog'; d.className = 'dialog rom-modal';
-    d.setAttribute('aria-labelledby', 'rom-lote-titulo');
-    document.body.append(d);
-   }
-   d.innerHTML = `<form method="dialog" class="form-grid" autocomplete="off">
-    <div class="modal-head"><strong id="rom-lote-titulo">Lançar produto</strong></div>
-    <p><strong>${H(m.codigo)}</strong> · ${H(m.info?.texto || 'sem cadastro no site')}<br><strong>${H(m.n)} unidade(s)</strong></p>
-    <label class="rom-field">Lote <small class="footer-hint">(opcional)</small><input name="lote" maxlength="100" autocomplete="off"></label>
-    <p class="danger-text" data-rom-lote-erro hidden></p>
-    <div class="form-actions"><button type="button" class="btn-outline" data-rom-lote-cancelar>Cancelar</button>
-     <button type="submit" class="primary">Confirmar lançamento</button></div></form>`;
-   const f = d.querySelector('form'), erro = d.querySelector('[data-rom-lote-erro]');
-   d.querySelector('[data-rom-lote-cancelar]').onclick = () => d.close();
-   f.onsubmit = async e => { e.preventDefault();
-    const b = f.querySelector('[type=submit]'); b.disabled = true; erro.hidden = true;
-    try { await confirmar(f.elements.lote.value.trim()); d.close(); }
-    catch (err) { erro.textContent = err.message; erro.hidden = false; b.disabled = false; }
-   };
-   d.showModal(); f.elements.lote.focus();
+   desenharMontagem(); desenharGuardados(); desenharEnvio();
   }
 
   $('#rom-segundo-plano').addEventListener('click', e => {             // V166: Abrir um romaneio que está gravando
@@ -948,10 +996,17 @@ export function telaRomaneios(ctx, ...args) {
     'rom-retomar':['/romaneios/retomar','Retomado.'], 'rom-cancelar':['/romaneios/cancelar', c.editar_procfit ? 'Correção cancelada: o romaneio voltou para "Com divergência".' : 'Conferência cancelada: o romaneio voltou para os pendentes.'] }[botao.id];
    const texto = botao.textContent; botao.disabled = true; botao.textContent = 'Enviando…'; avisar('');
    try {
+    if (botao.id === 'rom-finalizar'){
+     // V168: o produto que estava sendo bipado é lançado e a fila de envio vai toda antes de finalizar.
+     if (c.id === selecionada()?.id) antesDeFinalizar?.();
+     await enviarFila(c.id); await enviarFila(c.id);           // o 2º pega o que entrou durante o 1º
+     const resto = filaDe(c.id).length;
+     if (resto) throw new Error(`${resto} produto(s) ainda não chegaram ao site (veja "Não entraram" ou espere a conexão). Reenvie ou descarte antes de finalizar.`);
+    }
     if (botao.id === 'rom-finalizar' && guardadosDe(c.id).length) await enviarGuardados(c.id);   // V143: guardados vão antes
     await request(rota,{method:'POST',body:{conferencia_id:c.id}}); toast(botao.id === 'rom-finalizar' ? 'Finalização pedida: o PC grava em segundo plano. Já pode começar o próximo romaneio.' : sucesso);
     if (botao.id === 'rom-finalizar'){ selId = null; sessionStorage.removeItem('rom-selecionada'); chaveForm = ''; }   // V166: tela livre
-    if (botao.id === 'rom-cancelar') salvarGuardados(c.id, []); }
+    if (botao.id === 'rom-cancelar'){ salvarGuardados(c.id, []); salvarFila(c.id, []); } }
    catch (err) { avisar(err.message); toast(err.message,true); }
    finally { botao.disabled = false; botao.textContent = texto; }
    ocupado = false; await carregar();

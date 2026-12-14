@@ -119,12 +119,24 @@ export async function fecharScanner(){
   await parar(old);
 }
 
+// V168: câmera contínua — depois de ler, o mesmo código só conta de novo quando a câmera sai dele por este tempo.
+export const SAIR_DO_CODIGO_MS = 1000;
+/** V168: o código ainda é o que acabou de ser lido (a câmera não saiu dele)? Atualiza o "visto por último". */
+export function aindaNoMesmoCodigo(estado, ean, agora=Date.now()){
+  if(!estado.ultimoLido||estado.ultimoLido!==ean||agora-estado.ultimoLidoVisto>=SAIR_DO_CODIGO_MS)return false;
+  estado.ultimoLidoVisto=agora;return true;
+}
+const outraJanelaAberta=()=>typeof document.querySelectorAll==='function'&&[...document.querySelectorAll('dialog[open]')].some(d=>d.id!=='ean-scanner-dialog');
+
 function reconhecer(session, raw){
   if(active!==session||session.cancelled||session.detected||session.confirmando)return;
+  // V168: na contínua, com outra janela aberta por cima (ex.: Lote e Validade), a câmera não conta bipes.
+  if(session.continuo&&outraJanelaAberta())return;
   const ean=normalizarCodigo(raw, session.etiquetas);
   if(!ean){setStatus('Código inválido. Centralize o código e aproxime a câmera, com boa iluminação.');return;}
   const etiqueta=ETIQUETA_L.test(ean);
   const now=Date.now();
+  if(session.continuo&&aindaNoMesmoCodigo(session,ean,now))return;
   // Evita abrir a confirmação continuamente após o operador rejeitar uma leitura.
   if(session.rejeitado===ean && now<session.rejeitadoAte)return;
   if(session.descrever&&session.ultimoEan!==ean){
@@ -144,6 +156,17 @@ function reconhecer(session, raw){
       setStatus('Leitura descartada. Reposicione a câmera para ler novamente.');
       return;
     }
+  }
+  if(session.continuo){
+    // V168: não fecha a câmera: conta o bipe, mostra o produto embaixo e já espera o próximo código.
+    session.ultimoLido=ean;session.ultimoLidoVisto=now;session.consenso={};session.lidos++;
+    try{session.onDetected?.(ean);}catch{}
+    tocarBipe();
+    try{navigator.vibrate?.(60);}catch{}
+    setStatus(`✓ Lido: ${ean} · ${session.lidos} bipe(s) nesta câmera. Aponte para o próximo. Para contar o mesmo produto de novo, tire a câmera do código e aponte de novo.`);
+    if(etiqueta)setProduto(ean,{texto:'etiqueta (o Procfit identifica o produto)'});
+    else if(session.descrever)void consultar(session,ean).then(info=>{if(active===session&&session.ultimoLido===ean)setProduto(ean,info);});
+    return;
   }
   session.detected=true;
   const input=session.input;
@@ -235,14 +258,14 @@ export const scannerLivre=()=>!active&&!dialog()?.open;
 
 /** Devolve true se abriu; false se a câmera anterior ainda está sendo desligada (tente de novo em seguida).
  * onClose(motivo): 'leitura' = fechou sozinha depois de ler; 'usuario' = fechada pelo botão, ESC ou troca de tela. */
-export function abrirScannerEAN({input,onDetected,descrever,etiquetas=false,onClose}={}){
+export function abrirScannerEAN({input,onDetected,descrever,etiquetas=false,onClose,continuo=false}={}){
   if(!input?.isConnected)throw new Error('Campo EAN não está disponível.');
   if(!globalThis.isSecureContext||!navigator.mediaDevices?.getUserMedia){
     throw new Error('A câmera precisa de HTTPS e de um navegador que permita acesso à câmera.');
   }
   if(active||dialog()?.open)return false;
   const d=dialog();if(!d)throw new Error('Janela do scanner não foi encontrada.');
-  const session={id:++generation,input,onDetected,cancelled:false,detected:false,stopping:false,stream:null,video:null,html5:null,html5Started:false,frame:null,consenso:{},confirmando:false,rejeitado:null,rejeitadoAte:0,descrever:typeof descrever==='function'?descrever:null,descs:new Map(),ultimoEan:'',etiquetas:!!etiquetas,porLeitura:false};
+  const session={id:++generation,input,onDetected,cancelled:false,detected:false,stopping:false,stream:null,video:null,html5:null,html5Started:false,frame:null,consenso:{},confirmando:false,rejeitado:null,rejeitadoAte:0,descrever:typeof descrever==='function'?descrever:null,descs:new Map(),ultimoEan:'',etiquetas:!!etiquetas,porLeitura:false,continuo:!!continuo,ultimoLido:'',ultimoLidoVisto:0,lidos:0};
   active=session;
   view().replaceChildren();view().removeAttribute('style');setStatus('Preparando câmera…');setProduto('');
   d.showModal();

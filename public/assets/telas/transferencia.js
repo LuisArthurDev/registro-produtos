@@ -357,7 +357,8 @@ export function telaTransferencia(ctx){
   const cod = $('#tr-codigo'); if (!cod) return false;
   // onClose: 'usuario' (botão, ESC, troca de tela) desliga a reabertura; 'leitura' mantém.
   // V150: depois da leitura reabre logo que a câmera desliga, sem esperar o envio ao site.
-  try { return abrirScannerEAN({ input:cod, descrever, etiquetas:true, onClose:motivo => { if (motivo === 'leitura') reabrirCamera(); else cameraViva = false; },
+  // V168: câmera contínua — fica aberta e cada leitura vai para a fila de envio na hora (não fecha e reabre).
+  try { return abrirScannerEAN({ input:cod, descrever, etiquetas:true, continuo:true, onClose:motivo => { if (motivo === 'leitura') reabrirCamera(); else cameraViva = false; },
    onDetected:ean => {   // V140: lê também a etiqueta L
    const atual = $('#tr-codigo'); if (atual) atual.value = ean;      // o campo pode ter sido redesenhado
    if (ETIQUETA_L.test(ean)){ const p = $('#tr-produto'); if (p){ p.textContent = `${ean} · etiqueta (o Procfit identifica o produto)`; p.classList.remove('danger-text'); } }

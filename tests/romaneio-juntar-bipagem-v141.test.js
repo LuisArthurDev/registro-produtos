@@ -15,11 +15,13 @@ test('V141: mesmo produto em linhas diferentes aparece uma vez, com a quantidade
   .map(x => [x.produto, x.qtde, x.bipado]), [['10', 3, 1]]);
 });
 
-test('V141: bipagem sem quantidade, mesmo código soma, outro código dá erro, lote em modal e câmera reabre', () => {
+// V168: o lote saiu do modal (campo Lote na tela), outro código lança o anterior sozinho e a câmera fica aberta (contínua).
+test('V141/V168: mesmo código soma, outro código lança o anterior, lote na tela e câmera contínua', () => {
  const t = read('public/assets/telas/romaneios.js');
  assert.doesNotMatch(t, /name="quantidade" type="number"[^`]*Bipe aqui/);
- assert.match(t, /Código diferente/);
- assert.match(t, /function modalLote/);
- assert.match(t, /Lote <small class="footer-hint">\(opcional\)/);
- assert.match(t, /\$\('#rom-scan'\)\.click\(\)/);
+ assert.doesNotMatch(t, /Código diferente/);
+ assert.doesNotMatch(t, /function modalLote/);
+ assert.match(t, /if \(montagem\.n && cod !== montagem\.codigo\) lancarMontagem\(rapida\.checked\);/);
+ assert.match(t, /Lote <small class="footer-hint">\(opcional\)<\/small><input name="lote"/);
+ assert.match(t, /continuo:true,onDetected:ean=>\{ bipar\(ean\); \}/);
 });

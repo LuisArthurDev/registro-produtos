@@ -193,7 +193,10 @@ async function rotaUsuario(req, actor, loja, pathname, body, query){
   return { sucesso:true };
  }
  if (pathname === '/romaneios/transf/itens' && req.method === 'POST')
-  return gravarTransfItem(loja, await conf(loja, body.conferencia_id), body.codigo, actor.id, loteValidade(body.lote, body.validade));
+  {   // V168: conferência, produto e número (seq) buscados ao mesmo tempo
+   const lv = loteValidade(body.lote, body.validade), confId = id(body.conferencia_id, 'Conferência');
+   return gravarTransfItem(loja, conf(loja, confId), body.codigo, actor.id, lv, { confId });
+  }
  if (pathname === '/romaneios/transf/impressao' && req.method === 'POST'){   // V165: confirmar a impressão da etiqueta
   const confirmar = body.confirmar === true;
   let r;
@@ -222,25 +225,38 @@ async function produtoPorInterno(ci){
 }
 
 /** Um código bipado (celular ou, V144, leitor do PC pelo conector — criadoPor null) vira uma linha (1 unidade). */
-export async function gravarTransfItem(loja, c, codigoBruto, criadoPor, lv = null){
+// V168: promessa que nunca fica "rejeitada sem dono" (o Node derruba a função nesse caso); desembrulha com abrir().
+const semSusto = p => Promise.resolve(p).then(v => ({ v }), e => ({ e }));
+const abrir = async p => { const r = await p; if (r.e) throw r.e; return r.v; };
+const ultimoSeqTransf = confId => one('transf_itens', { conferencia_id:`eq.${confId}`, select:'seq', order:'seq.desc' });
+
+/** V168: `c` pode ser a conferência ou a promessa dela; com `confId` a busca do produto e do número (seq) começam
+ * junto com a da conferência (antes eram 4 consultas ao banco, uma depois da outra, a cada bipe). */
+export async function gravarTransfItem(loja, c, codigoBruto, criadoPor, lv = null, { confId = null } = {}){
+  const cP = semSusto(c);
+  const { codigo, etiqueta, interno } = codigoTransf(codigoBruto);
+  const idConf = confId || c?.id;
+  const produtoP = semSusto((async () => {
+   if (interno) return produtoPorInterno(codigo);   // V140: código interno digitado
+   if (etiqueta){
+    // V164: a mesma etiqueta L já lançada nesta conferência: o PC já disse de qual produto ela é.
+    const ja = await one('transf_itens', { conferencia_id:`eq.${idConf || (await abrir(cP)).id}`, codigo:`eq.${codigo}`, codigo_interno:'not.is.null',
+     select:'codigo_interno,descricao', order:'seq.desc' });
+    return ja ? { codigo_interno:ja.codigo_interno, descricao:ja.descricao } : null;
+   }
+   return (await rows('produtos', { ean:`eq.${codigo}`, select:'codigo_interno,descricao' }, 5, 1))[0] || null;
+  })());
+  const ultimoP = idConf ? semSusto(ultimoSeqTransf(idConf)) : null;
+  c = await abrir(cP);
   if (!['localizar','escolher','aberta','erro'].includes(c.situacao) || c.finalizar_pedido_em)
    throw bad('Esta conferência não recebe mais códigos.', 409);
-  const { codigo, etiqueta, interno } = codigoTransf(codigoBruto);
   if (lv && (etiqueta || interno)) throw bad('Lote e validade só valem para EAN (o PC faz a etiqueta pelo EAN).', 422);
-  let produto = null;
-  if (interno) produto = await produtoPorInterno(codigo);   // V140: código interno digitado
-  else if (etiqueta){
-   // V164: a mesma etiqueta L já lançada nesta conferência: o PC já disse de qual produto ela é.
-   const ja = await one('transf_itens', { conferencia_id:`eq.${c.id}`, codigo:`eq.${codigo}`, codigo_interno:'not.is.null',
-    select:'codigo_interno,descricao', order:'seq.desc' });
-   if (ja) produto = { codigo_interno:ja.codigo_interno, descricao:ja.descricao };
-  }
-  else produto = (await rows('produtos', { ean:`eq.${codigo}`, select:'codigo_interno,descricao' }, 5, 1))[0] || null;
+  const produto = await abrir(produtoP);
   const ci = interno ? codigo : codInterno(produto?.codigo_interno);
   // V163: EAN sem cadastro no site → o PC busca no Cadastro de Produtos do Procfit e o site cadastra.
   if (!interno && !etiqueta && !produto) await pedirCadastroProcfit(loja, codigo, 'transferencia');
   for (let t = 0; t < 10; t++){
-   const ultimo = await one('transf_itens', { conferencia_id:`eq.${c.id}`, select:'seq', order:'seq.desc' });
+   const ultimo = t === 0 && ultimoP ? await abrir(ultimoP) : await ultimoSeqTransf(c.id);
    try {
     const r = await db('transf_itens', { method:'POST', prefer:'return=representation', body:{ conferencia_id:c.id, loja_id:loja,
      seq:(ultimo?.seq || 0) + 1, codigo, codigo_interno:ci || null, descricao:produto?.descricao || null, criado_por:criadoPor || null,
