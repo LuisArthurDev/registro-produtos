@@ -719,14 +719,19 @@ export function telaRomaneios(ctx, ...args) {
    detalhePend = null; $('#rom-pend-detalhe').innerHTML = ''; assinaturaPend = ''; ocupado = false; await carregar();
   };
 
-  async function carregar(){
+  let desenhadoUmaVez = false;
+  async function carregar({ automatico = false } = {}){
    if (ocupado) return;
    ocupado = true;
    try {
-    dados = await request('/romaneios');
+    const novo = await request('/romaneios');
+    // V167: na atualização automática (3 s), se o servidor respondeu "não mudou" (304), não redesenha nada.
+    if (automatico && desenhadoUmaVez && novo?.__semMudanca === true) return;
+    dados = novo;
     // V139: a resposta pode chegar depois de trocar de tela (atualização a cada 3 s): sem a tela, não desenha
     // (antes dava "Cannot set properties of null (setting 'innerHTML')").
     if (!document.querySelector('#rom-root')) return;
+    desenhadoUmaVez = true;
     desenharAgente(); desenharLogin(); desenharSegundoPlano(); desenharAtiva(); desenharPendentes(); desenharInvalidados(); desenharNota(); desenharAjustes(); desenharLista(); }
    catch (e) { if (document.querySelector('#rom-root')) toast(e.message, true); }
    finally { ocupado = false; }
@@ -1308,7 +1313,7 @@ export function telaRomaneios(ctx, ...args) {
   await carregar();
   window.__romaneiosTimer = setInterval(() => {
    if (!document.querySelector('#rom-root') || state.route !== 'romaneios'){ clearInterval(window.__romaneiosTimer); return; }
-   if (!document.hidden) carregar();
+   if (!document.hidden) carregar({ automatico:true });
   }, 3000);
  }
  return romaneios(...args);

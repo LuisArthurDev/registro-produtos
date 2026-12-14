@@ -40,8 +40,8 @@ import { telaHistoricoPaginado } from './telas/historicoPaginado.js';
 import { telaGeneric } from './telas/generic.js';
 import { telaTransferenciasPainel } from './telas/transferenciasPainel.js';
 import { telaPerdas } from './telas/perdas.js';
-import { telaRomaneios } from './telas/romaneios.js?v=166';
-import { telaTransferencia } from './telas/transferencia.js?v=166';
+import { telaRomaneios } from './telas/romaneios.js?v=167';
+import { telaTransferencia } from './telas/transferencia.js?v=167';
 import { lerArquivoRomaneios } from './romaneio-importacao.js';
 /* Registro de Validades — frontend unificado. Não armazene chaves administrativas aqui. */
 iniciarTabelasResponsivas();
@@ -240,14 +240,50 @@ iniciarPersistenciaFiltros($('#content'),()=>({user:state.user?.id,loja:state.us
 const observerTabelas=new MutationObserver(paginarTabelasSimples);
 observerTabelas.observe($('#content'),{subtree:true,childList:true});
 
+// V167: cache das consultas GET. O servidor manda uma "impressão digital" (ETag) de cada resposta; na consulta
+// seguinte o navegador manda ela de volta e, se nada mudou, o servidor responde 304 (sem corpo) e usamos a cópia
+// guardada. Cada resposta vem marcada com __semMudanca (true = igual à anterior), para as telas não redesenharem à toa.
+const cacheGet=new Map();               // "usuário|loja|caminho" → {etag, texto, em}
+const CACHE_GET_MAX_BYTES=40*1024*1024;
+let cacheGetBytes=0,coletorGets=null,usarFrescoAte=0;
+const chaveCacheGet=path=>`${state.user?.id||''}|${state.user?.loja||state.loja}|${path}`;
+function marcarMudanca(data,semMudanca){
+  if(data&&typeof data==='object')Object.defineProperty(data,'__semMudanca',{value:semMudanca,enumerable:false,configurable:true});
+  return data;
+}
+function guardarCacheGet(chave,etag,texto){
+  const antes=cacheGet.get(chave);if(antes)cacheGetBytes-=antes.texto.length;
+  cacheGet.delete(chave);cacheGet.set(chave,{etag,texto,em:Date.now()});cacheGetBytes+=texto.length;
+  while(cacheGetBytes>CACHE_GET_MAX_BYTES&&cacheGet.size>1){const [k,v]=cacheGet.entries().next().value;cacheGet.delete(k);cacheGetBytes-=v.texto.length;}
+}
+// V167: memória das telas. Ao sair de uma tela pronta, ela fica guardada (com os botões funcionando). Ao voltar,
+// aparece na hora e o site pergunta ao servidor, por trás, se alguma consulta dela mudou: só redesenha se mudou.
+// Telas que se atualizam sozinhas (Retiradas e Conferência, a cada 3 s) ou usam a câmera não entram na memória.
+const memoriaTelas=new Map();           // rota → {frag, dono, em, gets, estado, rolagem}
+const TELAS_SEM_MEMORIA=new Set(['romaneios','conf-transferencia','lancamentos','visualizacao']);
+const MEMORIA_TELAS_MAX=8,MEMORIA_TELAS_MS=15*60*1000;
+const donoDaTela=()=>`${state.user?.id||''}|${state.user?.loja||state.loja}`;
+function limparCacheDoSite(){cacheGet.clear();cacheGetBytes=0;memoriaTelas.clear();}
 async function request(path,{method='GET',body=null,retries=method==='GET'?2:0,timeout=45000}={}){
+  const ehGet=method==='GET',chave=ehGet?chaveCacheGet(path):'';
+  if(ehGet&&coletorGets)coletorGets.add(path);
+  const guardado=ehGet?cacheGet.get(chave):null;
+  // Logo depois de uma revalidação, o redesenho usa o que acabou de chegar, sem perguntar de novo ao servidor.
+  if(guardado&&Date.now()<usarFrescoAte&&Date.now()-guardado.em<20000)return marcarMudanca(JSON.parse(guardado.texto),true);
   let last;
   for(let n=0;n<=retries;n++){
     const c=new AbortController();const t=setTimeout(()=>c.abort(),timeout);
     try{
-      const res=await fetch('/api'+path,{method,headers:{'Content-Type':'application/json',...(state.token?{'Authorization':`Bearer ${state.token}`}:{})},body:body===null?undefined:JSON.stringify(body),signal:c.signal,cache:'no-store'});
-      const data=await res.json().catch(()=>({sucesso:false,mensagem:'Resposta inválida do servidor.'}));
+      const res=await fetch('/api'+path,{method,headers:{'Content-Type':'application/json',...(state.token?{'Authorization':`Bearer ${state.token}`}:{}),...(guardado?.etag?{'If-None-Match':guardado.etag}:{})},body:body===null?undefined:JSON.stringify(body),signal:c.signal,cache:'no-store'});
+      if(res.status===304&&guardado){guardado.em=Date.now();return marcarMudanca(JSON.parse(guardado.texto),true);}
+      const texto=await res.text().catch(()=>'');
+      let data;try{data=JSON.parse(texto);}catch{data={sucesso:false,mensagem:'Resposta inválida do servidor.'};}
       if(!res.ok){const e=new Error((data.mensagem||`Erro ${res.status}`)+(data.referencia?` (referência: ${data.referencia})`:''));e.code=res.status;throw e;}
+      if(ehGet&&texto){
+        const semMudanca=!!guardado&&guardado.texto===texto;
+        guardarCacheGet(chave,res.headers.get('ETag')||'',texto);
+        return marcarMudanca(data,semMudanca);
+      }
       return data;
     }catch(e){
       last=e;
@@ -437,7 +473,7 @@ function showApp(fromLogin=false){
   if(requested==='lancamentos'&&!isGeral())queueMicrotask(abrirNovoLancamento);
 }
 async function logout(call=true){
- void fecharScanner();
+ void fecharScanner();limparCacheDoSite();
  if(call&&state.token){
    // Primeiro revoga a assinatura da sessão atual; depois encerra a sessão no banco.
    await Promise.race([desassociarPush(request),new Promise(resolve=>setTimeout(resolve,2300))]);
@@ -482,14 +518,56 @@ function navigate(route){
  renderRoute(route);
 }
 let routeRenderEpoch=0;
-async function renderRoute(route){
+// V167: guarda a tela que está saindo (só se terminou de desenhar e não é uma das telas sem memória).
+function guardarTelaQueSai(content){
+ const rota=content.dataset.telaPronta;
+ if(!rota||TELAS_SEM_MEMORIA.has(rota)||!content.firstChild)return;
+ const frag=document.createDocumentFragment();
+ while(content.firstChild)frag.appendChild(content.firstChild);
+ memoriaTelas.delete(rota);
+ memoriaTelas.set(rota,{frag,dono:donoDaTela(),em:Date.now(),gets:content.__getsDaTela||[],rolagem:window.scrollY,
+  estado:{mapRows:state.mapRows,staff:state.staff,pending:state.pending,mapaEmQueima:state.mapaEmQueima,mapaEmQueimaDisponivel:state.mapaEmQueimaDisponivel}});
+ while(memoriaTelas.size>MEMORIA_TELAS_MAX)memoriaTelas.delete(memoriaTelas.keys().next().value);
+}
+const editandoNaTela=content=>!!document.querySelector('dialog[open]')||(content.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||''));
+// V167: depois de mostrar uma tela da memória, pergunta ao servidor (com a impressão digital) se as consultas dela
+// mudaram. Nada mudou: não faz nada. Mudou: redesenha a tela sem o "carregando", mantendo rolagem e filtros.
+async function revalidarTela(route,epoch,gets){
+ if(!gets.length)return;
+ const resultados=await Promise.all(gets.map(p=>request(p,{retries:0,timeout:30000}).then(d=>d?.__semMudanca===true).catch(()=>true)));
+ if(epoch!==routeRenderEpoch||state.route!==route||resultados.every(Boolean))return;
+ const content=$('#content');
+ for(let i=0;i<30&&editandoNaTela(content);i++){                    // alguém digitando: espera até 60 s
+  await new Promise(ok=>setTimeout(ok,2000));
+  if(epoch!==routeRenderEpoch||state.route!==route)return;
+ }
+ const y=window.scrollY;usarFrescoAte=Date.now()+20000;
+ try{await renderRoute(route,{redesenho:true});}
+ finally{usarFrescoAte=0;}
+ if(state.route===route)window.scrollTo(0,y);
+}
+async function renderRoute(route,{redesenho=false}={}){
  const renderEpoch=++routeRenderEpoch;
  const content=$('#content'),id=state.user?.id,loja=state.user?.loja||state.loja;
  // Antes de qualquer atualização, capturar os filtros da rota ANTERIOR;
  // a aba nova tem estado separado, mesmo ao trocar de loja/usuário.
  if(id&&content.dataset.filtrosRota&&content.dataset.restaurandoFiltros!=='1')
    capturarFiltros(content,{storage:localStorage,key:chaveFiltros(id,loja,content.dataset.filtrosRota)});
- content.dataset.filtrosRota='';content.dataset.restaurandoFiltros='1';content.innerHTML=loading();try{
+ if(!redesenho){
+  if(content.dataset.telaPronta&&content.dataset.telaPronta!==route)guardarTelaQueSai(content);
+  const m=memoriaTelas.get(route);memoriaTelas.delete(route);
+  if(m&&m.dono===donoDaTela()&&Date.now()-m.em<MEMORIA_TELAS_MS&&!TELAS_SEM_MEMORIA.has(route)){
+   content.innerHTML='';content.appendChild(m.frag);Object.assign(state,m.estado);
+   content.__getsDaTela=m.gets;content.dataset.filtrosRota=route;content.dataset.telaPronta=route;
+   delete content.dataset.restaurandoFiltros;
+   requestAnimationFrame(()=>window.scrollTo(0,m.rolagem));
+   void revalidarTela(route,renderEpoch,m.gets).catch(e=>console.warn('Revalidação da tela:',e.message));
+   return;
+  }
+ }
+ const coletor=new Set();coletorGets=coletor;
+ content.dataset.telaPronta='';
+ content.dataset.filtrosRota='';content.dataset.restaurandoFiltros='1';if(!redesenho)content.innerHTML=loading();try{
   if(state.user?.perfil==='funcionario'&&!['lancamentos','visualizacao'].includes(route)){
     // Guarda adicional contra chamadas diretas ou hash alterado por funcionário.
     window.location.replace(window.matchMedia('(max-width:900px)').matches?'/lancamentos.html':'/visualizacao.html');return;
@@ -506,12 +584,16 @@ async function renderRoute(route){
     if(area){const b=document.createElement('button');b.type='button';b.id='importar-mapa-foto';b.className='btn-outline';b.textContent='📷 Importar mapa por foto';b.addEventListener('click',importarMapaFoto);area.appendChild(b);}
   }
   content.dataset.filtrosRota=route;
+  if(coletorGets===coletor)coletorGets=null;
+  content.__getsDaTela=[...coletor];content.dataset.telaPronta=route;   // V167: pronta para entrar na memória
   if(id){
     try{await restaurarFiltros(content,{storage:localStorage,key:chaveFiltros(id,loja,route)});}
     catch(err){console.warn('Não foi possível restaurar todos os filtros:',err.message);}
     finally{delete content.dataset.restaurandoFiltros;}
   }else delete content.dataset.restaurandoFiltros;
- }catch(e){if(renderEpoch!==routeRenderEpoch||state.route!==route)return;delete content.dataset.restaurandoFiltros;content.innerHTML=header('Não foi possível carregar','Verifique a conexão e tente novamente.')+`<div class="card card-pad"><div class="notice danger">${H(e.message)}</div><div class="form-actions"><button class="primary" id="btn-reload">Tentar novamente</button></div></div>`;$('#btn-reload').onclick=()=>renderRoute(route);}}
+ }catch(e){if(coletorGets===coletor)coletorGets=null;if(renderEpoch!==routeRenderEpoch||state.route!==route)return;delete content.dataset.restaurandoFiltros;
+  if(redesenho){console.warn('Atualização da tela falhou; ficou o que já estava:',e.message);return;}
+  content.innerHTML=header('Não foi possível carregar','Verifique a conexão e tente novamente.')+`<div class="card card-pad"><div class="notice danger">${H(e.message)}</div><div class="form-actions"><button class="primary" id="btn-reload">Tentar novamente</button></div></div>`;$('#btn-reload').onclick=()=>renderRoute(route);}}
 async function getMaps(mapa=''){
  const p=new URLSearchParams();if(lojaParams())p.set('loja',state.loja);if(mapa)p.set('mapa',mapa);
  // Não limitar a 15/25/50 linhas nem aos 16.000 registros da consulta legada.

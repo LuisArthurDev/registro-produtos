@@ -9,15 +9,17 @@ const index=readFileSync(new URL('../public/index.html',import.meta.url),'utf8')
 const launch=readFileSync(new URL('../public/lancamentos.html',import.meta.url),'utf8');
 function createStorage(){const m=new Map();return {getItem:k=>m.get(k)||null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};}
 function runRequest(code,reply){
- const ctx={state:{token:'abc',user:null},fetch:async()=>reply,AbortController,clearTimeout,setTimeout,Error,JSON,Promise};
+ // V167: request() lê a resposta como texto (para comparar com a anterior) e olha o ETag.
+ const resposta={...reply,headers:{get:()=>null},text:async()=>JSON.stringify(await reply.json())};
+ const ctx={state:{token:'abc',user:null},fetch:async()=>resposta,AbortController,clearTimeout,setTimeout,Error,JSON,Promise};
  vm.createContext(ctx);vm.runInContext(code,ctx);return ctx.request('/sessao',{retries:0,timeout:400});
 }
 test('HTTP 401 mantém o código para ser tratado como sessão expirada',async()=>{
- const code=app.slice(app.indexOf('async function request('),app.indexOf('let verificacaoDeSessao401=null;'));
+ const code=app.slice(app.indexOf('// V167: cache das consultas GET'),app.indexOf('let verificacaoDeSessao401=null;'));
  await assert.rejects(runRequest(code,{ok:false,status:401,json:async()=>({mensagem:'Sessão inválida'})}),e=>e.code===401&&/Sessão inválida/.test(e.message));
 });
 test('HTTP 503 continua identificado para diagnóstico sem eliminar sessão',async()=>{
- const code=app.slice(app.indexOf('async function request('),app.indexOf('let verificacaoDeSessao401=null;'));
+ const code=app.slice(app.indexOf('// V167: cache das consultas GET'),app.indexOf('let verificacaoDeSessao401=null;'));
  await assert.rejects(runRequest(code,{ok:false,status:503,json:async()=>({mensagem:'Supabase indisponível',referencia:'TESTE'})}),e=>e.code===503&&/TESTE/.test(e.message));
 });
 test('ponte móvel só reutiliza login de curta duração validado neste dispositivo',()=>{

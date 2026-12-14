@@ -472,10 +472,12 @@ export function telaTransferencia(ctx){
     <td><button type="button" class="action-link" data-tr-ver="${H(c.id)}">Ver</button></td></tr>`; }));
  }
 
- async function carregar(){
+ let desenhadoUmaVez = false, semMudanca = false;
+ async function carregar({ automatico = false } = {}){
   if (ocupado) return; ocupado = true;
   const aviso = $('#tr-aviso-rede');
-  try { const sel = selecionada(); dados = await request(`/romaneios/transf${sel ? `?conferencia_id=${encodeURIComponent(sel)}` : ''}`); }
+  try { const sel = selecionada(); const novo = await request(`/romaneios/transf${sel ? `?conferencia_id=${encodeURIComponent(sel)}` : ''}`);
+   semMudanca = automatico && desenhadoUmaVez && novo?.__semMudanca === true; dados = novo; }
   catch (e) {
    // V152: sem internet por um instante não apaga a conferência da tela (antes o campo sumia, os bipes da câmera
    // se perdiam e ela não reabria). Só avisa; a tela continua e tenta de novo em 3 s.
@@ -486,6 +488,9 @@ export function telaTransferencia(ctx){
   finally { ocupado = false; }
   if (aviso) aviso.hidden = true;
   if (!document.querySelector('#tr-root')) return;                   // saiu da tela durante a consulta
+  // V167: atualização automática sem mudança (304): não redesenha; só tenta reenviar os bipes guardados.
+  if (semMudanca){ void reenviarGuardados(); return; }
+  desenhadoUmaVez = true;
   desenharAgente(); desenharLogin(); desenharOcorrencias(); desenharFinalizando(); desenharMinimizadas();
   if (scannerLivre()) desenharAtiva();                                // V150: com a câmera aberta não recria o campo do código
   desenharHistorico();
@@ -584,7 +589,7 @@ export function telaTransferencia(ctx){
  carregar();
  window.__transfTimer = setInterval(() => {
   if (!document.querySelector('#tr-root') || state.route !== 'conf-transferencia'){ clearInterval(window.__transfTimer); return; }
-  if (!document.hidden && !document.querySelector('dialog[open]')) carregar();
+  if (!document.hidden && !document.querySelector('dialog[open]')) carregar({ automatico:true });
   else if (!document.hidden) void reenviarGuardados();              // V152: reenvia mesmo com a câmera aberta
  }, 3000);
 }

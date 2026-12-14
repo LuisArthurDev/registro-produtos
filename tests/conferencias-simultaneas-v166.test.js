@@ -34,7 +34,7 @@ test('V166: SQL 073, Minimizar nas duas telas e versão', () => {
  assert.match(tr, /id="tr-minimizar"/); assert.match(tr, /data-tr-abrir-id=/); assert.match(tr, /conferencia_id=\$\{encodeURIComponent\(sel\)\}/);
  assert.match(rom, /id="rom-minimizar"/); assert.match(rom, /selId = 'nenhuma'/);
  assert.match(ler('api/_lib/romaneios.js'), /criado_por_nome:nomes\.get\(c\.criado_por\)/);
- assert.match(ler('public/sw.js'), /registro-validades-v166-conferencias-simultaneas/);
+ assert.ok(Number(/registro-validades-v(\d+)-/.exec(ler('public/sw.js'))?.[1]) >= 166);   // V167: versão 166 ou mais nova
 });
 
 test('V166: gerente vê no Painel só Conferência e Retiradas (e o servidor libera /romaneios)', () => {

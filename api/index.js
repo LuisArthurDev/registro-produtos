@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import { tratarNotificacoes } from './notificacoes.js';
 import { reconhecerMapaOCRSpace } from './ocr-space.js';
 import { inicioCicloMapa, fimCicloMapa } from './ciclo-mapa.js';
@@ -1695,8 +1695,21 @@ async function handle(req){
   }
   throw bad('Rota não implementada.',404);
 }
+// V167: "impressão digital" (ETag) das respostas GET. Se o navegador manda a mesma em If-None-Match, a resposta
+// é 304 sem corpo: a tela sabe que nada mudou e não baixa/redesenha. O batimento do Conector (ultimo_contato muda a
+// cada poucos segundos) fica fora da conta; "online/offline" continua dentro.
+export function etagDe(result){
+  const texto=JSON.stringify(result,(k,v)=>k==='ultimo_contato'?undefined:v);
+  return `W/"${createHash('sha1').update(texto===undefined?'':texto).digest('base64url')}"`;
+}
+export const etagConfere=(cabecalho,etag)=>String(cabecalho||'').split(',').map(s=>s.trim()).includes(etag);
 export default async function handler(req,res){
-  try {const result=await handle(req);json(res,200,result);}
+  try {const result=await handle(req);
+    if(req.method==='GET'&&result!==undefined){
+      const etag=etagDe(result);res.setHeader('ETag',etag);
+      if(etagConfere(req.headers?.['if-none-match'],etag)){res.statusCode=304;res.setHeader('Cache-Control','no-store');res.end();return;}
+    }
+    json(res,200,result);}
   catch(e){
     const code=e.status&&e.status>=400&&e.status<600?e.status:500;
     const referencia=randomBytes(4).toString('hex').toUpperCase();
