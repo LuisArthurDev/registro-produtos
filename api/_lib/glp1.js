@@ -22,8 +22,8 @@ async function itensDaLoja(loja){
   id:i.id, produto_id:i.produto_id, ean:i.produtos?.ean || '', codigo_interno:i.produtos?.codigo_interno || '', descricao:i.produtos?.descricao || '',
   sistemico:porProduto.has(i.produto_id) ? num(porProduto.get(i.produto_id).quantidade) : null,
   sistemico_em:porProduto.get(i.produto_id)?.atualizado_em || null
- })).sort((a, b) => a.descricao.localeCompare(b.descricao, 'pt-BR'));
-}
+ })).sort((a, b) => (Number(a.codigo_interno) || Infinity) - (Number(b.codigo_interno) || Infinity) || a.descricao.localeCompare(b.descricao, 'pt-BR'));
+}   // V170: ordem por código interno (a mesma em que o Conector lê as faixas: 92780 … 92783)
 
 export async function glp1Usuario(req, actor, pathname, body, query){
  const loja = actor.loja_id;
@@ -52,25 +52,40 @@ export async function glp1Usuario(req, actor, pathname, body, query){
 
   if (pathname === '/romaneios/glp1/buscar' && req.method === 'GET'){
    soAdmin(actor);
-   const q = norm(qv('q'));
-   if (q.length < 3) throw bad('Digite pelo menos 3 letras ou números.', 422);
-   let params;
-   if (/^\d{8,14}$/.test(q)) params = { ean:`eq.${q}` };
-   else if (/^\d{1,7}$/.test(q)) params = { codigo_interno:`eq.${q}` };
-   else params = { descricao:`ilike.*${q.replace(/[*,()]/g, ' ')}*` };
-   const achados = await db('produtos', { params:{ ...params, select:'id,ean,codigo_interno,descricao', order:'descricao.asc', limit:'40' } }) || [];
-   return { sucesso:true, produtos:achados };
+   const raw = norm(qv('q'));
+   if (!raw) throw bad('Digite um código, EAN ou nome.', 422);
+   // V170: vários códigos/EANs de uma vez (separados por vírgula, espaço ou ponto-e-vírgula), ou um nome.
+   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
+   const codigos = [...new Set(tokens.filter(t => /^\d{1,7}$/.test(t)))];
+   const eans = [...new Set(tokens.filter(t => /^\d{8,14}$/.test(t)))];
+   let achados;
+   if (codigos.length || eans.length){
+    const ors = [];
+    if (codigos.length) ors.push(`codigo_interno.in.(${codigos.join(',')})`);
+    if (eans.length) ors.push(`ean.in.(${eans.join(',')})`);
+    achados = await db('produtos', { params:{ or:`(${ors.join(',')})`, select:'id,ean,codigo_interno,descricao', limit:'400' } }) || [];
+   } else {
+    if (raw.length < 3) throw bad('Digite pelo menos 3 letras.', 422);
+    achados = await db('produtos', { params:{ descricao:`ilike.*${raw.replace(/[*,()]/g, ' ')}*`, select:'id,ean,codigo_interno,descricao', order:'descricao.asc', limit:'60' } }) || [];
+   }
+   achados.sort((a, b) => (Number(a.codigo_interno) || Infinity) - (Number(b.codigo_interno) || Infinity));
+   const achouCod = new Set(achados.map(p => String(p.codigo_interno)));
+   const faltando = codigos.filter(c => !achouCod.has(c));   // códigos digitados que não existem no catálogo
+   return { sucesso:true, produtos:achados, faltando };
   }
 
   if (pathname === '/romaneios/glp1/itens' && req.method === 'POST'){
    soAdmin(actor);
-   const produto = norm(body.produto_id);
-   if (!/^[0-9a-f-]{36}$/i.test(produto)) throw bad('Produto inválido.', 422);
-   if (!await one('produtos', { id:`eq.${produto}`, select:'id' })) throw bad('Produto não encontrado.', 404);
+   // V170: um produto (produto_id) ou vários de uma vez (produto_ids).
+   const ids = [...new Set((Array.isArray(body.produto_ids) ? body.produto_ids : [body.produto_id]).map(norm).filter(id => /^[0-9a-f-]{36}$/i.test(id)))];
+   if (!ids.length) throw bad('Produto inválido.', 422);
+   if (ids.length > 300) throw bad('Inclua até 300 produtos por vez.', 422);
+   const existem = await db('produtos', { params:{ id:`in.(${ids.join(',')})`, select:'id' } }) || [];
+   if (existem.length !== ids.length) throw bad('Há produto(s) que não existem no catálogo.', 404);
    await db('glp1_itens', { method:'POST', params:{ on_conflict:'loja_id,produto_id' }, prefer:'resolution=merge-duplicates,return=minimal',
-    body:{ loja_id:loja, produto_id:produto, ativo:true, criado_por:actor.id, criado_em:agora() } });
-   await audit(actor, 'glp1_item_incluir', { produto_id:produto });
-   return { sucesso:true };
+    body:ids.map(produto_id => ({ loja_id:loja, produto_id, ativo:true, criado_por:actor.id, criado_em:agora() })) });
+   await audit(actor, 'glp1_item_incluir', { quantos:ids.length });
+   return { sucesso:true, incluidos:ids.length };
   }
 
   if (pathname === '/romaneios/glp1/itens/remover' && req.method === 'POST'){

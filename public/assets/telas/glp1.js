@@ -37,9 +37,15 @@ export function telaGlp1(ctx) {
     ${hoje && dados.itens.length ? `<div class="form-actions"><span class="footer-hint" id="glp1-resumo"></span><button type="button" class="primary" id="glp1-salvar">Salvar contagem de hoje</button></div>` : ''}
    </section>
    ${dados.pode_editar ? `<section class="card card-pad" style="margin-top:18px"><h2>Itens da contagem</h2>
-    <p class="footer-hint">Procure pelo EAN, código interno ou nome e toque em Incluir.</p>
-    <div class="filter-row"><input id="glp1-busca" class="wide" placeholder="Ex.: OZEMPIC, MOUNJARO, 7896…"><button type="button" class="btn-outline" id="glp1-buscar">Procurar</button></div>
-    <div id="glp1-achados"></div></section>` : ''}
+    <p class="footer-hint">${dados.itens.length} produto(s) na contagem, em ordem de código.</p>
+    <div class="form-actions"><button type="button" class="btn-outline" id="glp1-abrir-incluir">Incluir produtos</button></div></section>
+    <dialog id="glp1-incluir-dialog" class="dialog dialog-wide"><div class="dialog-inner">
+     <h3>Incluir produtos na contagem</h3>
+     <p class="footer-hint">Procure por nome, ou cole vários códigos/EANs separados por vírgula ou espaço (ex.: 71039, 71040, 92780). Eles aparecem abaixo para incluir um a um ou todos de uma vez.</p>
+     <div class="filter-row"><input id="glp1-busca" class="wide" placeholder="Ex.: 71039, 71040, 92780 ou OZEMPIC"><button type="button" class="btn-outline" id="glp1-buscar">Procurar</button></div>
+     <div id="glp1-achados"></div>
+     <div class="form-actions"><button type="button" class="btn-outline" id="glp1-incluir-fechar">Fechar</button></div>
+    </div></dialog>` : ''}
    <section class="card card-pad" style="margin-top:18px"><h2>Dias contados</h2><div id="glp1-dias"></div></section>`;
 
   const linhas = dados.itens.map(i => {
@@ -55,7 +61,7 @@ export function telaGlp1(ctx) {
   });
   $('#glp1-tabela').innerHTML = dados.itens.length
    ? `<div class="table-wrap"><table><thead><tr><th>Código</th><th>Produto</th><th>Sistema</th><th>Físico</th><th>Diferença</th><th>Salvo</th>${dados.pode_editar && hoje ? '<th></th>' : ''}</tr></thead><tbody>${linhas.join('')}</tbody></table></div>`
-   : `<p class="footer-hint">${dados.pode_editar ? 'Nenhum item cadastrado. Inclua os produtos GLP-1 logo abaixo.' : 'O administrador da loja ainda não cadastrou os itens da contagem.'}</p>`;
+   : `<p class="footer-hint">${dados.pode_editar ? 'Nenhum item cadastrado. Toque em "Incluir produtos" abaixo.' : 'O administrador da loja ainda não cadastrou os itens da contagem.'}</p>`;
   diferencas();
 
   $('#glp1-dias').innerHTML = dados.dias.length ? `<div class="table-wrap"><table><thead><tr><th>Dia</th><th>Itens</th><th>Com diferença</th><th></th></tr></thead><tbody>${
@@ -72,23 +78,41 @@ export function telaGlp1(ctx) {
    if (!await confirmDialog('Tirar da contagem', 'Tirar este produto da Contagem GLP-1? As contagens já salvas continuam no histórico.')) return;
    try { await request('/romaneios/glp1/itens/remover', { method:'POST', body:{ id:b.dataset.id } }); toast('Produto retirado da contagem.'); await carregar(); } catch (err) { toast(err.message, true); }
   });
-  if ($('#glp1-buscar')) {
-   const buscar = async () => {
+  if ($('#glp1-abrir-incluir')) {
+   const dlg = $('#glp1-incluir-dialog');
+   let mudou = false;
+   const incluir = async ids => {
     try {
-     const r = await request('/romaneios/glp1/buscar?q=' + encodeURIComponent($('#glp1-busca').value.trim()));
-     const ja = new Set(dados.itens.map(i => i.produto_id));
-     $('#glp1-achados').innerHTML = r.produtos.length ? `<div class="table-wrap"><table><thead><tr><th>Código</th><th>EAN</th><th>Produto</th><th></th></tr></thead><tbody>${
-      r.produtos.map(p => `<tr><td>${H(p.codigo_interno || '')}</td><td>${H(p.ean)}</td><td>${H(p.descricao)}</td><td>${ja.has(p.id) ? pill('Na lista', 'green') : `<button type="button" class="action-link glp1-incluir" data-id="${H(p.id)}">Incluir</button>`}</td></tr>`).join('')
-     }</tbody></table></div>` : '<p class="footer-hint">Nada encontrado.</p>';
-     document.querySelectorAll('.glp1-incluir').forEach(b => b.onclick = async () => {
-      try { await request('/romaneios/glp1/itens', { method:'POST', body:{ produto_id:b.dataset.id } }); toast('Produto incluído na contagem.'); await carregar(); } catch (err) { toast(err.message, true); }
-     });
+     await request('/romaneios/glp1/itens', { method:'POST', body:ids.length > 1 ? { produto_ids:ids } : { produto_id:ids[0] } });
+     ids.forEach(id => { if (!dados.itens.some(i => i.produto_id === id)) dados.itens.push({ produto_id:id }); });
+     mudou = true;
+     toast(ids.length > 1 ? `${ids.length} produtos incluídos.` : 'Produto incluído na contagem.');
+     buscar();
     } catch (err) { toast(err.message, true); }
    };
+   const buscar = async () => {
+    const q = $('#glp1-busca').value.trim();
+    if (!q) return;
+    try {
+     const r = await request('/romaneios/glp1/buscar?q=' + encodeURIComponent(q));
+     const ja = new Set(dados.itens.map(i => i.produto_id));
+     const novos = r.produtos.filter(p => !ja.has(p.id));
+     $('#glp1-achados').innerHTML = (r.faltando?.length ? `<p class="footer-hint">Não achei no catálogo: ${r.faltando.map(H).join(', ')}.</p>` : '') +
+      (r.produtos.length ? `<div class="table-wrap"><table><thead><tr><th>Código</th><th>EAN</th><th>Produto</th><th></th></tr></thead><tbody>${
+       r.produtos.map(p => `<tr><td>${H(p.codigo_interno || '')}</td><td>${H(p.ean)}</td><td>${H(p.descricao)}</td><td>${ja.has(p.id) ? pill('Na lista', 'green') : `<button type="button" class="action-link glp1-incluir" data-id="${H(p.id)}">Incluir</button>`}</td></tr>`).join('')
+      }</tbody></table></div>${novos.length ? `<div class="form-actions"><button type="button" class="primary" id="glp1-incluir-todos">Incluir todos (${novos.length})</button></div>` : ''}`
+       : '<p class="footer-hint">Nada encontrado.</p>');
+     document.querySelectorAll('.glp1-incluir').forEach(b => b.onclick = () => incluir([b.dataset.id]));
+     if ($('#glp1-incluir-todos')) $('#glp1-incluir-todos').onclick = () => incluir(novos.map(p => p.id));
+    } catch (err) { toast(err.message, true); }
+   };
+   $('#glp1-abrir-incluir').onclick = () => { mudou = false; $('#glp1-achados').innerHTML = ''; $('#glp1-busca').value = ''; dlg.showModal(); $('#glp1-busca').focus(); };
+   $('#glp1-incluir-fechar').onclick = () => dlg.close();
+   dlg.addEventListener('close', () => { if (mudou) carregar().catch(err => toast(err.message, true)); });
    $('#glp1-buscar').onclick = buscar;
    $('#glp1-busca').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); buscar(); } };
   }
-  if (hoje && dados.pedido?.pedido_em && !dados.pedido.atendido_em) espera = setTimeout(() => { if ($('#glp1-tabela')) carregar().catch(() => {}); }, 10000);
+  if (hoje && dados.pedido?.pedido_em && !dados.pedido.atendido_em) espera = setTimeout(() => { if ($('#glp1-tabela') && !document.querySelector('#glp1-incluir-dialog[open]')) carregar().catch(() => {}); }, 10000);
  }
 
  function diferencas(){
