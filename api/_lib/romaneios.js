@@ -1108,7 +1108,7 @@ async function romaneiosUsuario2(req, actor, loja, pathname, body, query){
 }
 
 // ---------------------------------------------------------------- programa ponte (PC da loja)
-async function autenticarAgente(req){
+export async function autenticarAgente(req){
  const token = String(req.headers['x-agente-token'] || '').trim();
  if (!/^[a-f0-9]{64}$/i.test(token)) throw bad('Chave do programa ausente.', 401);
  const a = await one('romaneio_agentes', { token_hash:`eq.${sha(token.toLowerCase())}`, select:'loja_id,ultimo_contato' });

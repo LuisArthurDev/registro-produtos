@@ -5,7 +5,7 @@ import { inicioCicloMapa, fimCicloMapa } from './ciclo-mapa.js';
 import { elegivelTentativaVenda } from '../public/assets/tentativa.js';
 import { chaveSecao, secaoPadraoIgnorada, secaoNaoVisivel } from './secoes.js';
 import { ordenarSugestoesQueima } from './sugestoes-queima.js';
-import { romaneiosUsuario, romaneiosAgente } from './_lib/romaneios.js'; // em _lib: arquivo em api/ com nome de rota vira função própria no Vercel (V102)
+import { romaneiosUsuario, romaneiosAgente, autenticarAgente } from './_lib/romaneios.js'; // em _lib: arquivo em api/ com nome de rota vira função própria no Vercel (V102)
 
 import { urlBase, secret, bad, norm, json, db, rows, one, parametrosPaginacaoCompleta, requestBody } from './_lib/supabase.js';
 import { normalizarNome, eanValido, dataValida, hojeSaoPaulo, limiteMinimoQueima, prazoInsuficienteParaQueima, validadeVencidaParaQueima, validarRegistroQueima, validarPrazoQueima, matriculaNormalizada } from './_lib/regras.js';
@@ -545,7 +545,13 @@ async function stock(req,actor,pathname,body,query){
     return {sucesso:true,registros:await filtrarRegistrosSecao(r.map(x=>({...x,...x.produtos,produtos:undefined})),loja)};
   }
   admin(actor);
-  if(!Array.isArray(body.itens)||body.itens.length>300)throw bad('Envie até 300 linhas por lote.');
+  return importarSaldos(loja,body.itens,actor,300);
+}
+/* V169: importação de saldos usada pela tela (lotes de 300) e pelo Conector do PC (lotes de 1000, só o que mudou).
+ * Saldo 0 é aceito: é assim que o Conector zera um produto que tinha estoque. */
+export async function importarSaldos(loja,lista,actor,limite=300){
+  const body={itens:lista};
+  if(!Array.isArray(body.itens)||body.itens.length>limite)throw bad(`Envie até ${limite} linhas por lote.`);
   const codigos=[...new Set(body.itens.map(x=>norm(x.codigo_interno)).filter(x=>/^\d{1,40}$/.test(x)))];
   const catalogo=new Map();
   for(let i=0;i<codigos.length;i+=65){
@@ -1534,6 +1540,11 @@ async function handle(req){
   if(pathname==='/login'&&req.method==='POST')return login(body,req);
   if(pathname.startsWith('/notificacoes/'))return tratarNotificacoes(req,{pathname,body,query,db,rows,one,authenticate,admin,actorLoja,audit});
   // V100: programa ponte do PC (Conferência de Romaneio) usa a própria chave, não sessão de usuário.
+  // V169: Conector do PC manda o estoque lido no Procfit (Estoque Atual dos Produtos), só os saldos que mudaram.
+  if(pathname==='/agente/romaneios/estoque'&&req.method==='POST'){
+    const loja=await autenticarAgente(req);
+    return importarSaldos(loja,body.itens,{id:null,loja_id:loja,perfil:'conector'},500);
+  }
   if(pathname.startsWith('/agente/romaneios/'))return romaneiosAgente(req,pathname,body);
   const {actor,sessao}=await authenticate(req);
   // Acompanhamento mensal: ciclo 20 -> 19, independente do mês de validade.
