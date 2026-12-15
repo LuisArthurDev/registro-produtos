@@ -1,0 +1,251 @@
+﻿CONECTOR PROCFIT — PAINEL CONFERENTE (v9.12)
+============================================
+
+NOVO NA v9.12 (15/12/2026)
+--------------------------
+- INSTALADOR: baixe no Painel Conferente → Configurações → "Baixar o instalador do Conector". Ele já vem com o
+  site e a chave da loja, instala em C:\Program Files\Conector Procfit, abre junto com o Windows e já liga.
+  Para tirar do PC: Configurações do Windows → Aplicativos → "Conector Procfit" → Desinstalar.
+- CONTAGEM GLP-1: o botão "Atualizar saldo agora" do site pede ao Conector uma leitura nova do Estoque.
+- Menus no alto (Conector, Estoque, Ver Procfit, Configurações), registro do Estoque separado e cancelar leitura (v9.11).
+
+NOVO NA v9.9 (14/12/2026) — melhorias da exploração do Procfit (backup da v9.8.5 em ..\Backups\)
+------------------------------------------------------------------------------------------------
+- TRAVA DE BOTÕES: o conector se recusa a apertar, nas telas de cadastro, os botões Excluir (−), E-mail,
+  Copiar registro (seta curva →, gera número novo na hora), EDI Exportação e EDI Importação, e o Ctrl+E.
+  Se algum dia tentar, para com a mensagem "Bloqueado: ..." e nada é feito no Procfit.
+- CONFERÊNCIA NA LOJA, ABRIR PELO NÚMERO: se o campo "Registro..." não abrir a conferência, tenta pela lupa
+  (filtro da coluna Conferência → dois cliques), o mesmo caminho que já funciona na Conferência de Rom.
+- PROVA DA GRAVAÇÃO: depois do Ctrl+G da Conferência na Loja, o log diz "Gravação confirmada: conferência N no modo
+  consulta" (campos travados = gravada) ou "ATENÇÃO ... não confirmei a gravação". Só avisa: nunca grava de novo.
+- ATALHO DE TECLADO: se o link "Divergências Romaneio" não abrir a lista, tenta o atalho Shift+F1 (a 1ª Consulta
+  Auxiliar da tela). Se o Procfit mostrar erro com o atalho, o erro é fechado e o conector para como antes.
+- BASE DE TESTE (Homologação): no config.json, "procfit_base": 2 faz o login na "02 - Homologação Local" (cópia
+  para testar versões novas sem mexer na loja); 1 = "01 - PRODUÇÃO - LOCAL". Sem a opção: não mexe (como antes).
+  O log mostra "*** HOMOLOGAÇÃO ***" quando estiver na base de teste. Volte para 1 (ou apague) depois do teste.
+
+NOVO NA v9.2 (12/12/2026) — janela de bipagem só quando você quiser
+-------------------------------------------------------------------
+- A janelinha dos bipes (canto da tela) vem DESLIGADA. Para ligar/desligar: marque "Mostrar a janela de bipagem na
+  frente durante a conferência" na janela do conector, ou botão direito no ícone perto do relógio.
+
+NOVO NA v9.1 (12/12/2026) — itens dos romaneios pendentes sem lista
+-------------------------------------------------------------------
+- Com o PC livre, o conector lê na Transferência do Procfit (sem editar) os itens de cada romaneio pendente que
+  foi importado só pelo número e manda a lista ao site (precisa do site V160). Se você pedir outra coisa no site
+  (conferência, nota, impressão...), ele para a leitura no meio e volta depois. Erro: o site tenta de novo em 30 min.
+
+NOVO NA v9.0 (12/12/2026) — Procfit escondido, PC livre
+-------------------------------------------------------
+- O conector usa um Procfit SÓ DELE, aberto numa área de trabalho oculta do Windows ("ConectorOculto").
+  Ninguém vê esse Procfit e o PC não é mais bloqueado: use o seu Procfit e o PC normalmente.
+- Para ver o que ele está fazendo: botão "👁 Ver o Procfit do conector" (ou ícone perto do relógio,
+  botão direito > "Ver o Procfit do conector"). Marque "Deixar clicar e digitar" para mexer nele
+  (login, responder uma mensagem do Procfit etc.). Evite mexer enquanto o conector está lançando.
+- Leitor de código de barras do PC: o bipe (digitação rápida + Enter) vai para o site. Os números
+  também aparecem no programa que estiver aberto; o Enter do bipe é engolido.
+- O que você copiou (Ctrl+C) é devolvido depois que o conector usa a área de transferência.
+- Os PDFs que o Procfit abre no Chrome continuam aparecendo no seu Chrome e são fechados sozinhos.
+- Voltar ao jeito antigo: em config.json, "procfit_oculto": false (e reinicie o conector).
+- Versão anterior guardada: conector_romaneio.py.v8.59.bak
+
+O que faz
+---------
+Liga a aba Romaneios do site (Painel Conferente) à tela do Procfit
+"Conferencia de Rom. Transf (Checkout)". Você bipa no celular e o programa
+lança no Procfit, ao vivo.
+
+  1. Nova conferência no site    → botão + no Procfit, Romaneio, TAB, Volumes, TAB 5 vezes
+  2. Cada item bipado            → EAN: tecla F2 e Qtde Digit, TAB, EAN, TAB, TAB, Lote, TAB
+                                   Etiqueta L…: tecla F1 e digita o código (um bipe por unidade)
+  3. Finalizar no site           → ESC, lê o Diverg., botão ✓ (Ctrl+G)
+     O romaneio volta para o site como "Finalizado" ou com o selo "Diverg.".
+  4. (v8.18) Editar um romaneio com Diverg. no site
+                                 → lupa amarela (ou Ctrl+L), clique no filtro "Estoque Transferência
+                                   (Romaneio)" da Consulta, número do romaneio, ENTER, dois cliques na
+                                   linha, lápis amarelo, TAB 6 vezes; daí itens e Finalizar como numa nova
+  5. (v8.18) Apagar item a mais  → lê o Diverg., na barra da aba F2: primeiro, próximo até a linha,
+                                   "-" (o de baixo, perto do + vermelho; não o da barra de cima), OK;
+                                   lê o Diverg. de novo e confere se saiu a quantidade do item
+  6. (v8.19) Alterar o romaneio   → tela "Transferencia de Produtos entre Estoque" (abre pela aba Funções se precisar):
+                                   X (descarta alteração pela metade), Registro... = romaneio + ENTER, lápis;
+                                   para cada produto: botão "primeiro" da barra F1, lê a grade com o OCR do Windows
+                                   (a grade não deixa ler o texto de outro jeito) e desce com PageDown até achar
+                                   o código; quantidade 0 = "-" → OK → Sim; senão digita a Quantidade + ENTER
+                                   (ESC ESC descarta a linha nova vazia); lê a grade de novo para conferir.
+                                   Grava (✓ / Ctrl+G) e confere a grade na própria tela (não digita o romaneio
+                                   de novo no Registro); depois abre a conferência na Conferência de Rom. pela lupa (sem lápis)
+                                   e lê o Diverg.: sem diferença o site marca o romaneio Finalizado.
+                                   A lupa da barra F1 só mostra filtros por coluna (e na 1ª vez deu "Access
+                                   violation" no Procfit); o filtro não filtra com ENTER, por isso não é usada.
+  7. (v8.20) Verificar a NF-e     → ~1 min depois de gravar a nota (ou "Verificar" no site): Geração de Notas,
+                                   Registro... = Depósito Faturamento + ENTER, link "Notas Geradas", dois cliques na
+                                   1ª nota, lê o Motivo na "Digitacao de NF de Faturamento" (~7 s). Se não der (ou o
+                                   Depósito não tiver número), pela Transferência: Registro... = 1º romaneio, link
+                                   "NF Faturamento", dois cliques no Registro da "Consulta Nota por Romaneio".
+                                   "104-Lote processado" = pronto; outro = StandBy (nota não gerada). Não verifica
+                                   com nota gerando ou parada com erro na Geração de Notas.
+  8. (v8.20) Imprimir documentos  → para cada romaneio dos Depósitos escolhidos no site (aba Retiradas):
+                                   Registro... = romaneio + ENTER (uma vez só), link "Romaneio Inverso", 1ª bola
+                                   vermelha (PDF), Save As na pasta "impressao\<Depósito>", X; link "NF Faturamento"
+                                   (se der "Access violation": Sair e clica de novo), dois cliques no Registro, confere
+                                   o Motivo 104 e o Depósito, impressora com lupa: o Procfit grava C:\pbs\NFE....PDF e
+                                   o conector copia. Fecha as abas que o Procfit abre no Chrome (só elas, com Ctrl+W).
+                                   Confere que cada PDF traz o número do romaneio, junta na ordem Romaneio Inverso 1 >
+                                   NF-e 1 > Romaneio Inverso 2 > NF-e 2… num PDF só e sobe para o site. (v8.21) NÃO
+                                  imprime nessa hora: no site aparece "Visualizar"; depois de conferir o PDF, escolha a
+                                  impressora e toque em "Imprimir" — só então o PC manda tudo de uma vez para ela.
+                                  (v8.22) O PDF fica guardado no site até imprimir (sem descartar) e é apagado 24 h
+                                  depois da impressão. Os PDFs desta pasta com mais de 24 h são apagados do PC.
+                                   A lista de impressoras do PC vai para o site ao ligar e a cada 10 minutos.
+  9. (v8.20) Fila offline         → "Pausar o Conector" no site: o programa não pega nada e o PC fica livre; o site
+                                   guarda a fila. "Enviar fila ao Conector" volta a trabalhar, em ordem.
+  Precisa de: pip install pypdf pypdfium2 (pywin32 já instalado).
+
+Onde fica (desde 05/12/2026, fora da Área de Trabalho):
+  %LOCALAPPDATA%\ConectorProcfit\Conector_Procfit_Romaneio   (C:\Users\Aniversario\AppData\Local\...)
+A versão antiga (v7.33, lotes da F1) está guardada em
+  %LOCALAPPDATA%\ConectorProcfit\Backups\Conector_Procfit_v7.33_BACKUP_20261202_093211 (e _20261201_094648).
+Para abrir a pasta: no Conector, botão "📁 Pasta do conector" (ou Windows+R e cole %LOCALAPPDATA%\ConectorProcfit).
+Site e chave: botão "⚙ Configurar site e chave" (ou menu Configurações).
+
+Como usar
+---------
+1. No site: Painel Conferente → Romaneios → Programa do PC → Gerar chave.
+   Copie a chave (64 letras e números). Ela só aparece uma vez.
+2. Abra INICIAR.bat, cole a chave e clique em "Ligar". Das próximas vezes ele
+   liga sozinho ao abrir.
+3. Deixe aberta no Procfit a tela "Conferencia de Rom. Transf (Checkout)".
+4. Use "Testar leitura do Procfit" para conferir se o programa enxerga a tela
+   (essa opção só lê, não clica nem digita).
+
+Opções
+------
+- Tudo é automático: abrir, lançar itens e finalizar.
+- Ao tocar em Finalizar no site: ESC, lê o Diverg., grava (✓ / Ctrl+G) e manda
+  para o site "Finalizado" ou o selo "Diverg.". O Diverg. só é lido nessa hora.
+- Passo a passo nos itens (desligado): só para testes; pede "Executar" a cada item.
+- Parar antes do ✓ / Ctrl+G (desligado): só para testes; espera você confirmar.
+- Bloquear o PC: do início do romaneio até finalizar (ou dar erro), o teclado e
+  o mouse do computador ficam travados e aparece uma faixa vermelha embaixo.
+  O conector continua lançando no Procfit normalmente.
+  EMERGÊNCIA: Ctrl + Shift + F12 libera na hora e desliga o conector.
+  Também libera sozinho se o site ficar mais de 1 minuto sem responder, se a
+  conferência for cancelada no site, ou quando o conector pergunta algo.
+
+Segurança
+---------
+- Cada valor digitado é conferido na célula. Se algo não bater (coluna errada,
+  célula com conteúdo, mensagem do Procfit), o programa PARA e o site mostra
+  "Parado: conferir no PC". Resolva no Procfit e toque em Retomar no site.
+- O programa usa a área de transferência para ler o Diverg. (seta azul).
+- O programa traz o Procfit para a frente antes de cada ação, porque o TAB do
+  Procfit só anda com ele ativo. Não use o teclado nem o mouse no PC enquanto ele
+  estiver lançando.
+- A chave fica em config.json, nesta pasta. Não compartilhe esse arquivo.
+
+Registro de tudo o que foi feito: pasta relatorios\romaneio_AAAAMMDD.log
+
+
+GERAR NOTA (v8.4)
+- No site: aba Romaneios > Histórico. Marque os romaneios Finalizados e toque em "Gerar nota".
+- O programa espera não haver conferência em andamento.
+- Depois ele troca o Procfit para a tela
+  "Geracao de Notas do Faturamento do Deposito". Deixe essa tela aberta no Procfit.
+- Ele aperta CTRL+I e digita: 151, TAB x5, 151, TAB, 805, TAB x2, 805, TAB x11.
+- Depois digita cada romaneio e aperta ENTER.
+- No fim, libera o PC e avisa no site para você FINALIZAR A NOTA MANUALMENTE.
+- Depois de finalizar, toque em "Já finalizei no Procfit" no site.
+- Para mudar os números ou a quantidade de TABs, edite "nota_sequencia" no config.json com o programa FECHADO.
+- Se der erro, o PC é liberado e o site mostra o motivo. Antes de tocar em "Tentar de novo",
+  descarte no Procfit o registro que ficou pela metade.
+
+ÍCONE PERTO DO RELÓGIO E INÍCIO COM O WINDOWS (v8.5)
+- O Conector abre sozinho quando o computador liga, já ligado e sem janela.
+  Ele fica no ícone verde "R" nos ícones ocultos da barra de tarefas (setinha ^ perto do relógio).
+- Clique no ícone para abrir a janela. Botão direito > "Sair" desliga o conector de verdade.
+- O X da janela só esconde a janela: o conector continua trabalhando.
+- Para não abrir mais com o Windows, desmarque "Iniciar junto com o Windows" na janela.
+- Abrir o INICIAR.bat com o conector já aberto só mostra a janela dele, sem abrir um segundo.
+- Para o ícone ficar sempre visível na barra: arraste-o dos ícones ocultos para perto do relógio.
+
+VOLTA PARA A ABA DA CONFERÊNCIA (v8.6)
+- Com uma conferência em andamento no site, se outra aba do Procfit estiver na frente,
+  o Conector volta sozinho para a aba "Conferencia de Rom. Transf (Checkout)" (se ela estiver aberta).
+- Sem conferência em andamento ele não mexe nas abas, para você poder finalizar a nota na Geração de Notas.
+
+
+ATUALIZAR (v8.7)
+- Ícone perto do relógio > botão direito > "Atualizar (fecha e abre de novo)": reinicia o conector.
+- Automático: quando o arquivo conector_romaneio.py é trocado por uma versão nova, o conector se reinicia sozinho em poucos segundos.
+- Ele nunca reinicia no meio de um lançamento: espera terminar.
+- Se a versão nova tiver erro, ele avisa no log e continua na versão atual.
+- Se a janela estava escondida, ele volta escondido (só o ícone).
+
+
+SENHA DE EMERGÊNCIA (v8.8)
+- Com o PC bloqueado: Ctrl+Shift+F12, depois digite a senha de emergência e aperte Enter.
+- A faixa no topo mostra uma bolinha para cada número digitado. Esc cancela; Backspace apaga. São 20 segundos para digitar.
+- Senha errada: o PC continua bloqueado.
+- O Ctrl+Alt+Del do Windows continua funcionando sempre.
+
+
+ABRIR O PROCFIT, LOGIN E ABRIR AS TELAS SOZINHO (v8.13)
+- Ao abrir um romaneio ou gerar uma nota, o Conector confere se estão abertas as duas telas:
+  "Conferencia de Rom. Transf (Checkout)" e "Geracao de Notas do Faturamento do Deposito".
+  As que faltarem ele abre sozinho:
+  1. Procfit fechado: abre o PROCFIT BUSINESS SUITE.EXE da Área de Trabalho ("procfit_exe" no config.json).
+  2. Tela de login: o site mostra na aba Romaneios o quadro "O Procfit pediu login".
+     Digite a senha do Procfit lá e toque em "Entrar no Procfit". A senha vai só para o Conector,
+     cifrada, e é apagada assim que ele a usa (nada fica guardado). Senha errada: o site pede de novo
+     (até 3 vezes). Ninguém respondeu em 10 minutos: o romaneio fica "Parado".
+  3. Aba Funções (1º ícone do ERP) → 1ª bola azul (abre a árvore toda) → digita
+     "Conferência de Rom" (COM acento: sem ele a busca para em "Conferencia de Transferência na Loja")
+     ou "Gera" → ENTER. Ele confere o título da tela que abriu (tem de ter "Rom. Transf (Checkout)").
+  4. Na Conferência recém-aberta: tecla F2 e arrasta a coluna "Qtde Digit" para antes do "EAN/Produto".
+     (O ponteiro do mouse anda sozinho durante o arrasto e volta para o lugar.)
+- O PC fica BLOQUEADO durante tudo isso, inclusive esperando a senha no site. Emergência: Ctrl+Shift+F12 + senha.
+- Antes de digitar a quantidade, o Conector confere se a 1ª coluna da F2 é mesmo a Qtde Digit.
+  Se não for, ele para sem lançar nada: arraste o título "Qtde Digit" para a frente do EAN e toque em Retomar.
+- Com DOIS Procfit abertos, ele usa o que tem a aba Funções aberta; se não der para saber, ele para e pede
+  para deixar só um.
+- A janela "Lembretes" que aparece depois do login é ignorada.
+
+PROCFIT TRAVADO: CONTINUA SOZINHO (v8.14)
+- Se o Procfit parar de responder no meio de um item, o Conector NÃO para mais na hora: espera ele
+  voltar (até 10 minutos, "travado_espera_min" no config.json), com o PC bloqueado.
+- Travou ANTES de gravar a linha (antes do TAB do lote): ele aperta ESC (descarta a linha pela metade)
+  e lança o item de novo do zero. Tenta até 3 vezes.
+- Travou DEPOIS do TAB do lote (a linha pode ter sido gravada): ele PARA, para ninguém duplicar o item.
+  Confira no Procfit se o item entrou antes de tocar em Retomar.
+- Na finalização ele também espera e refaz (antes de gravar ele confere se o Procfit já gravou).
+- Abrir romaneio que travar continua parando (Retomar reaproveita a conferência aberta).
+
+FILA DE ROMANEIOS (site V118)
+- Com uma conferência em andamento, o próximo romaneio entra "Na fila": o celular já bipa os itens
+  dele. Quando a conferência atual termina, o Conector abre o primeiro da fila sozinho.
+- Se a finalização do romaneio da fila já foi pedida no site, o Conector abre, lança os itens e finaliza.
+MENSAGEM DE ERRO DO PROCFIT: FECHA SOZINHO (v8.15)
+- Quando o Procfit mostra uma mensagem de erro, o Conector para e o texto dela aparece no site.
+- Item com erro: no site toque em "Excluir" no item e bipe de novo. A conferência volta a andar sozinha
+  (não precisa tocar em Retomar). Também dá para tocar em "Reenviar" (manda o mesmo item de novo).
+- No próximo lançamento o Conector aperta "Sair" na mensagem do Procfit, dá ESC na grade (descarta a
+  linha com erro) e lança o item. Se der erro de novo, para de novo e mostra a mensagem no site.
+- Outros erros: tocar em Retomar também fecha a mensagem (Sair) antes de continuar.
+- Pergunta com Sim/Não ele NÃO responde: para e pede para responder no PC.
+NOTA: PROCESSAR S/N, CTRL+G E RETIRADA DE LOJA (v8.16)
+- Depois de digitar os romaneios na Geração de Notas, o Conector:
+  1. lê o "Depósito Faturamento" e a "Empresa Destino" (só lê);
+  2. marca a caixa "Processar S/N" (ela só aceita o mouse; o Conector usa o clique interno do Windows);
+  3. grava a nota com Ctrl+G. No site a nota já fica "Concluída".
+- Qualquer janela que o Procfit abrir depois do Ctrl+G PARA o Conector e o texto vai para o site. Ele não
+  responde nada sozinho. Antes de "Tentar de novo", confira no Procfit se a nota foi gravada.
+- Para voltar a finalizar à mão: "nota_gravar": false no config.json (com o programa FECHADO).
+- Romaneio com Diverg. nunca entra na nota (o site só deixa escolher os Finalizados).
+- O formulário "Retirada de Loja" fica no site: Romaneios > aba Retiradas > Imprimir retirada
+  (só para o login que gerou a nota).
+X ANTES DE COMEÇAR (v8.17)
+- Antes de abrir uma conferência nova, se houver outra conferência aberta (não gravada) na tela, o Conector
+  aperta o X (Cancelar) e responde "Sim" na confirmação. A conferência do mesmo romaneio (Retomar) é reaproveitada.
+- Antes do Ctrl+I da Geração de Notas, se houver uma nota na tela, ele também aperta o X e responde "Sim".
+- Mensagem simples depois do X (botão Sair) é fechada e ele segue; outra pergunta faz o Conector PARAR.

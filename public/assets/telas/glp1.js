@@ -1,0 +1,133 @@
+/* V170 — Contagem GLP-1 (categoria Rotina).
+ * Lista de produtos cadastrada pelo administrador. Todo dia: digitar a contagem física, comparar com o saldo do sistema
+ * (Procfit, enviado pelo Conector) e Salvar. "Atualizar saldo agora" pede ao Conector uma leitura nova do Procfit. */
+export function telaGlp1(ctx) {
+ const { $, H, confirmDialog, dataBR, dtBR, header, pill, request, toast } = ctx;
+ let dados = null, espera = null, digitado = {};
+ const fmt = v => v === null || v === undefined ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits:3 });
+ const parar = () => { if (espera) { clearTimeout(espera); espera = null; } };
+
+ async function carregar(data){
+  parar();
+  const pedido = data || dados?.data;
+  dados = await request('/romaneios/glp1' + (pedido && pedido !== dados?.hoje ? `?data=${encodeURIComponent(pedido)}` : ''));
+  desenhar();
+ }
+
+ function pedidoTexto(){
+  const p = dados.pedido;
+  if (p?.pedido_em && !p.atendido_em) return pill('Aguardando o Conector ler o Procfit…', 'amber') + ` <span class="footer-hint">pedido às ${dtBR(p.pedido_em)}</span>`;
+  if (p?.atendido_em) return `<span class="footer-hint">Última leitura pedida: ${dtBR(p.atendido_em)}${p.mensagem ? ' — ' + H(p.mensagem) : ''}</span>`;
+  return '';
+ }
+
+ function desenhar(){
+  const hoje = dados.data === dados.hoje;
+  const salvas = new Map(dados.contagens.map(c => [c.produto_id, c]));
+  const maisRecente = dados.itens.map(i => i.sistemico_em).filter(Boolean).sort().pop();
+  $('#content').innerHTML = header('Contagem GLP-1', 'Contagem física diária comparada com o saldo do sistema (Procfit).',
+   `<input type="date" id="glp1-data" value="${H(dados.data)}" max="${H(dados.hoje)}" title="Ver outro dia">`) +
+  `<section class="card card-pad">
+    <div class="filter-row" style="align-items:center;gap:10px;flex-wrap:wrap">
+     ${hoje ? `<button type="button" class="btn-outline" id="glp1-atualizar" ${dados.conector_online ? '' : 'title="O Conector da loja está desligado"'}>Atualizar saldo agora</button>` : pill('Dia ' + dataBR(dados.data) + ' (só consulta)', 'blue')}
+     <span class="footer-hint">Saldo do sistema de ${maisRecente ? dtBR(maisRecente) : '—'} ${dados.conector_online ? pill('Conector ligado', 'green') : pill('Conector desligado', 'red')}</span>
+     <span id="glp1-pedido">${pedidoTexto()}</span>
+    </div>
+    <div id="glp1-tabela"></div>
+    ${hoje && dados.itens.length ? `<div class="form-actions"><span class="footer-hint" id="glp1-resumo"></span><button type="button" class="primary" id="glp1-salvar">Salvar contagem de hoje</button></div>` : ''}
+   </section>
+   ${dados.pode_editar ? `<section class="card card-pad" style="margin-top:18px"><h2>Itens da contagem</h2>
+    <p class="footer-hint">Procure pelo EAN, código interno ou nome e toque em Incluir.</p>
+    <div class="filter-row"><input id="glp1-busca" class="wide" placeholder="Ex.: OZEMPIC, MOUNJARO, 7896…"><button type="button" class="btn-outline" id="glp1-buscar">Procurar</button></div>
+    <div id="glp1-achados"></div></section>` : ''}
+   <section class="card card-pad" style="margin-top:18px"><h2>Dias contados</h2><div id="glp1-dias"></div></section>`;
+
+  const linhas = dados.itens.map(i => {
+   const s = salvas.get(i.produto_id);
+   const sist = hoje ? i.sistemico : s?.sistemico ?? null;
+   const fis = hoje ? (digitado[i.produto_id] ?? (s ? String(s.fisico) : '')) : s?.fisico;
+   return `<tr data-produto="${H(i.produto_id)}"><td>${H(i.codigo_interno)}</td><td>${H(i.descricao)}<div class="footer-hint">${H(i.ean)}</div></td>
+    <td class="num" data-sist="${sist ?? ''}">${fmt(sist)}</td>
+    <td>${hoje ? `<input type="number" inputmode="decimal" min="0" step="1" class="glp1-fisico" value="${H(fis ?? '')}" style="width:90px" aria-label="Físico de ${H(i.descricao)}">` : fmt(fis)}</td>
+    <td class="glp1-dif"></td>
+    <td>${s ? `<span class="footer-hint">${dtBR(s.salvo_em)}${s.usuario ? ' · ' + H(s.usuario) : ''}</span>` : ''}</td>
+    ${dados.pode_editar && hoje ? `<td><button type="button" class="action-link danger-text glp1-remover" data-id="${H(i.id)}">Tirar</button></td>` : ''}</tr>`;
+  });
+  $('#glp1-tabela').innerHTML = dados.itens.length
+   ? `<div class="table-wrap"><table><thead><tr><th>Código</th><th>Produto</th><th>Sistema</th><th>Físico</th><th>Diferença</th><th>Salvo</th>${dados.pode_editar && hoje ? '<th></th>' : ''}</tr></thead><tbody>${linhas.join('')}</tbody></table></div>`
+   : `<p class="footer-hint">${dados.pode_editar ? 'Nenhum item cadastrado. Inclua os produtos GLP-1 logo abaixo.' : 'O administrador da loja ainda não cadastrou os itens da contagem.'}</p>`;
+  diferencas();
+
+  $('#glp1-dias').innerHTML = dados.dias.length ? `<div class="table-wrap"><table><thead><tr><th>Dia</th><th>Itens</th><th>Com diferença</th><th></th></tr></thead><tbody>${
+   dados.dias.map(d => `<tr><td>${dataBR(d.data)}</td><td>${d.itens}</td><td>${d.divergentes ? pill(String(d.divergentes), 'red') : pill('0', 'green')}</td><td><button type="button" class="action-link glp1-ver" data-data="${H(d.data)}">Ver</button></td></tr>`).join('')
+  }</tbody></table></div>` : '<p class="footer-hint">Nenhuma contagem salva ainda.</p>';
+
+  $('#glp1-data').onchange = e => carregar(e.target.value).catch(err => toast(err.message, true));
+  document.querySelectorAll('.glp1-ver').forEach(b => b.onclick = () => carregar(b.dataset.data).catch(err => toast(err.message, true)));
+  document.querySelectorAll('.glp1-fisico').forEach(inp => inp.oninput = () => { digitado[inp.closest('tr').dataset.produto] = inp.value; diferencas(); });
+  document.querySelectorAll('.glp1-fisico').forEach((inp, n, todos) => inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); (todos[n + 1] || $('#glp1-salvar'))?.focus(); } });
+  if ($('#glp1-salvar')) $('#glp1-salvar').onclick = salvar;
+  if ($('#glp1-atualizar')) $('#glp1-atualizar').onclick = pedirLeitura;
+  document.querySelectorAll('.glp1-remover').forEach(b => b.onclick = async () => {
+   if (!await confirmDialog('Tirar da contagem', 'Tirar este produto da Contagem GLP-1? As contagens já salvas continuam no histórico.')) return;
+   try { await request('/romaneios/glp1/itens/remover', { method:'POST', body:{ id:b.dataset.id } }); toast('Produto retirado da contagem.'); await carregar(); } catch (err) { toast(err.message, true); }
+  });
+  if ($('#glp1-buscar')) {
+   const buscar = async () => {
+    try {
+     const r = await request('/romaneios/glp1/buscar?q=' + encodeURIComponent($('#glp1-busca').value.trim()));
+     const ja = new Set(dados.itens.map(i => i.produto_id));
+     $('#glp1-achados').innerHTML = r.produtos.length ? `<div class="table-wrap"><table><thead><tr><th>Código</th><th>EAN</th><th>Produto</th><th></th></tr></thead><tbody>${
+      r.produtos.map(p => `<tr><td>${H(p.codigo_interno || '')}</td><td>${H(p.ean)}</td><td>${H(p.descricao)}</td><td>${ja.has(p.id) ? pill('Na lista', 'green') : `<button type="button" class="action-link glp1-incluir" data-id="${H(p.id)}">Incluir</button>`}</td></tr>`).join('')
+     }</tbody></table></div>` : '<p class="footer-hint">Nada encontrado.</p>';
+     document.querySelectorAll('.glp1-incluir').forEach(b => b.onclick = async () => {
+      try { await request('/romaneios/glp1/itens', { method:'POST', body:{ produto_id:b.dataset.id } }); toast('Produto incluído na contagem.'); await carregar(); } catch (err) { toast(err.message, true); }
+     });
+    } catch (err) { toast(err.message, true); }
+   };
+   $('#glp1-buscar').onclick = buscar;
+   $('#glp1-busca').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); buscar(); } };
+  }
+  if (hoje && dados.pedido?.pedido_em && !dados.pedido.atendido_em) espera = setTimeout(() => { if ($('#glp1-tabela')) carregar().catch(() => {}); }, 10000);
+ }
+
+ function diferencas(){
+  let preenchidos = 0, divergentes = 0;
+  document.querySelectorAll('#glp1-tabela tbody tr').forEach(tr => {
+   const sistTxt = tr.querySelector('[data-sist]').dataset.sist;
+   const inp = tr.querySelector('.glp1-fisico');
+   const fisTxt = inp ? inp.value : (tr.children[3].textContent.trim() === '—' ? '' : tr.children[3].textContent.replace(/\./g, '').replace(',', '.'));
+   const cel = tr.querySelector('.glp1-dif');
+   if (fisTxt === '' || sistTxt === '') { cel.innerHTML = sistTxt === '' && fisTxt !== '' ? pill('Sem saldo no sistema', 'amber') : ''; if (fisTxt !== '') preenchidos++; return; }
+   preenchidos++;
+   const d = Math.round((Number(fisTxt) - Number(sistTxt)) * 1000) / 1000;
+   if (d !== 0) divergentes++;
+   cel.innerHTML = d === 0 ? pill('Confere', 'green') : pill((d > 0 ? '+' : '') + fmt(d), d > 0 ? 'amber' : 'red');
+  });
+  const r = $('#glp1-resumo');
+  if (r) r.textContent = `${preenchidos} de ${dados.itens.length} contados · ${divergentes} com diferença`;
+ }
+
+ async function salvar(){
+  const itens = [...document.querySelectorAll('#glp1-tabela tbody tr')].map(tr => ({ produto_id:tr.dataset.produto, fisico:tr.querySelector('.glp1-fisico').value.trim() })).filter(x => x.fisico !== '');
+  if (!itens.length) return toast('Digite a contagem física de pelo menos um item.', true);
+  const faltam = dados.itens.length - itens.length;
+  if (faltam && !await confirmDialog('Salvar contagem', `${faltam} item(ns) ficaram sem contagem. Salvar só os ${itens.length} preenchidos?`)) return;
+  const b = $('#glp1-salvar'); b.disabled = true;
+  try {
+   const r = await request('/romaneios/glp1/contagem', { method:'POST', body:{ itens } });
+   digitado = {};
+   toast(`Contagem salva: ${r.salvos} item(ns), ${r.divergentes} com diferença.`);
+   await carregar();
+  } catch (err) { toast(err.message, true); b.disabled = false; }
+ }
+
+ async function pedirLeitura(){
+  if (!dados.conector_online && !await confirmDialog('Conector desligado', 'O Conector da loja parece desligado. O pedido fica guardado e é atendido quando ele ligar. Pedir mesmo assim?')) return;
+  const b = $('#glp1-atualizar'); b.disabled = true;
+  try { const r = await request('/romaneios/glp1/atualizar', { method:'POST' }); toast(r.aviso || 'Pedido enviado. O Conector vai ler o estoque do Procfit (leva de 1 a 7 minutos).'); await carregar(); }
+  catch (err) { toast(err.message, true); b.disabled = false; }
+ }
+
+ return carregar();
+}

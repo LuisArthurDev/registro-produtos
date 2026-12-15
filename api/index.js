@@ -5,7 +5,8 @@ import { inicioCicloMapa, fimCicloMapa } from './ciclo-mapa.js';
 import { elegivelTentativaVenda } from '../public/assets/tentativa.js';
 import { chaveSecao, secaoPadraoIgnorada, secaoNaoVisivel } from './secoes.js';
 import { ordenarSugestoesQueima } from './sugestoes-queima.js';
-import { romaneiosUsuario, romaneiosAgente, autenticarAgente } from './_lib/romaneios.js'; // em _lib: arquivo em api/ com nome de rota vira função própria no Vercel (V102)
+import { romaneiosUsuario, romaneiosAgente, autenticarAgente } from './_lib/romaneios.js';
+import { pedidoEstoqueAgente } from './_lib/glp1.js'; // V170 // em _lib: arquivo em api/ com nome de rota vira função própria no Vercel (V102)
 
 import { urlBase, secret, bad, norm, json, db, rows, one, parametrosPaginacaoCompleta, requestBody } from './_lib/supabase.js';
 import { normalizarNome, eanValido, dataValida, hojeSaoPaulo, limiteMinimoQueima, prazoInsuficienteParaQueima, validadeVencidaParaQueima, validarRegistroQueima, validarPrazoQueima, matriculaNormalizada } from './_lib/regras.js';
@@ -1544,6 +1545,11 @@ async function handle(req){
   if(pathname==='/agente/romaneios/estoque'&&req.method==='POST'){
     const loja=await autenticarAgente(req);
     return importarSaldos(loja,body.itens,{id:null,loja_id:loja,perfil:'conector'},500);
+  }
+  // V170: "Atualizar saldo agora" da Contagem GLP-1 — o Conector pergunta se há pedido e avisa quando terminou.
+  if(pathname==='/agente/romaneios/estoque/pedido'&&['GET','POST'].includes(req.method)){
+    const loja=await autenticarAgente(req);
+    return pedidoEstoqueAgente(req,loja,body);
   }
   if(pathname.startsWith('/agente/romaneios/'))return romaneiosAgente(req,pathname,body);
   const {actor,sessao}=await authenticate(req);

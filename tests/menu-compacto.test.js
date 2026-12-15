@@ -14,7 +14,7 @@ test('menu oculta barras mas permite rolagem vertical quando necessária',()=>{
  assert.match(css,/\.sidebar \.nav-item:focus-visible/);
 });
 test('17 ícones SVG vetoriais locais substituem símbolos do menu (V100: + Romaneios; V139: + Conferência de Transferência)',()=>{
- assert.equal((app.match(/const menus=\[(.*?)\];/s)?.[1].match(/\['/g)||[]).length,17);
+ assert.equal((app.match(/const menus=\[(.*?)\];/s)?.[1].match(/\['/g)||[]).length,19);   // V170: + Contagem GLP-1 e Conector (Configurações)
  assert.match(app,/function navIcon\(name\)/);
  assert.match(app,/\$\{navIcon\(icon\)\}/);
  assert.match(html,/id="sidebar-collapse" class="brand-icon brand-toggle"/);

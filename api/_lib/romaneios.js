@@ -8,6 +8,7 @@ import { eanValido, dataValida } from './regras.js';
 import { audit, confirmarSenha } from './acesso.js';
 import { transfUsuario, transfAgente, proximoTransfAgente, transfPainel, transfBipe, transfFinalizarPc } from './transferencia.js';   // V139
 import { pedirCadastroProcfit, proximoCadastro, respostaCadastro } from './cadastroProcfit.js';   // V163
+import { glp1Usuario } from './glp1.js';   // V170
 
 export const ATIVAS = ['abrindo','aberta','finalizando','erro'];
 const FEITAS = ['finalizada','divergencia','cancelada'];
@@ -623,6 +624,8 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
  const loja = actor.loja_id;
  // V139: Conferência de Transferência (recebimento na loja) — módulo próprio.
  if (pathname === '/romaneios/transf' || pathname.startsWith('/romaneios/transf/')) return transfUsuario(req, actor, pathname, body, query);
+ // V170: Contagem GLP-1.
+ if (pathname === '/romaneios/glp1' || pathname.startsWith('/romaneios/glp1/')) return glp1Usuario(req, actor, pathname, body, query);
 
  // V134: leitor da câmera mostra a descrição do EAN (e se o produto é do romaneio) antes de bipar.
  if (pathname === '/romaneios/produto' && req.method === 'GET'){
@@ -1096,7 +1099,37 @@ async function romaneiosUsuario2(req, actor, loja, pathname, body, query){
   return { sucesso:true };
  }
 
+ // V170: Configurações → Conector: chaves em uso (sem mostrar nenhuma chave).
+ if (pathname === '/romaneios/agente/chaves' && req.method === 'GET'){
+  const ag = await one('romaneio_agentes', { loja_id:`eq.${loja}`, select:'ultimo_contato,versao' });
+  let chaves = null;
+  try { chaves = await db('agente_chaves', { params:{ loja_id:`eq.${loja}`, select:'id,criado_em,ultimo_uso,versao,usuarios(nome)', order:'criado_em.desc' } }); }
+  catch (e) { if (!/agente_chaves/.test(String(e.message))) throw e; }
+  return { sucesso:true, loja, max:MAX_CHAVES_CONECTOR, sql074:chaves !== null,
+   conector:{ ultimo_contato:ag?.ultimo_contato || null, versao:ag?.versao || null,
+    online:!!ag?.ultimo_contato && Date.now() - Date.parse(ag.ultimo_contato) < 90000 },
+   chaves:(chaves || []).map(c => ({ id:c.id, criado_em:c.criado_em, ultimo_uso:c.ultimo_uso, versao:c.versao, criado_por:c.usuarios?.nome || '' })) };
+ }
+ if (pathname === '/romaneios/agente/chaves/apagar' && req.method === 'POST'){
+  if (actor.perfil !== 'admin') throw bad('Só o administrador da loja apaga chaves do Conector.', 403);
+  const id = norm(body.id);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw bad('Chave inválida.', 422);
+  const k = await one('agente_chaves', { id:`eq.${id}`, loja_id:`eq.${loja}`, select:'token_hash' });
+  if (!k) throw bad('Chave não encontrada.', 404);
+  await db('agente_chaves', { method:'DELETE', params:{ id:`eq.${id}`, loja_id:`eq.${loja}` }, prefer:'return=minimal' });
+  // Se era a chave guardada também em romaneio_agentes, troca por um hash que nenhuma chave gera.
+  await db('romaneio_agentes', { method:'PATCH', params:{ loja_id:`eq.${loja}`, token_hash:`eq.${k.token_hash}` },
+   body:{ token_hash:sha(randomBytes(32).toString('hex') + ':apagada') }, prefer:'return=minimal' });
+  await audit(actor, 'conector_apagar_chave', { id });
+  return { sucesso:true };
+ }
  if (pathname === '/romaneios/agente/chave' && req.method === 'POST'){
+  // V170: com a SQL 074, a chave nova não derruba as outras (até 5 por loja). Sem ela, funciona como antes.
+  try {
+   const { token, apagadas } = await novaChaveAgente(loja, actor);
+   return { sucesso:true, chave:token, aviso:'Copie agora: a chave não será mostrada de novo. As outras chaves continuam valendo (até 5 por loja'
+    + (apagadas ? `; ${apagadas} chave(s) sem uso foram apagadas` : '') + ').' };
+  } catch (e) { if (e.status !== 409) throw e; }
   const token = randomBytes(32).toString('hex');
   await db('romaneio_agentes', { method:'POST', params:{ on_conflict:'loja_id' }, prefer:'resolution=merge-duplicates,return=minimal',
    body:{ loja_id:loja, token_hash:sha(token), criado_por:actor.id, criado_em:agora(), ultimo_contato:null } });
@@ -1111,14 +1144,49 @@ async function romaneiosUsuario2(req, actor, loja, pathname, body, query){
 export async function autenticarAgente(req){
  const token = String(req.headers['x-agente-token'] || '').trim();
  if (!/^[a-f0-9]{64}$/i.test(token)) throw bad('Chave do programa ausente.', 401);
- const a = await one('romaneio_agentes', { token_hash:`eq.${sha(token.toLowerCase())}`, select:'loja_id,ultimo_contato' });
- if (!a) throw bad('Chave do programa inválida. Gere outra no Painel Conferente → Romaneios.', 401);
- if (!a.ultimo_contato || Date.now() - Date.parse(a.ultimo_contato) > 5000){
-  const versao = norm(req.headers['x-agente-versao']).slice(0, 40) || null;
-  try { await db('romaneio_agentes', { method:'PATCH', params:{ loja_id:`eq.${a.loja_id}` }, body:{ ultimo_contato:agora(), ...(versao ? { versao } : {}) } }); }
+ const hash = sha(token.toLowerCase());
+ const versao = norm(req.headers['x-agente-versao']).slice(0, 40) || null;
+ // V170: até 5 chaves por loja (agente_chaves). Sem a SQL 074 continua valendo só a chave de romaneio_agentes.
+ let chave = null;
+ try { chave = await one('agente_chaves', { token_hash:`eq.${hash}`, select:'id,loja_id,ultimo_uso' }); }
+ catch (e) { if (e.status === 401 || e.status === 403) throw e; }
+ // A chave mais nova também fica em romaneio_agentes (vale sem a SQL 074). Apagar essa chave no site troca o hash de
+ // romaneio_agentes por um que não corresponde a chave nenhuma, então uma chave apagada para na hora.
+ const a = chave ? await one('romaneio_agentes', { loja_id:`eq.${chave.loja_id}`, select:'loja_id,ultimo_contato' }).catch(() => null)
+  : await one('romaneio_agentes', { token_hash:`eq.${hash}`, select:'loja_id,ultimo_contato' });
+ if (!chave && !a) throw bad('Chave do programa inválida. Baixe o Conector de novo no Painel Conferente → Configurações.', 401);
+ const loja = chave ? chave.loja_id : a.loja_id;
+ if (chave && (!chave.ultimo_uso || Date.now() - Date.parse(chave.ultimo_uso) > 60000)){
+  try { await db('agente_chaves', { method:'PATCH', params:{ id:`eq.${chave.id}` }, body:{ ultimo_uso:agora(), ...(versao ? { versao } : {}) } }); }
+  catch (e) { console.warn('Uso da chave do Conector não registrado:', e.message); }
+ }
+ if (a && (!a.ultimo_contato || Date.now() - Date.parse(a.ultimo_contato) > 5000)){
+  try { await db('romaneio_agentes', { method:'PATCH', params:{ loja_id:`eq.${loja}` }, body:{ ultimo_contato:agora(), ...(versao ? { versao } : {}) } }); }
   catch (e) { console.warn('Contato do programa ponte não registrado:', e.message); }
  }
- return a.loja_id;
+ return loja;
+}
+
+export const MAX_CHAVES_CONECTOR = 5;
+/** V170: chave nova do Conector. Até 5 por loja; passando disso, apaga a que está há mais tempo sem uso.
+ * A linha de romaneio_agentes (estado dos romaneios da loja) continua uma só e passa a ter a chave nova. */
+export async function novaChaveAgente(loja, actor){
+ const token = randomBytes(32).toString('hex'), hash = sha(token);
+ try {
+  await db('agente_chaves', { method:'POST', prefer:'return=minimal', body:{ loja_id:loja, token_hash:hash, criado_por:actor.id || null, criado_em:agora() } });
+ } catch (e) {
+  if (/agente_chaves/.test(String(e.message))) throw bad('Rode a SQL 074 no Supabase para baixar o Conector com chave.', 409);
+  throw e;
+ }
+ const todas = await db('agente_chaves', { params:{ loja_id:`eq.${loja}`, select:'id,criado_em,ultimo_uso,token_hash' } }) || [];
+ const uso = c => Date.parse(c.ultimo_uso || c.criado_em) || 0;
+ const sobrando = todas.filter(c => c.token_hash !== hash).sort((x, y) => uso(x) - uso(y));
+ const apagar = sobrando.slice(0, Math.max(0, todas.length - MAX_CHAVES_CONECTOR));
+ for (const c of apagar) await db('agente_chaves', { method:'DELETE', params:{ id:`eq.${c.id}` }, prefer:'return=minimal' });
+ await db('romaneio_agentes', { method:'POST', params:{ on_conflict:'loja_id' }, prefer:'resolution=merge-duplicates,return=minimal',
+  body:{ loja_id:loja, token_hash:hash, criado_por:actor.id || null, criado_em:agora() } });
+ await audit(actor, 'conector_nova_chave', { chaves_apagadas:apagar.length });
+ return { token, apagadas:apagar.length };
 }
 
 /** V128: lista da alteração do romaneio. Cada produto (código do Procfit) uma vez; qtde_nova 0 = excluir a linha. */

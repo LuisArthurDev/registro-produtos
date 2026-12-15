@@ -45,7 +45,7 @@ test('V167: request usa a cópia guardada no 304 e marca __semMudanca', async ()
 });
 
 test('V167: memória das telas não guarda Retiradas/Conferência; atualização automática pula redesenho sem mudança', () => {
- assert.match(app, /TELAS_SEM_MEMORIA=new Set\(\['romaneios','conf-transferencia','lancamentos','visualizacao'\]\)/);
+ assert.match(app, /TELAS_SEM_MEMORIA=new Set\(\['romaneios','conf-transferencia','lancamentos','visualizacao'(,'contagem-glp1','configuracoes')?\]\)/);   // V170: + GLP-1 e Configurações
  assert.match(app, /void fecharScanner\(\);limparCacheDoSite\(\);/);           // sair da conta apaga a memória
  assert.match(ler('public/assets/telas/romaneios.js'), /automatico && desenhadoUmaVez && novo\?\.__semMudanca === true/);
  assert.match(ler('public/assets/telas/transferencia.js'), /semMudanca = automatico && desenhadoUmaVez && novo\?\.__semMudanca === true/);

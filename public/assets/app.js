@@ -42,6 +42,8 @@ import { telaTransferenciasPainel } from './telas/transferenciasPainel.js';
 import { telaPerdas } from './telas/perdas.js';
 import { telaRomaneios } from './telas/romaneios.js?v=168';
 import { telaTransferencia } from './telas/transferencia.js?v=168';
+import { telaGlp1 } from './telas/glp1.js?v=170';
+import { telaConfiguracoes } from './telas/configuracoes.js?v=170';
 import { lerArquivoRomaneios } from './romaneio-importacao.js';
 /* Registro de Validades — frontend unificado. Não armazene chaves administrativas aqui. */
 iniciarTabelasResponsivas();
@@ -58,8 +60,9 @@ const chaveUltimos=(usuario)=>`rv_ultimos_lancamentos_v89_${usuario?.id||''}_${u
 const AUTH_BRIDGE_KEY='rv_login_validado_para_lancamentos_v1';
 const special=['Estoque','Termolabil','Psicotropicos','Antibioticos'];
 // V95: menu agrupado por tarefa (só a ordem de exibição muda; rotas e permissões são as mesmas).
-const menus=[['dashboard','dashboard','Dashboard'],['mapas','clipboard','Mapa de Validade'],['controle-validade','calendar','Controle de Validade'],['queima','recycle','Queima'],['perdas','package-x','Perdas'],['estoque-mapa','warehouse','Estoque'],['transferencias','arrows','Transferências'],['romaneios','box-out','Retiradas'],['conf-transferencia','box-check','Conferência'],['sinalizacoes','flag','Sinalizados'],['pendencias','alert','Pendências'],['saldo','scale','Saldo Procfit'],['produtos','barcode','Produtos EAN'],['usuarios','users','Funcionários'],['organizacao-secoes','board','Seções'],['auditoria','history','Histórico'],['notificacoes','bell','Notificações']];
-const GRUPO_MENU={dashboard:'Operação',mapas:'Operação','controle-validade':'Operação',queima:'Operação',perdas:'Operação','estoque-mapa':'Operação',transferencias:'Operação',romaneios:'Operação','conf-transferencia':'Operação',sinalizacoes:'Operação',pendencias:'Operação',saldo:'Cadastros',produtos:'Cadastros',usuarios:'Cadastros','organizacao-secoes':'Cadastros',auditoria:'Sistema',notificacoes:'Sistema'};
+// V170: menu por categorias — Rotina, Operação, Cadastros e Configurações.
+const menus=[['romaneios','box-out','Retiradas'],['conf-transferencia','box-check','Conferência'],['contagem-glp1','syringe','Contagem GLP-1'],['dashboard','dashboard','Dashboard'],['mapas','clipboard','Mapa de Validade'],['controle-validade','calendar','Controle de Validade'],['queima','recycle','Queima'],['perdas','package-x','Perdas'],['estoque-mapa','warehouse','Estoque'],['transferencias','arrows','Transferências'],['sinalizacoes','flag','Sinalizados'],['pendencias','alert','Pendências'],['saldo','scale','Saldo Procfit'],['produtos','barcode','Produtos EAN'],['usuarios','users','Funcionários'],['organizacao-secoes','board','Seções'],['configuracoes','gear','Conector'],['auditoria','history','Histórico'],['notificacoes','bell','Notificações']];
+const GRUPO_MENU={romaneios:'Rotina','conf-transferencia':'Rotina','contagem-glp1':'Rotina',dashboard:'Operação',mapas:'Operação','controle-validade':'Operação',queima:'Operação',perdas:'Operação','estoque-mapa':'Operação',transferencias:'Operação',sinalizacoes:'Operação',pendencias:'Operação',saldo:'Cadastros',produtos:'Cadastros',usuarios:'Cadastros','organizacao-secoes':'Cadastros',configuracoes:'Configurações',auditoria:'Configurações',notificacoes:'Configurações'};
 // Indicadores de novidades do menu. Estado de leitura separado por usuário, loja e aba.
 const ABAS_NOVIDADES=['sinalizacoes','perdas','queima','transferencias'];
 const novidadesEstado={ultimos:{},consultando:false,temporizador:null,geracao:0};
@@ -143,7 +146,10 @@ const menuIconPaths={
  menu:'<path d="M4 7h16M4 12h16M4 17h16"/>',
  // V155: Retiradas (caixa saindo) e Conferência (caixa conferida) com ícones próprios.
  'box-out':'<path d="M21 13v5l-9 4-9-4v-5M3 13l9 4 9-4M12 17v5"/><path d="M12 11V2M8 6l4-4 4 4"/>',
- 'box-check':'<path d="m12 3-9 5v9l9 5 9-5V8l-9-5ZM3 8l9 5 9-5M12 13v9"/><path d="m14.5 16.5 1.5 1.5 3-3"/>'
+ 'box-check':'<path d="m12 3-9 5v9l9 5 9-5V8l-9-5ZM3 8l9 5 9-5M12 13v9"/><path d="m14.5 16.5 1.5 1.5 3-3"/>',
+ // V170: Contagem GLP-1 (caneta injetora) e Configurações (engrenagem).
+ syringe:'<path d="m18 2 4 4M17 7l3-3M19 9 8.7 19.3a2 2 0 0 1-2.8 0l-1.2-1.2a2 2 0 0 1 0-2.8L15 5M9 11l4 4M5 19l-3 3M14 4l6 6"/>',
+ gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>'
 };
 function navIcon(name){return `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${menuIconPaths[name]||menuIconPaths.dashboard}</svg>`;}
 
@@ -260,7 +266,7 @@ function guardarCacheGet(chave,etag,texto){
 // aparece na hora e o site pergunta ao servidor, por trás, se alguma consulta dela mudou: só redesenha se mudou.
 // Telas que se atualizam sozinhas (Retiradas e Conferência, a cada 3 s) ou usam a câmera não entram na memória.
 const memoriaTelas=new Map();           // rota → {frag, dono, em, gets, estado, rolagem}
-const TELAS_SEM_MEMORIA=new Set(['romaneios','conf-transferencia','lancamentos','visualizacao']);
+const TELAS_SEM_MEMORIA=new Set(['romaneios','conf-transferencia','lancamentos','visualizacao','contagem-glp1','configuracoes']);
 const MEMORIA_TELAS_MAX=8,MEMORIA_TELAS_MS=15*60*1000;
 const donoDaTela=()=>`${state.user?.id||''}|${state.user?.loja||state.loja}`;
 function limparCacheDoSite(){cacheGet.clear();cacheGetBytes=0;memoriaTelas.clear();}
@@ -357,7 +363,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)void mante
 function isAdmin(){return state.user?.perfil==='admin';}
 function isGerente(){return state.user?.perfil==='gerente';}
 // V166: o gerente vê no Painel só a Conferência (de Transferência) e as Retiradas.
-const gerenteMenuIds=new Set(['conf-transferencia','romaneios']);
+const gerenteMenuIds=new Set(['conf-transferencia','romaneios','contagem-glp1']);   // V170: + Contagem GLP-1
 function rotaInicial(){return isGeral()?'painel-geral':isGerente()?'conf-transferencia':'dashboard';}
 const podeMenu=m=>isAdmin()||(isGerente()?gerenteMenuIds.has(m[0]):m[0]==='notificacoes');
 function isGeral(){return state.user?.perfil==='geral';}
@@ -575,7 +581,7 @@ async function renderRoute(route,{redesenho=false}={}){
   if(isGeral()&&!['painel-geral','admins-geral','notificacoes'].includes(route))throw new Error('Use o Painel Geral para administrar as lojas.');
   switch(route){case 'painel-geral':await painelGeral();break;case 'admins-geral':await administradoresGeral();break;
    case 'dashboard':await dashboard();break;case 'lancamentos':await lancamentos(false);break;case 'visualizacao':await renderVisualizacao({request,content,user:state.user,isAdmin,statusVal,badgeValidade,nowBrISO,toast,confirmDialog});break;case 'mapas':await mapas();break;case 'controle-validade':await controleValidade();break;
-   case 'perdas':await perdas();break;case 'romaneios':if(!(isAdmin()||isGerente()))throw new Error('Romaneios: acesso do conferente da loja.');await romaneios();break;case 'conf-transferencia':if(!(isAdmin()||isGerente()))throw new Error('Conferência de Transferência: acesso do conferente da loja.');telaTransferencia({$,H,abrirScannerEAN,scannerLivre,confirmDialog,dtBR,header,pill,request,state,table,toast});break;case 'transferencias':await transferenciasPainel();break;case 'estoque-mapa':await mapas('Estoque');break;case 'saldo':await saldo();break;
+   case 'perdas':await perdas();break;case 'romaneios':if(!(isAdmin()||isGerente()))throw new Error('Romaneios: acesso do conferente da loja.');await romaneios();break;case 'conf-transferencia':if(!(isAdmin()||isGerente()))throw new Error('Conferência de Transferência: acesso do conferente da loja.');telaTransferencia({$,H,abrirScannerEAN,scannerLivre,confirmDialog,dtBR,header,pill,request,state,table,toast});break;case 'contagem-glp1':if(!(isAdmin()||isGerente()))throw new Error('Contagem GLP-1: acesso do administrador e do gerente da loja.');await telaGlp1({$,H,confirmDialog,dataBR,dtBR,header,pill,request,toast});break;case 'configuracoes':if(!isAdmin())throw new Error('Configurações: acesso do administrador da loja.');await telaConfiguracoes({$,H,confirmDialog,dtBR,header,pill,request,toast});break;case 'transferencias':await transferenciasPainel();break;case 'estoque-mapa':await mapas('Estoque');break;case 'saldo':await saldo();break;
    case 'produtos':await produtos();break;case 'usuarios':await usuarios();break;case 'organizacao-secoes':if(!(isAdmin()||isGerente()))throw new Error('Seções: acesso reservado ao administrador da loja.');await renderOrganizacaoSecoes({request,content,header,toast});break;case 'auditoria':await historicoPaginado();break;
    case 'pendencias':await pendencias();break;case 'notificacoes':await notificacoes();break;default:await generic(route,menus.find(m=>m[0]===route)?.[2]||route);}
   if(renderEpoch!==routeRenderEpoch||state.route!==route)return;

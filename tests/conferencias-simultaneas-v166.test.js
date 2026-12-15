@@ -39,7 +39,7 @@ test('V166: SQL 073, Minimizar nas duas telas e versão', () => {
 
 test('V166: gerente vê no Painel só Conferência e Retiradas (e o servidor libera /romaneios)', () => {
  const app = ler('public/assets/app.js');
- assert.match(app, /const gerenteMenuIds=new Set\(\['conf-transferencia','romaneios'\]\);/);
+ assert.match(app, /const gerenteMenuIds=new Set\(\['conf-transferencia','romaneios'(,'contagem-glp1')?\]\);/);
  assert.match(app, /isGerente\(\)\?'conf-transferencia':'dashboard'/);
  assert.match(app, /if\(!isAdmin\(\)&&!isGerente\(\)&&!isGeral\(\)&&!IS_VIEW_PAGE&&!IS_LAUNCH_PAGE\)/);
  assert.match(ler('api/index.js'), /const conferencia=pathname==='\/romaneios'\|\|pathname\.startsWith\('\/romaneios\/'\);/);
