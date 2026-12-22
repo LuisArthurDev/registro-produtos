@@ -119,7 +119,9 @@ abas Termolábil, Psicotrópicos e Antibióticos nunca entram no arquivo. Passo 
 
 ## Publicar uma versão
 
-1. Se a versão tiver SQL nova, rode a migração antes (GitHub Actions → *Supabase - preparar e importar*).
+1. SQL nova: crie `supabase/NNN_descricao.sql` com o próximo número. Ao chegar à `main`, o workflow *Supabase - aplicar SQL nova*
+   aplica sozinho as que faltam (segredo `SUPABASE_DB_URL`). Não edite uma SQL já aplicada: crie outra. O Vercel publica em paralelo,
+   então o site precisa funcionar também antes de a SQL rodar. Para só ver o que falta: Actions → Run workflow.
 2. Ao alterar `public/`, rode **`npm run versao -- NN descricao`** (ex.: `npm run versao -- 94 nova tela`).
    Ele atualiza o `?v=` nos três HTML, o nome do cache e a lista de pré-cache do `public/sw.js`, gerada pelos
    imports (nenhum módulo fica fora do modo offline). O `npm run check` falha se algo estiver inconsistente.
