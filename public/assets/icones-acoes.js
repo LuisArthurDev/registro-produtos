@@ -125,7 +125,7 @@ function decorate(button){
  if(!label)return;
  const kind=detectarAcao(label,button),variant=classeDaAcao(label,button);
  // Quando o título muda (por exemplo, Aprovar -> Aprovado), a ação também muda.
- button.setAttribute('aria-label',label);button.setAttribute('title',button.hasAttribute('data-icon-keep-label')&&dica?dica:label);button.dataset.iconAction='1';
+ button.setAttribute('aria-label',label);button.setAttribute('title',button.dataset.motivo||(button.hasAttribute('data-icon-keep-label')&&dica?dica:label));button.dataset.iconAction='1';
  button.classList.add('icon-action','icon-action--'+variant);
  for(const cls of ['neutral','danger','success','warning'])if(cls!==variant)button.classList.remove('icon-action--'+cls);
  // Ações principais e comandos com nome explícito nunca perdem o texto.
