@@ -1,7 +1,13 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V174** (dezembro/2026).
+Versão atual: **V175** (dezembro/2026).
+
+**V175 — Gôndola manual e Item do Cestão.** O relatório da Queima traz só a validade do **produto**. Preço e validade da **gôndola** são digitados à mão: no Painel (Queima, menu do item) e pelo funcionário (Visualização, Queima da loja, botão **Gôndola**).
+
+- **Item do Cestão** (Painel, Queima): lê o produto pela câmera, leitor ou digitação e pede validade e preço da gôndola. O produto precisa estar na Queima da loja.
+- Todo item com preço e validade da gôndola fica com `cestao = true`, calculado pelo banco. Há etiqueta e filtro "Cestão" na lista.
+- A SQL `supabase/076_gondola_manual_cestao_v175.sql` apaga, uma única vez, os preços e validades da gôndola já gravados. A cópia fica em `manutencao.queima_gondola_antes_v175`.
 
 **V174 — Lista do Mapa de Validade.** Saiu o texto "Queima bloqueada": o botão **Lançar na Queima** fica desabilitado quando a regra impede (menos de 7 dias, Fórmula Especial ou aba especial), com o motivo na dica. Colunas ajustadas para as etiquetas não invadirem a coluna vizinha.
 

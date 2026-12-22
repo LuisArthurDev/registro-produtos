@@ -75,7 +75,7 @@ export function interpretarRelatorioQueimaLinhas(linhas,{loja=''}={}){
  const cab=linhas.find(r=>normalize(r.colunas[1])==='produto'&&normalize(r.colunas[7])==='data de validade');
  if(!cab||normalize(cab.colunas[8])!=='aproado'&&normalize(cab.colunas[8])!=='aprovado')throw Error('Cabeçalho não encontrado. Esperadas: B Produto, H Data de Validade, I Aprovado, J Unidade, L Preço.');
  if(normalize(cab.colunas[9])!=='unidade'||normalize(cab.colunas[11])!=='preco')throw Error('Colunas Unidade/Preço não reconhecidas.');
- const items=[],resumo={total:0,aprovados:0,nao_aprovados:0,sem_preco:0,invalidos:0,outras_lojas:0},repeticoes=new Map();
+ const items=[],resumo={total:0,aprovados:0,nao_aprovados:0,invalidos:0,outras_lojas:0},repeticoes=new Map();
  for(const r of linhas.filter(r=>r.linha>cab.linha)){
   const c=r.colunas;if(!c.some(v=>asString(v)))continue;
   const estado=asString(c[8]).toUpperCase();if(!['S','N'].includes(estado))continue;
@@ -89,9 +89,7 @@ export function interpretarRelatorioQueimaLinhas(linhas,{loja=''}={}){
   // Se não há quantidade legível, a Queima admite zero com marca de pendência.
   // Nunca inventar unidade. A correção será feita manualmente depois.
   const quantidade=qtdTexto!==''&&Number.isSafeInteger(qtd)&&qtd>=0&&qtd<=999999?qtd:0;
-  const precoTexto=asString(c[11]).replace(',','.'),preco=Number(precoTexto);
-  const preco_gondola=precoTexto!==''&&Number.isFinite(preco)&&preco>=0&&preco<=9999999999.99?preco:null;
-  if(preco_gondola===null)resumo.sem_preco++;
+  // V175: a coluna H é a validade do PRODUTO e o preço (coluna L) não é o da gôndola: os dados da gôndola são manuais.
   if(!validade)resumo.sem_validade=(resumo.sem_validade||0)+1;
   const codigo_interno=codigo?.[1]||null;
   const descricao_original=(codigo?(codigo[2]||''):produto).slice(0,450);
@@ -106,10 +104,10 @@ export function interpretarRelatorioQueimaLinhas(linhas,{loja=''}={}){
   const ocorrencia_validade=(repeticoes.get(chaveValidade)||0)+1;repeticoes.set(chaveValidade,ocorrencia_validade);
   items.push({linha:r.linha,codigo_interno,produto_relatorio:produto.slice(0,450),descricao_original,
     validade,quantidade,quantidade_pendente:qtdTexto===''||quantidade===0,
-    preco_gondola,data_lancamento,ocorrencia,ocorrencia_validade,aprovado:true});
+    data_lancamento,ocorrencia,ocorrencia_validade,aprovado:true});
  }
  if(!resumo.total)throw Error('Nenhum produto com aprovação S/N encontrado neste relatório.');
- return {itens:items,resumo,colunas:{produto:'B',validade:'H',aprovado:'I',quantidade:'J',preco:'L'},sem_lote:true,sem_registro:true};
+ return {itens:items,resumo,colunas:{produto:'B',validade:'H',aprovado:'I',quantidade:'J'},sem_lote:true,sem_registro:true};
 }
 /** O .xlsx do Procfit tem 2 linhas de título e o cabeçalho na linha 3; o .xls começa direto no cabeçalho (linha 1).
  * A API e o banco exigem linha >= 4 para dados (padrão do .xlsx). Desloca a numeração do .xls para o cabeçalho

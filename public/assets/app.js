@@ -1080,6 +1080,8 @@ function notificacoes(...args){return telaNotificacoes({$,H,ativarPush,canManage
 async function solicitarAprovacaoQueima(registro){
  const dlg=$('#queima-aprovar-dialog'),form=$('#queima-aprovar-form');if(!dlg||!form)return null;
  form.reset();$('#queima-aprovar-item').textContent=`Registro ${registro.registro_queima||'—'} · ${registro.descricao||registro.ean} · Lote ${registro.lote}`;
+ if(registro.validade_gondola)form.elements.validade_gondola.value=String(registro.validade_gondola).slice(0,10);
+ if(registro.preco_gondola!=null)form.elements.preco_gondola.value=registro.preco_gondola;
  return new Promise(resolve=>{let done=false;const finish=x=>{if(done)return;done=true;dlg.close();resolve(x);};
   form.onsubmit=e=>{e.preventDefault();const validade_gondola=form.elements.validade_gondola.value;
    const preco_gondola=Number(form.elements.preco_gondola.value);
@@ -1089,7 +1091,7 @@ async function solicitarAprovacaoQueima(registro){
   dlg.showModal();form.elements.validade_gondola.focus();});
 }
 function historicoPaginado(...args){return telaHistoricoPaginado({$,H,csvAuditoria,header,isGeral,request,state,table,toast},...args);} // tela em ./telas/historicoPaginado.js (V93)
-function generic(...args){return telaGeneric({$,H,abrirAtribuicaoPorSecao,confirmDialog,dataBR,dtBR,executarQueimaEmLotes,exportCsv,header,lerArquivoQueimaOds,lerRelatorioQueimaXlsx,limiteMinimoQueima,mesBrasil,newId,nowBrISO,pill,prazoInsuficienteParaQueima,printableTable,renderRoute,request,solicitarAprovacaoQueima,staffList,state,table,toast,urlWithLoja},...args);} // tela em ./telas/generic.js (V93)
+function generic(...args){return telaGeneric({$,H,abrirAtribuicaoPorSecao,abrirScannerEAN,confirmDialog,dataBR,dtBR,executarQueimaEmLotes,exportCsv,header,lerArquivoQueimaOds,lerRelatorioQueimaXlsx,limiteMinimoQueima,mesBrasil,newId,nowBrISO,pill,prazoInsuficienteParaQueima,printableTable,renderRoute,request,solicitarAprovacaoQueima,staffList,state,table,toast,urlWithLoja},...args);} // tela em ./telas/generic.js (V93)
 function transferenciasPainel(...args){return telaTransferenciasPainel({$,H,confirmDialog,dataBR,dtBR,exportCsv,header,isAdmin,newId,nowBrISO,printableTable,renderRoute,request,state,table,toast},...args);} // tela em ./telas/transferenciasPainel.js (V93)
 
 function romaneios(...args){return telaRomaneios({$,H,abrirScannerEAN,baixarArquivoBinario,confirmDialog,dataBR,dtBR,header,lerArquivoRomaneios,mascararValidade,pill,request,state,table,toast,validadeParaISO},...args);} // tela em ./telas/romaneios.js (V100)

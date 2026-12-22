@@ -29,10 +29,10 @@ test('V96: lê linhas e colunas do .xls (textos e números)', () => {
 
 test('V96: o .xls passa pela MESMA interpretação do XLSX (loja, S/N, preço, datas)', () => {
   const r = interpretarRelatorioQueimaLinhas(lerLinhasXls(relatorio), { loja: '151' });
-  assert.deepEqual({ total: r.resumo.total, aprovados: r.resumo.aprovados, nao: r.resumo.nao_aprovados, outras: r.resumo.outras_lojas, semPreco: r.resumo.sem_preco },
-    { total: 4, aprovados: 3, nao: 1, outras: 1, semPreco: 1 });
-  assert.deepEqual(r.itens.map(i => [i.codigo_interno, i.validade, i.data_lancamento, i.quantidade, i.preco_gondola]),
-    [['95534', '2026-12-16', '2026-11-19', 10, 10.99], ['1140', '2027-03-31', '2026-11-17', 3, null]]);
+  assert.deepEqual({ total: r.resumo.total, aprovados: r.resumo.aprovados, nao: r.resumo.nao_aprovados, outras: r.resumo.outras_lojas },
+    { total: 4, aprovados: 3, nao: 1, outras: 1 });
+  assert.deepEqual(r.itens.map(i => [i.codigo_interno, i.validade, i.data_lancamento, i.quantidade]),
+    [['95534', '2026-12-16', '2026-11-19', 10], ['1140', '2027-03-31', '2026-11-17', 3]]);
 });
 
 test('V96: texto da SST dividido entre registros CONTINUE (com byte de opções) é remontado', () => {

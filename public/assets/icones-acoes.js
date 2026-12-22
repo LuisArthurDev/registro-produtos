@@ -1,6 +1,7 @@
 /* Ações SVG acessíveis para as páginas do Vercel. Não depende de CDN.
    Mantém os atributos de dados e eventos originais: altera apenas a apresentação. */
 const paths={
+ basket:'<path d="M3 10h18l-2 10H5L3 10Zm5 0 3-6m5 6-3-6M9 14v3m3-3v3m3-3v3"/>',
  copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2"/>',
  edit:'<path d="M12 20h9M16 3a2.12 2.12 0 0 1 3 3L9 16l-5 1 1-5L16 3Z"/>',
  delete:'<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v7m4-7v7"/>',
@@ -52,6 +53,7 @@ export function detectarAcao(label,button){
  if(has('transferir','transferencia','transferência','mover','descer'))return 'transfer';
  if(has('importar'))return 'download';
  if(has('procfit'))return 'barcode';
+ if(t==='item do cestao'||t==='gondola'||t==='preco e validade da gondola')return 'basket'; // V175
  if(has('ocultar','esconder','hide'))return 'eye-off';
  if(has('restaurar','reexibir','mostrar secao','mostrar seção'))return 'repeat';
  if(t.startsWith('mostrar'))return 'eye';                 // V120: "Mostrar conferidos (N)"
