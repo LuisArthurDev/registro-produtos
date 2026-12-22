@@ -1150,3 +1150,21 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 .pin-mascarado{-webkit-text-security:disc;text-security:disc;font-family:text-security-disc,system-ui,sans-serif;letter-spacing:.18em}
 .pin-mascarado::placeholder{letter-spacing:normal}
 .store-input-wrap input:disabled{opacity:1;-webkit-text-fill-color:currentColor;background:var(--panel2);color:var(--text);cursor:not-allowed;border-color:#34787c}
+
+/* V174 — Mapa de Validade: badge Fórmula Especial em linha própria, colunas com a largura do conteúdo
+ * (antes todas iguais: as etiquetas invadiam a coluna vizinha) e botão da Queima desabilitado com o motivo. */
+#maps-table .mapa-formula{display:block;width:fit-content;max-width:100%;margin:4px 0 3px;padding:2px 8px;font-size:11px;line-height:1.4;white-space:nowrap}
+.row-actions .action-link[disabled][data-motivo]{pointer-events:auto}
+@media screen and (min-width:1140px){
+ #maps-table table:has(.row-select) th:nth-child(1){width:40px;font-size:0}
+ #maps-table table:has(.row-select) th:nth-child(3){width:14%}
+ #maps-table table:has(.row-select) th:nth-child(4){width:11%}
+ #maps-table table:has(.row-select) th:nth-child(5){width:96px}
+ #maps-table table:has(.row-select) th:nth-child(6){width:54px}
+ #maps-table table:has(.row-select) th:nth-child(7){width:84px}
+ #maps-table table:has(.row-select) th:nth-child(8){width:164px}
+ #maps-table table:has(.row-select) th:nth-child(9){width:96px}
+ #maps-table td .pill{white-space:nowrap}
+ #maps-table td.row-actions{display:table-cell;white-space:nowrap}
+ #maps-table td.row-actions>*{vertical-align:middle}
+}

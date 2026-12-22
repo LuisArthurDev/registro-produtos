@@ -1,7 +1,9 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V173** (dezembro/2026).
+Versão atual: **V174** (dezembro/2026).
+
+**V174 — Lista do Mapa de Validade.** Saiu o texto "Queima bloqueada": o botão **Lançar na Queima** fica desabilitado quando a regra impede (menos de 7 dias, Fórmula Especial ou aba especial), com o motivo na dica. Colunas ajustadas para as etiquetas não invadirem a coluna vizinha.
 
 **V173 — Filtro do Mapa de Validade.** "Retirar / vencido" virou duas opções: **Retirar** (no prazo de retirada, ainda não venceu) e **Vencido** (já passou da data).
 
