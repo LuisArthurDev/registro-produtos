@@ -7,14 +7,13 @@ import vm from 'node:vm';
 const app = fonteApp();
 const ler = rel => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 
-test('V167: ETag ignora só o batimento do Conector e confere If-None-Match', async () => {
+test('V167: ETag muda com o conteúdo e confere If-None-Match', async () => {
  process.env.SUPABASE_URL ||= 'https://exemplo.supabase.co';
  process.env.SUPABASE_SERVICE_ROLE_KEY ||= 'teste';
  const { etagDe, etagConfere } = await import('../api/index.js');
- const a = { agente:{ online:true, ultimo_contato:'2026-12-14T10:00:00Z' }, itens:[1, 2] };
- const b = { agente:{ online:true, ultimo_contato:'2026-12-14T10:00:05Z' }, itens:[1, 2] };
- assert.equal(etagDe(a), etagDe(b));                                           // só o batimento mudou
- assert.notEqual(etagDe(a), etagDe({ ...b, agente:{ ...b.agente, online:false } }));
+ const a = { itens:[1, 2] };
+ const b = { itens:[1, 2] };
+ assert.equal(etagDe(a), etagDe(b));                                           // mesmo conteúdo
  assert.notEqual(etagDe(a), etagDe({ ...a, itens:[1, 2, 3] }));
  assert.ok(etagConfere(`W/"x", ${etagDe(a)}`, etagDe(a)));
  assert.ok(!etagConfere('', etagDe(a)));
@@ -44,10 +43,9 @@ test('V167: request usa a cópia guardada no 304 e marca __semMudanca', async ()
  assert.equal(enviados.at(-1), null);
 });
 
-test('V167: memória das telas não guarda Retiradas/Conferência; atualização automática pula redesenho sem mudança', () => {
- assert.match(app, /TELAS_SEM_MEMORIA=new Set\(\['romaneios','conf-transferencia','lancamentos','visualizacao'(,'contagem-glp1','configuracoes')?\]\)/);   // V170: + GLP-1 e Configurações
+test('V167: memória das telas não guarda Retiradas; atualização automática pula redesenho sem mudança', () => {
+ assert.match(app, /TELAS_SEM_MEMORIA=new Set\(\['romaneios','imprimir-retirada','lancamentos','visualizacao','contagem-glp1'\]\)/);
  assert.match(app, /void fecharScanner\(\);limparCacheDoSite\(\);/);           // sair da conta apaga a memória
- assert.match(ler('public/assets/telas/romaneios.js'), /automatico && desenhadoUmaVez && novo\?\.__semMudanca === true/);
- assert.match(ler('public/assets/telas/transferencia.js'), /semMudanca = automatico && desenhadoUmaVez && novo\?\.__semMudanca === true/);
+ assert.match(ler('public/assets/telas/romaneios.js'), /automatico && desenhada && novo\?\.__semMudanca === true/);
  assert.match(ler('public/sw.js'), /url\.searchParams\.has\('v'\)&&STATIC\.includes/);
 });

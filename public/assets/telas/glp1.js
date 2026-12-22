@@ -1,24 +1,15 @@
 /* V170 — Contagem GLP-1 (categoria Rotina).
  * Lista de produtos cadastrada pelo administrador. Todo dia: digitar a contagem física, comparar com o saldo do sistema
- * (Procfit, enviado pelo Conector) e Salvar. "Atualizar saldo agora" pede ao Conector uma leitura nova do Procfit. */
+ * (planilha importada em Saldo Procfit) e Salvar. */
 export function telaGlp1(ctx) {
  const { $, H, confirmDialog, dataBR, dtBR, header, pill, request, toast } = ctx;
- let dados = null, espera = null, digitado = {};
+ let dados = null, digitado = {};
  const fmt = v => v === null || v === undefined ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits:3 });
- const parar = () => { if (espera) { clearTimeout(espera); espera = null; } };
 
  async function carregar(data){
-  parar();
   const pedido = data || dados?.data;
   dados = await request('/romaneios/glp1' + (pedido && pedido !== dados?.hoje ? `?data=${encodeURIComponent(pedido)}` : ''));
   desenhar();
- }
-
- function pedidoTexto(){
-  const p = dados.pedido;
-  if (p?.pedido_em && !p.atendido_em) return pill('Aguardando o Conector ler o Procfit…', 'amber') + ` <span class="footer-hint">pedido às ${dtBR(p.pedido_em)}</span>`;
-  if (p?.atendido_em) return `<span class="footer-hint">Última leitura pedida: ${dtBR(p.atendido_em)}${p.mensagem ? ' — ' + H(p.mensagem) : ''}</span>`;
-  return '';
  }
 
  function desenhar(){
@@ -29,9 +20,8 @@ export function telaGlp1(ctx) {
    `<input type="date" id="glp1-data" value="${H(dados.data)}" max="${H(dados.hoje)}" title="Ver outro dia">`) +
   `<section class="card card-pad">
     <div class="filter-row" style="align-items:center;gap:10px;flex-wrap:wrap">
-     ${hoje ? `<button type="button" class="btn-outline" id="glp1-atualizar" ${dados.conector_online ? '' : 'title="O Conector da loja está desligado"'}>Atualizar saldo agora</button>` : pill('Dia ' + dataBR(dados.data) + ' (só consulta)', 'blue')}
-     <span class="footer-hint">Saldo do sistema de ${maisRecente ? dtBR(maisRecente) : '—'} ${dados.conector_online ? pill('Conector ligado', 'green') : pill('Conector desligado', 'red')}</span>
-     <span id="glp1-pedido">${pedidoTexto()}</span>
+     ${hoje ? '' : pill('Dia ' + dataBR(dados.data) + ' (só consulta)', 'blue')}
+     <span class="footer-hint">Saldo do sistema de ${maisRecente ? dtBR(maisRecente) : '—'}. Para atualizar, importe a planilha em <strong>Saldo Procfit</strong>.</span>
     </div>
     <div id="glp1-tabela"></div>
     ${hoje && dados.itens.length ? `<div class="form-actions"><span class="footer-hint" id="glp1-resumo"></span><button type="button" class="primary" id="glp1-salvar">Salvar contagem de hoje</button></div>` : ''}
@@ -73,7 +63,6 @@ export function telaGlp1(ctx) {
   document.querySelectorAll('.glp1-fisico').forEach(inp => inp.oninput = () => { digitado[inp.closest('tr').dataset.produto] = inp.value; diferencas(); });
   document.querySelectorAll('.glp1-fisico').forEach((inp, n, todos) => inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); (todos[n + 1] || $('#glp1-salvar'))?.focus(); } });
   if ($('#glp1-salvar')) $('#glp1-salvar').onclick = salvar;
-  if ($('#glp1-atualizar')) $('#glp1-atualizar').onclick = pedirLeitura;
   document.querySelectorAll('.glp1-remover').forEach(b => b.onclick = async () => {
    if (!await confirmDialog('Tirar da contagem', 'Tirar este produto da Contagem GLP-1? As contagens já salvas continuam no histórico.')) return;
    try { await request('/romaneios/glp1/itens/remover', { method:'POST', body:{ id:b.dataset.id } }); toast('Produto retirado da contagem.'); await carregar(); } catch (err) { toast(err.message, true); }
@@ -112,7 +101,6 @@ export function telaGlp1(ctx) {
    $('#glp1-buscar').onclick = buscar;
    $('#glp1-busca').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); buscar(); } };
   }
-  if (hoje && dados.pedido?.pedido_em && !dados.pedido.atendido_em) espera = setTimeout(() => { if ($('#glp1-tabela') && !document.querySelector('#glp1-incluir-dialog[open]')) carregar().catch(() => {}); }, 10000);
  }
 
  function diferencas(){
@@ -144,13 +132,6 @@ export function telaGlp1(ctx) {
    toast(`Contagem salva: ${r.salvos} item(ns), ${r.divergentes} com diferença.`);
    await carregar();
   } catch (err) { toast(err.message, true); b.disabled = false; }
- }
-
- async function pedirLeitura(){
-  if (!dados.conector_online && !await confirmDialog('Conector desligado', 'O Conector da loja parece desligado. O pedido fica guardado e é atendido quando ele ligar. Pedir mesmo assim?')) return;
-  const b = $('#glp1-atualizar'); b.disabled = true;
-  try { const r = await request('/romaneios/glp1/atualizar', { method:'POST' }); toast(r.aviso || 'Pedido enviado. O Conector vai ler o estoque do Procfit (leva de 1 a 7 minutos).'); await carregar(); }
-  catch (err) { toast(err.message, true); b.disabled = false; }
  }
 
  return carregar();

@@ -44,7 +44,7 @@ async function produtos(){
   try{
    const r=await request('/produtos/varios-eans',{timeout:60000,retries:0}),lista=r.codigos||[];
    apresentados=[];
-   $('#product-list').innerHTML=`<p class="notice">${lista.length} Código(s) Interno(s) com mais de um EAN${lista.length>=5000?' (mostrando os 5000 primeiros)':''}. Todos os EANs do mesmo código são tratados como o mesmo produto na Queima, no TXT/Conector e na conferência de saldo.</p>`+
+   $('#product-list').innerHTML=`<p class="notice">${lista.length} Código(s) Interno(s) com mais de um EAN${lista.length>=5000?' (mostrando os 5000 primeiros)':''}. Todos os EANs do mesmo código são tratados como o mesmo produto na Queima, no TXT e na conferência de saldo.</p>`+
     table(['Cód. interno','Qtd. EANs','EANs','Descrição','Ações'],lista.map(x=>`<tr><td>${H(x.codigo)}</td><td>${H(x.total)}</td><td>${H(x.eans.join(', '))}</td><td>${H(x.descricoes.join(' / ')||'—')}</td><td><button class="action-link" type="button" data-search-code="${H(x.codigo)}">Ver EANs</button></td></tr>`));
    $('#product-list').querySelectorAll('[data-search-code]').forEach(b=>b.addEventListener('click',()=>{$('#product-search').value=b.dataset.searchCode;search();}));
   }catch(err){toast(err.message,true);}

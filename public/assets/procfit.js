@@ -1,5 +1,5 @@
-/* Exportação de lançamentos para o Conector Procfit v1.0.
- * TSV (tabulações) para colar diretamente, preservando zeros à esquerda.
+/* Seleção e formatação dos lançamentos que vão para o TXT do Procfit.
+ * TSV (tabulações), preservando zeros à esquerda.
  * Não altera dados do mapa, do estoque ou do Procfit.
  */
 export const CABECALHO_PROCFIT = ['Código Interno', 'EAN', 'Lote', 'Validade', 'Quantidade'];
@@ -72,27 +72,4 @@ export function montarListaProcfit(registros, {corrigido = false} = {}) {
     ignorados,
     duplicados: duplicadosLista
   };
-}
-
-/** Clipboard API preferencial; fallback para navegadores sem permissão de escrita. */
-export async function copiarListaProcfit(texto, {clipboard = globalThis.navigator?.clipboard, documento = globalThis.document} = {}) {
-  let erro;
-  if (clipboard && typeof clipboard.writeText === 'function') {
-    try {await clipboard.writeText(texto);return true;} catch (e) {erro = e;}
-  }
-  if (documento?.createElement && documento?.execCommand) {
-    const campo = documento.createElement('textarea');
-    campo.value = texto;
-    campo.setAttribute('readonly', '');
-    campo.style.position = 'fixed'; campo.style.left = '-9999px';
-    // Em dialog.showModal(), elementos fora do dialog ficam inertes.
-    // Anexe o campo temporário ao diálogo aberto para permitir focus/select/copy.
-    const destino = documento.querySelector?.('dialog[open]') || documento.body;
-    destino.appendChild(campo);
-    try {
-      campo.focus(); campo.select();
-      if (documento.execCommand('copy')) return true;
-    } finally {campo.remove();}
-  }
-  throw new Error(erro?.message ? `Não foi possível copiar: ${erro.message}` : 'Não foi possível acessar a área de transferência. Verifique a permissão do navegador.');
 }

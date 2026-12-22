@@ -1,0 +1,39 @@
+name: Supabase - aplicar SQL nova
+
+# Quando uma SQL nova de supabase/ chega à main, aplica no banco só as que ainda não rodaram.
+# Em pull request e em outras branches nada roda.
+on:
+  push:
+    branches: [main]
+    paths: ['supabase/*.sql']
+  workflow_dispatch:
+    inputs:
+      apenas_listar:
+        description: 'Só mostrar o que falta aplicar, sem alterar o banco'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# Mesmo grupo do workflow manual: os dois nunca mexem no banco ao mesmo tempo.
+concurrency:
+  group: supabase-migracao
+  cancel-in-progress: false
+
+jobs:
+  aplicar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar cliente PostgreSQL
+        run: command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
+      - name: Aplicar SQL pendentes
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PGSSLMODE: require
+          PGCONNECT_TIMEOUT: '15'
+          OPCAO: ${{ inputs.apenas_listar && '--listar' || '' }}
+        run: bash scripts/aplicar_sql_supabase.sh "$OPCAO"

@@ -382,7 +382,7 @@ async function generic(pathname,title){
        }});
       const c=dados.contagem||{};
       dlg.close();previaConfirmada=false;
-      toast(primeira.checked?`Primeira importação concluída: ${c.cadastrar_e_aprovar||0} novos cadastrados.`:`Conferência concluída: ${c.aprovar_existente||0} aprovados, ${c.sem_correspondencia||0} não localizados. Nenhum novo cadastro.`);
+      toast(primeira.checked?`Primeira importação concluída: ${c.cadastrar_e_aprovar||0} novos cadastrados.`:`Conferência concluída: ${c.aprovar_existente||0} aprovados, ${c.sem_correspondencia||0} não localizados${c.sem_preco?`, ${c.sem_preco} continuam pendentes por falta de preço`:''}${dados.aprovados_sem_preco?`, ${dados.aprovados_sem_preco} com "Preço pendente"`:''}. Nenhum novo cadastro.`);
       await renderRoute(state.route);
     }catch(error){
       previaConfirmada=false;

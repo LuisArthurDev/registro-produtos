@@ -6,7 +6,7 @@
  *  - Validade dd/mm/aaaa (DMY, 4 dígitos, zeros, '/');
  *  - CURVA, PRECO_VENDA, ESTOQUE etc. NÃO vão no arquivo: o Procfit preenche.
  * A importação falha com frequência acima de ~100 itens: dividimos em partes.
- * A seleção de itens/quantidades é a MESMA da cópia para o Conector (montarListaProcfit).
+ * A seleção de itens/quantidades fica em montarListaProcfit (procfit.js).
  */
 import { montarListaProcfit } from './procfit.js';
 import { mapaElegivelParaConferencia } from './filtro-conferencia-procfit.js';
@@ -35,7 +35,7 @@ export function codificarCp1252(texto) {
   return out;
 }
 
-/** Último dia do 6º mês civil seguinte, inclusive (mesma regra do Conector v7.33).
+/** Último dia do 6º mês civil seguinte, inclusive.
  *  Ex.: 17/11/2026 → 31/05/2027. */
 export function limiteValidadeQueima(hoje = new Date()) {
   const ano = hoje.getFullYear(), mes = hoje.getMonth() + 6;
@@ -46,7 +46,7 @@ const paraData = ddmmaaaa => { const [d, m, a] = ddmmaaaa.split('/').map(Number)
 const fmt = d => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
 
 /**
- * @param {Array} registros mesmos objetos usados na cópia para o Procfit
+ * @param {Array} registros registros do mapa ou da conferência com estoque
  * @param {{corrigido?:boolean, itensPorParte?:number, motivo?:string, hoje?:Date, filtrarSeisMeses?:boolean}} op
  */
 export function prepararItensProcfitTxt(registros, { corrigido = false, motivo = MOTIVO_QUEIMA_PADRAO, hoje = new Date(), filtrarSeisMeses = true } = {}) {
