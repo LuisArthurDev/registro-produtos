@@ -7,6 +7,14 @@ export function formulasBloqueadas(atual){
   const semZeros=v=>String(v??'').trim().replace(/^0+(?=\d)/,'');
   return r=>eans.has(String(r.ean))||(!!semZeros(r.codigoInterno??r.codigo_interno)&&codigos.has(semZeros(r.codigoInterno??r.codigo_interno)));
 }
+// V173: "Retirar" e "Vencido" são filtros separados, com a mesma regra das etiquetas da lista (badgeValidade):
+// vencido = já passou da data; retirar = no prazo de retirada, incluindo o que vence hoje.
+// 'Vencido' (os dois juntos) continua só no Estoque, usado pelo botão "Vencidos do Estoque".
+export function passaSituacao(filtro,situacao,validade,hoje){
+  if(!filtro)return true;
+  if(filtro!=='so-retirar'&&filtro!=='so-vencido')return situacao===filtro;
+  return situacao==='Vencido'&&(String(validade).slice(0,10)<hoje)===(filtro==='so-vencido');
+}
 export function telaMapas(ctx, ...args) {
   const { $, H, ITENS_POR_PARTE_PADRAO, abrirNovoLancamento, baixarArquivoBinario, carregarTodasPaginas, conciliarMapaComEstoque, confirmDialog, dataBR, dtBR, exportCsv, filtrarMapasParaConferencia, gerarTxtProcfit, getMaps, header, isAdmin, mapsTable, mesReferenciaMapa, newId, nomesMapasComFuncionariosAtivos, nowBrISO, opcoesMesesMapa, openMapEdit, prazoInsuficienteParaQueima, printableTable, renderRoute, request, solicitarRegistroQueima, special, staffList, state, statusVal, table, toast, urlWithLoja } = ctx;
 async function mapas(forced=''){
@@ -21,7 +29,7 @@ async function mapas(forced=''){
  <input id="map-search" class="wide" aria-label="Buscar produto ou EAN" placeholder="Produto, EAN ou código interno">
  <input id="map-lot" placeholder="Lote" aria-label="Filtrar lote">
  ${!isStock&&able?`<select id="map-owner"><option value="">Todos os mapas</option>${tipo.map(x=>`<option value="${H(x)}">${H(x)}</option>`).join('')}</select>`:''}
- <select id="map-status"><option value="">Todas as situações</option><option value="Vencido">Retirar / vencido</option><option value="A vencer">A vencer</option><option value="Vendável">Vendável</option></select>
+ <select id="map-status"><option value="">Todas as situações</option>${isStock?'<option value="Vencido">Retirar e vencido</option>':''}<option value="so-retirar">Retirar</option><option value="so-vencido">Vencido</option><option value="A vencer">A vencer</option><option value="Vendável">Vendável</option></select>
  ${!isStock?`<label>Situação no Queima <select id="map-queima-status" aria-label="Filtrar produtos que estão ou não estão no Queima" ${state.mapaEmQueimaDisponivel?'':'disabled title="Não foi possível consultar o Queima; atualize a página"'}><option value="">Todos</option><option value="sim">No Queima</option><option value="nao">Fora do Queima</option></select></label>`:''} ${!isStock?`<label>Possíveis duplicidades <select id="map-duplicados" aria-label="Filtrar produtos repetidos por EAN, lote e validade"><option value="">Todos</option><option value="sim">Repetidos</option><option value="nao">Não repetidos</option></select></label>`:''}
  </div><div class="filter-row map-secondary-filters"><label>Mês do mapa <select id="map-month" aria-label="Filtrar mês de referência do mapa (mês seguinte ao lançamento)" title="Exemplo: mapa de novembro lançado em outubro"><option value="">Todos os meses</option>${opcoesMesesMapa(rows,r=>mesReferenciaMapa(r.mes_lancamento))}</select></label><label>Mês lançado <select id="map-launch-month" aria-label="Filtrar mês em que o mapa foi lançado"><option value="">Todos os lançamentos</option>${opcoesMesesMapa(rows,r=>String(r.mes_lancamento||'').slice(0,7))}</select></label><label>Validade a partir de <input type="date" id="map-valid-from" class="filter-date"></label>
  <label>Validade até <input type="date" id="map-valid-to" class="filter-date"></label>
@@ -153,9 +161,9 @@ async function mapas(forced=''){
  for(const reg of rows){const chave=chaveDuplicidadeMapa(reg);frequenciaMapa.set(chave,(frequenciaMapa.get(chave)||0)+1);}
  // ignorarMesLancamento: a Conferência tem o próprio mês (compare-month) e não pode
  // somar o filtro "mês de lançamento" do Mapa; meses diferentes zeravam a conferência.
- const filtrarMapaLinhas=(incluirAba=true,{ignorarMesLancamento=false}={})=>{const q=$('#map-search').value.toLowerCase().trim(),l=$('#map-lot').value.toLowerCase().trim(),st=$('#map-status').value,owner=$('#map-owner')?.value||forced,
+ const filtrarMapaLinhas=(incluirAba=true,{ignorarMesLancamento=false}={})=>{const q=$('#map-search').value.toLowerCase().trim(),l=$('#map-lot').value.toLowerCase().trim(),st=$('#map-status').value,hoje=nowBrISO(),owner=$('#map-owner')?.value||forced,
  m=$('#map-month').value,lancamento=ignorarMesLancamento?'':$('#map-launch-month').value,v1=$('#map-valid-from').value,v2=$('#map-valid-to').value,queima=state.mapaEmQueimaDisponivel?($('#map-queima-status')?.value||''):'',duplicados=$('#map-duplicados')?.value||'';
-  return rows.filter(r=>(!incluirAba||isStock||(grupoMapaAtivo==='especiais'?ehMapaEspecial(r):!ehMapaEspecial(r)))&&(!owner||r.mapa_nome===owner)&&(!st||statusVal(r.validade,r.secao,!!state.mapaEmQueima?.has(String(r.id)))[0]===st)
+  return rows.filter(r=>(!incluirAba||isStock||(grupoMapaAtivo==='especiais'?ehMapaEspecial(r):!ehMapaEspecial(r)))&&(!owner||r.mapa_nome===owner)&&(!st||passaSituacao(st,statusVal(r.validade,r.secao,!!state.mapaEmQueima?.has(String(r.id)))[0],r.validade,hoje))
    &&(!queima||(queima==='sim' ? state.mapaEmQueima.has(String(r.id)) : !state.mapaEmQueima.has(String(r.id))))&&(!duplicados||(duplicados==='sim'?(frequenciaMapa.get(chaveDuplicidadeMapa(r))||0)>1:(frequenciaMapa.get(chaveDuplicidadeMapa(r))||0)===1))&&(!m||mesReferenciaMapa(r.mes_lancamento)===m)&&(!lancamento||String(r.mes_lancamento||'').slice(0,7)===lancamento)&&(!v1||r.validade>=v1)&&(!v2||r.validade<=v2)
    &&(!l||String(r.lote).toLowerCase().includes(l))&&(!q||[r.ean,r.codigoInterno,r.descricao,r.secao].join(' ').toLowerCase().includes(q)));
  };
