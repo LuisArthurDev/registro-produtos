@@ -1,7 +1,7 @@
 /* Tela "generic" — separada de app.js na V93, com o código da tela INALTERADO.
  * As dependências chegam do app.js por parâmetro (mesmo padrão de organizacao-secoes.js e visualizacao.js).
  * Lista gerada por análise de escopo: só constantes e funções do app.js, nunca variáveis mutáveis. */
-import { abrirGondola, abrirItemCestao, lerPreco, noCestao, precoParaCampo } from '../gondola.js';
+import { abrirGondola, abrirItemCestao, lerPreco, noCestao, precoParaCampo, verificarCestao } from '../gondola.js';
 export function telaGeneric(ctx, ...args) {
   const { $, H, abrirAtribuicaoPorSecao, abrirScannerEAN, confirmDialog, dataBR, dtBR, executarQueimaEmLotes, exportCsv, header, lerArquivoQueimaOds, lerRelatorioQueimaXlsx, limiteMinimoQueima, mesBrasil, newId, nowBrISO, pill, prazoInsuficienteParaQueima, printableTable, renderRoute, request, solicitarAprovacaoQueima, staffList, state, table, toast, urlWithLoja } = ctx;
 async function generic(pathname,title){
@@ -28,7 +28,7 @@ async function generic(pathname,title){
  $('#content').innerHTML=header(title,isVenc?'Ocorrências registradas, independentes do filtro mensal do mapa.':'Histórico e operações por loja.',
  (isQueima?'<button class="primary" id="queima-import-open" type="button">Importar Queima ODS</button><button class="btn-outline" id="queima-cestao-open" type="button" data-acao-principal data-icon-keep-label title="Ler o produto e informar validade e preço da gôndola">Item do Cestão</button><button class="btn-outline" id="queima-conferir-mapas" type="button" data-acao-principal data-icon-keep-label title="Conferir duplicidades entre Queima e Mapa de Validade">Conferir Queima × Mapas</button><button class="btn-outline" id="queima-recuperar-antigo" type="button" data-icon-keep-label title="Revisar lançamentos retirados na conferência antiga">Recuperar mapas antigos</button><button class="btn-outline" id="queima-relatorio-primeira-open" type="button" data-icon-keep-label>Primeira importação (XLS/XLSX)</button><button class="btn-outline" id="queima-relatorio-open" type="button" data-acao-principal data-icon-keep-label>Conferir relatório (XLS/XLSX)</button><button class="btn-outline" id="queima-sug-open" type="button" data-icon-keep-label>Sugestões sem responsável</button>':'')+'<button class="btn-outline" id="gen-print" type="button">Imprimir</button><button class="btn-outline" id="gen-export" type="button">Exportar CSV</button>')+
  `<section class="card card-pad"><div class="filter-row"><input id="gen-search" class="wide" placeholder="Buscar produto, EAN, lote, usuário ou evento"><select id="gen-status"><option value="">Todas as situações</option>
- ${isQueima?'<option value="pendente">Pendente</option><option value="aprovado">Aprovado</option><option value="relancado">Relançado</option>':isSinal?'<option value="aberto">Em aberto</option><option value="resolvido">Resolvido</option><option value="negado">Negado</option>':''}</select>${isQueima?'<label class="queima-import-filter">Aprovação por importação <select id="gen-import-filter" aria-label="Filtrar aprovação via importação"><option value="">Todos os registros</option><option value="todos_importados">Todos aprovados via importação</option><option value="pendentes">Aprovados via importação · a verificar</option><option value="verificados">Importados já verificados</option></select></label><label>Responsável <select id="gen-owner-filter" aria-label="Filtrar responsável da Queima importada"><option value="">Todos</option><option value="sem">Sem responsável</option><option value="com">Com responsável</option><optgroup label="Funcionários">'+nomesResponsaveisQueima.map(nome=>'<option value="func:'+H(nome)+'">'+H(nome)+'</option>').join('')+'</optgroup></select></label><label>Cestão <select id="gen-cestao-filter" aria-label="Filtrar itens do cestão"><option value="">Todos</option><option value="sim">No cestão</option><option value="nao">Fora do cestão</option></select></label>':''}<label>Desde <input id="gen-since" type="date"></label><label>Por página <select id="gen-size"><option>15</option><option>25</option><option>50</option></select></label><button class="btn-outline" id="gen-refresh" type="button">Atualizar</button></div><p id="gen-counter" class="footer-hint"></p><div id="gen-list"></div><div class="pager"><button id="gen-prev" class="btn-outline">Anterior</button><span id="gen-pages"></span><button id="gen-next" class="btn-outline">Próxima</button></div></section>`+
+ ${isQueima?'<option value="pendente">Pendente</option><option value="aprovado">Aprovado</option><option value="relancado">Relançado</option>':isSinal?'<option value="aberto">Em aberto</option><option value="resolvido">Resolvido</option><option value="negado">Negado</option>':''}</select>${isQueima?'<label class="queima-import-filter">Aprovação por importação <select id="gen-import-filter" aria-label="Filtrar aprovação via importação"><option value="">Todos os registros</option><option value="todos_importados">Todos aprovados via importação</option><option value="pendentes">Aprovados via importação · a verificar</option><option value="verificados">Importados já verificados</option></select></label><label>Responsável <select id="gen-owner-filter" aria-label="Filtrar responsável da Queima importada"><option value="">Todos</option><option value="sem">Sem responsável</option><option value="com">Com responsável</option><optgroup label="Funcionários">'+nomesResponsaveisQueima.map(nome=>'<option value="func:'+H(nome)+'">'+H(nome)+'</option>').join('')+'</optgroup></select></label><label>Cestão <select id="gen-cestao-filter" aria-label="Filtrar itens do cestão"><option value="">Todos</option><option value="sim">No cestão</option><option value="nao">Fora do cestão</option><option value="verificar">Verificar Cestão</option></select></label>':''}<label>Desde <input id="gen-since" type="date"></label><label>Por página <select id="gen-size"><option>15</option><option>25</option><option>50</option></select></label><button class="btn-outline" id="gen-refresh" type="button">Atualizar</button></div><p id="gen-counter" class="footer-hint"></p><div id="gen-list"></div><div class="pager"><button id="gen-prev" class="btn-outline">Anterior</button><span id="gen-pages"></span><button id="gen-next" class="btn-outline">Próxima</button></div></section>`+
  (!isAudit?`<section class="card card-pad secondary-card"><h2>${isQueima?'Cadastrar produto na Queima':isSinal?'Registrar sinalização':isVenc?'Registrar retirada':'Registrar transferência'}</h2>
  <form id="generic-form" class="form-grid"><label>EAN<input name="ean" inputmode="numeric" pattern="[0-9]{8,14}" ${isVenc?'':'required'}></label>
  ${isVenc?'<label>Código interno (opcional)<input name="codigo_interno"></label><label class="full">Descrição original<input name="descricao_original"></label>':''}
@@ -61,7 +61,7 @@ async function generic(pathname,title){
   <input type="file" id="queima-relatorio-file" accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
   <dialog id="queima-relatorio-dialog" class="dialog dialog-wide" aria-labelledby="queima-relatorio-title"><div class="dialog-inner">
    <h2 id="queima-relatorio-title">Conferir aprovações no relatório Procfit</h2>
-   <p class="footer-hint">Colunas: B Produto · H Validade · I Aprovado (S) do produto · J Unidade. Itens com N são ignorados. Preço e validade da gôndola não vêm do relatório: são informados à mão.</p>
+   <p class="footer-hint">Colunas: A Data · B Produto · H Validade · I Aprovado (S) do produto · J Unidade. Itens com N são ignorados. Preço e validade da gôndola não vêm do relatório: são informados à mão.</p>
    <label class="formula-especial-field"><input type="checkbox" id="queima-relatorio-primeira"> <span><strong>Primeira importação:</strong> usar este relatório para cadastrar e aprovar todos os produtos elegíveis com S ainda ausentes da Queima. É possível marcar novamente para recuperar itens não importados anteriormente; os que já existem nunca são alterados.</span></label>
    <p class="notice" role="note"><strong>Todos os itens S ainda não lançados serão cadastrados e aprovados.</strong> Quantidade e catálogo/EAN não são obrigatórios: dados ausentes ficam identificados para edição manual. <strong>Apenas produtos vencidos, que vencem hoje ou sem validade verificável não entram.</strong> Itens com N e produtos já cadastrados não são alterados. Nenhum lote, Registro, preço ou EAN será inventado.</p>
    <p class="footer-hint">A conferência é feita em lotes pequenos para evitar o tempo limite do Supabase. Reimportar o relatório não duplica produtos nem altera aprovados existentes.</p>
@@ -117,7 +117,8 @@ async function generic(pathname,title){
     const editar=r.estado==='aprovado'?` <button type="button" class="action-link" data-edit-burn="${H(r.id)}">Editar</button>`:'';
     const importado=r.aprovado_via_importacao===true;
     const aguardaVerificacao=importado&&r.importacao_verificada_em==null&&r.estado==='aprovado';
-    const cestao=noCestao(r);
+    const cestao=noCestao(r),checarCestao=verificarCestao(r);
+    const cestaoVisto=checarCestao?` <button type="button" class="action-link" data-cestao-visto="${H(r.id)}" title="Tirar a marca Verificar Cestão sem mudar o resto">Cestão verificado</button>`:'';
     const verificar=aguardaVerificacao?` <button type="button" class="action-link" data-verify-burn="${H(r.id)}" title="Marcar aprovação importada como conferida sem desfazer a aprovação">Verificado</button>`:'';
     const semResponsavel=r.aprovado_via_importacao===true&&r.estado==='aprovado'&&r.sem_responsavel_importacao===true;
     const nomeResponsavel=responsavelQueima(r)||(semResponsavel?'Sem responsável':(r.responsavel_importacao_id?'Funcionário atribuído':(r.origem_mapa||'—')));
@@ -126,12 +127,12 @@ async function generic(pathname,title){
     const gondola=r.estado==='relancado'?'':` <button type="button" class="action-link" data-gondola-burn="${H(r.id)}">Preço e validade da gôndola</button>`;
     const apagar=` <button type="button" class="action-link danger-text" data-delete-burn="${H(r.id)}">Excluir</button>`;
     const detalhe=` <button type="button" class="action-link" data-details-burn="${H(r.id)}">Ver detalhes</button>`;
-    const ações=`<details class="queima-actions-menu"><summary title="Abrir ações deste produto" aria-label="Abrir ações deste produto">⋯</summary><div class="queima-actions-dropdown">${detalhe}${primary}${verificar}${atribuir}${sugestoes}${gondola}${editar}${apagar}</div></details>`;
+    const ações=`<details class="queima-actions-menu"><summary title="Abrir ações deste produto" aria-label="Abrir ações deste produto">⋯</summary><div class="queima-actions-dropdown">${detalhe}${primary}${cestaoVisto}${verificar}${atribuir}${sugestoes}${gondola}${editar}${apagar}</div></details>`;
     const celula=(valor,adicional='')=>`<span class="queima-cell-text" title="${H(String(valor??'—'))}" ${adicional}>${H(valor??'—')}</span>`;
-    const estado=`<span class="pill ${r.estado==='aprovado'?'green':pendente?'amber':''}" title="${H(r.estado)}" aria-label="${H(r.estado)}">${r.estado==='aprovado'?'Aprovado':r.estado==='pendente'?'Pendente':'Relançado'}</span>${cestao?'<span class="pill green" title="Item do cestão: tem preço e validade da gôndola">Cestão</span>':''}${aguardaVerificacao?'<span class="pill amber" title="Aprovado via importação" aria-label="Aprovado via importação">Importado</span>':''}`;
+    const estado=`<span class="pill ${r.estado==='aprovado'?'green':pendente?'amber':''}" title="${H(r.estado)}" aria-label="${H(r.estado)}">${r.estado==='aprovado'?'Aprovado':r.estado==='pendente'?'Pendente':'Relançado'}</span>${cestao?'<span class="pill green" title="Item do cestão: tem preço e validade da gôndola">Cestão</span>':''}${checarCestao?'<span class="pill amber verificar-cestao" title="Data antiga no relatório da Queima: verificar se o item está no cestão">Verificar Cestão</span>':''}${aguardaVerificacao?'<span class="pill amber" title="Aprovado via importação" aria-label="Aprovado via importação">Importado</span>':''}`;
     const dataCompleta=dtBR(r.criado_em);
     const dataCurta=dataBR(String(r.criado_em||'').slice(0,10)).slice(0,5);
-    return `<tr><td title="${H(dataCompleta)}">${celula(dataCurta)}</td><td>${celula(ean)}</td><td>${celula(desc)}</td><td>${celula(r.registro_queima||'—')}</td><td>${semResponsavel?'<span class="queima-owner-unassigned" title="Sem responsável">Sem responsável</span>':celula(nomeResponsavel)}</td><td>${celula(dataBR(r.validade))}</td><td>${celula(dataBR(r.validade_gondola))}</td><td>${celula(r.preco_gondola==null?'—':Number(r.preco_gondola).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}))}</td><td>${celula(r.quantidade_pendente?'Pendente':r.quantidade)}</td><td><div class="queima-status-inline" title="${H([r.estado,aguardaVerificacao?'Aprovado via importação':'',cestao?'Cestão':''].filter(Boolean).join(' · '))}">${estado}</div></td><td class="row-actions">${ações}</td></tr>`;
+    return `<tr><td title="${H(dataCompleta)}">${celula(dataCurta)}</td><td>${celula(ean)}</td><td>${celula(desc)}</td><td>${celula(r.registro_queima||'—')}</td><td>${semResponsavel?'<span class="queima-owner-unassigned" title="Sem responsável">Sem responsável</span>':celula(nomeResponsavel)}</td><td>${celula(dataBR(r.validade))}</td><td>${celula(dataBR(r.validade_gondola))}</td><td>${celula(r.preco_gondola==null?'—':Number(r.preco_gondola).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}))}</td><td>${celula(r.quantidade_pendente?'Pendente':r.quantidade)}</td><td><div class="queima-status-inline" title="${H([r.estado,aguardaVerificacao?'Aprovado via importação':'',cestao?'Cestão':'',checarCestao?'Verificar Cestão':''].filter(Boolean).join(' · '))}">${estado}</div></td><td class="row-actions">${ações}</td></tr>`;
   }
   if(isVenc)return `<tr><td>${dtBR(r.criado_em)}</td>${td(ean)}${td(desc)}${td(r.lote)}<td>${dataBR(r.validade)}</td>${td(r.quantidade)}${td(r.motivo)}</tr>`;
   if(isTrans)return `<tr><td>${dtBR(r.criado_em)}</td>${td(ean)}${td(desc)}${td(r.lote)}<td>${dataBR(r.validade)}</td>${td(r.quantidade)}${td(r.loja_origem)}${td(r.loja_destino)}${td(r.romaneio)}</tr>`;
@@ -223,10 +224,12 @@ async function generic(pathname,title){
    if(!semTitular.length)return toast('Não há produtos aprovados sem responsável para conferir.',true);
    dlg.showModal();await carregarSugestoes(semTitular.some(x=>x.id===id)?id:semTitular[0].id);
   };
-  botaoGeral.onclick=()=>abrirAtribuicaoPorSecao('queima');
+  botaoGeral.onclick=()=>abrirAtribuicaoPorSecao('queima',lotes=>{
+   for(const l of lotes)for(const x of rows)if(l.ids.includes(x.id))Object.assign(x,{responsavel_importacao_id:l.responsavel_id,sem_responsavel_importacao:false});
+   redesenhar();});
  }
  const filtrar=()=>{const q=$('#gen-search').value.toLowerCase(),status=$('#gen-status').value,from=$('#gen-since').value,importFiltro=isQueima?$('#gen-import-filter').value:'',filtroResponsavel=isQueima?$('#gen-owner-filter').value:'',filtroCestao=isQueima?$('#gen-cestao-filter').value:'';
-  filtered=rows.filter(x=>[x.ean,x.ean_resolvido,x.descricao,x.descricao_original,x.lote,x.acao,x.observacao,JSON.stringify(x.dados||{}),x.romaneio].join(' ').toLowerCase().includes(q)&&(!status||String(x.estado||x.situacao)==status)&&(!from||String(x.criado_em||'').slice(0,10)>=from)&&(!importFiltro||(importFiltro==='todos_importados'?x.estado==='aprovado'&&x.aprovado_via_importacao===true:importFiltro==='pendentes'?x.estado==='aprovado'&&x.aprovado_via_importacao===true&&!x.importacao_verificada_em:x.estado==='aprovado'&&x.aprovado_via_importacao===true&&!!x.importacao_verificada_em))&&(!filtroCestao||noCestao(x)===(filtroCestao==='sim'))&&(!filtroResponsavel||(filtroResponsavel==='sem'?!responsavelQueima(x):filtroResponsavel==='com'?!!responsavelQueima(x):filtroResponsavel.startsWith('func:')?responsavelQueima(x)===filtroResponsavel.slice(5):true)));
+  filtered=rows.filter(x=>[x.ean,x.ean_resolvido,x.descricao,x.descricao_original,x.lote,x.acao,x.observacao,JSON.stringify(x.dados||{}),x.romaneio].join(' ').toLowerCase().includes(q)&&(!status||String(x.estado||x.situacao)==status)&&(!from||String(x.criado_em||'').slice(0,10)>=from)&&(!importFiltro||(importFiltro==='todos_importados'?x.estado==='aprovado'&&x.aprovado_via_importacao===true:importFiltro==='pendentes'?x.estado==='aprovado'&&x.aprovado_via_importacao===true&&!x.importacao_verificada_em:x.estado==='aprovado'&&x.aprovado_via_importacao===true&&!!x.importacao_verificada_em))&&(!filtroCestao||(filtroCestao==='verificar'?verificarCestao(x):noCestao(x)===(filtroCestao==='sim')))&&(!filtroResponsavel||(filtroResponsavel==='sem'?!responsavelQueima(x):filtroResponsavel==='com'?!!responsavelQueima(x):filtroResponsavel.startsWith('func:')?responsavelQueima(x)===filtroResponsavel.slice(5):true)));
   };
  const apply=()=>{filtrar();page=0;draw();};
  const redesenhar=()=>{contarSemTitular();filtrar();draw();};
@@ -236,16 +239,22 @@ async function generic(pathname,title){
  $('#gen-refresh').onclick=()=>renderRoute(state.route);$('#gen-print').onclick=()=>printableTable('#gen-list',()=>renderTable(filtered));
  const camposExportacao=isQueima?['Registro','Data','EAN','Descrição','Responsável','Lote','Validade','Validade da Gôndola','Preço da Gôndola','Cestão','Quantidade','Motivo','Situação']:cols;
  $('#gen-export').onclick=()=>exportCsv(`${pathname}-${nowBrISO()}.csv`,camposExportacao,filtered.map(x=>camposExportacao.map(k=>{
-  const match={'Registro':x.registro_queima,'Data':x.criado_em,'Data / hora':x.criado_em,'Usuário':x.usuarios?.nome||x.dados?.autor_original||'Não identificado','Evento':x.acao,'Descrição':x.descricao||x.descricao_original||x.dados?.descricao,'Responsável':x.sem_responsavel_importacao?'Sem responsável':(state.staff.find(u=>u.id===x.responsavel_importacao_id)?.nome||x.origem_mapa||''),'EAN':x.ean_resolvido||x.ean||(x.codigo_interno?'Cod. '+x.codigo_interno:''),'Lote':x.lote,'Validade':x.validade,'Validade da Gôndola':x.validade_gondola,'Preço da Gôndola':x.preco_gondola,'Cestão':noCestao(x)?'Sim':'Não','Quantidade':x.quantidade,'Motivo':x.motivo,'Situação':x.estado||x.situacao,'Observação':x.observacao,'Loja origem':x.loja_origem,'Loja destino':x.loja_destino,'Romaneio':x.romaneio};return match[k]||'';
+  const match={'Registro':x.registro_queima,'Data':x.criado_em,'Data / hora':x.criado_em,'Usuário':x.usuarios?.nome||x.dados?.autor_original||'Não identificado','Evento':x.acao,'Descrição':x.descricao||x.descricao_original||x.dados?.descricao,'Responsável':x.sem_responsavel_importacao?'Sem responsável':(state.staff.find(u=>u.id===x.responsavel_importacao_id)?.nome||x.origem_mapa||''),'EAN':x.ean_resolvido||x.ean||(x.codigo_interno?'Cod. '+x.codigo_interno:''),'Lote':x.lote,'Validade':x.validade,'Validade da Gôndola':x.validade_gondola,'Preço da Gôndola':x.preco_gondola,'Cestão':noCestao(x)?'Sim':verificarCestao(x)?'Verificar':'Não','Quantidade':x.quantidade,'Motivo':x.motivo,'Situação':x.estado||x.situacao,'Observação':x.observacao,'Loja origem':x.loja_origem,'Loja destino':x.loja_destino,'Romaneio':x.romaneio};return match[k]||'';
  })));
  $('#gen-list').onclick=async e=>{
-  const appr=e.target.closest('[data-approve]'),rel=e.target.closest('[data-relaunch]'),sin=e.target.closest('[data-sinal]'),del=e.target.closest('[data-delete-burn]'),edit=e.target.closest('[data-edit-burn]'),verify=e.target.closest('[data-verify-burn]'),assign=e.target.closest('[data-assign-burn]'),detalhes=e.target.closest('[data-details-burn]'),sug=e.target.closest('[data-suggest-burn]'),gond=e.target.closest('[data-gondola-burn]');
-  if(!appr&&!rel&&!sin&&!del&&!edit&&!verify&&!assign&&!sug&&!detalhes&&!gond)return;
-  const id=appr?.dataset.approve||rel?.dataset.relaunch||sin?.dataset.sinal||del?.dataset.deleteBurn||edit?.dataset.editBurn||verify?.dataset.verifyBurn||assign?.dataset.assignBurn||sug?.dataset.suggestBurn||detalhes?.dataset.detailsBurn||gond?.dataset.gondolaBurn,old=rows.find(x=>x.id===id);if(!old)return;
+  const appr=e.target.closest('[data-approve]'),rel=e.target.closest('[data-relaunch]'),sin=e.target.closest('[data-sinal]'),del=e.target.closest('[data-delete-burn]'),edit=e.target.closest('[data-edit-burn]'),verify=e.target.closest('[data-verify-burn]'),assign=e.target.closest('[data-assign-burn]'),detalhes=e.target.closest('[data-details-burn]'),sug=e.target.closest('[data-suggest-burn]'),gond=e.target.closest('[data-gondola-burn]'),visto=e.target.closest('[data-cestao-visto]');
+  if(!appr&&!rel&&!sin&&!del&&!edit&&!verify&&!assign&&!sug&&!detalhes&&!gond&&!visto)return;
+  const id=appr?.dataset.approve||rel?.dataset.relaunch||sin?.dataset.sinal||del?.dataset.deleteBurn||edit?.dataset.editBurn||verify?.dataset.verifyBurn||assign?.dataset.assignBurn||sug?.dataset.suggestBurn||detalhes?.dataset.detailsBurn||gond?.dataset.gondolaBurn||visto?.dataset.cestaoVisto,old=rows.find(x=>x.id===id);if(!old)return;
   if(sug){if(abrirSugestoesQueima)await abrirSugestoesQueima(id);return;}
   if(gond){
     const gravou=await abrirGondola({registro:old,toast,salvar:async dados=>mudarLinha(id,(await request('/queima',{method:'PATCH',body:{id,acao:'gondola',...dados}})).registro)});
     if(gravou)toast('Dados da gôndola salvos.');
+    return;
+  }
+  if(visto){
+    if(!await confirmDialog('Cestão verificado',`Tirar a marca Verificar Cestão de ${old.descricao||old.ean||old.codigo_interno}? A situação do item não muda e a próxima conferência do relatório não marca de novo.`))return;
+    try{const r=await request('/queima',{method:'PATCH',body:{id,acao:'cestao_verificado'}});toast('Cestão verificado.');mudarLinha(id,r.registro);}
+    catch(error){toast(error.message,true);}
     return;
   }
   if(detalhes){
@@ -254,7 +263,7 @@ async function generic(pathname,title){
      ['Código interno',old.codigo_interno],['Registro',old.registro_queima],['Lote',old.lote],
      ['Data do lançamento',dtBR(old.criado_em)],['Validade',dataBR(old.validade)],
      ['Validade da gôndola',dataBR(old.validade_gondola)],['Preço da gôndola',old.preco_gondola==null?'Não informado':Number(old.preco_gondola).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})],
-     ['Item do cestão',noCestao(old)?'Sim':'Não'],['Quantidade',old.quantidade_pendente?'Conferir: '+old.quantidade:old.quantidade],['Motivo',old.motivo],['Situação',old.estado],
+     ['Item do cestão',noCestao(old)?'Sim':verificarCestao(old)?'Verificar (data antiga no relatório)':'Não'],['Quantidade',old.quantidade_pendente?'Conferir: '+old.quantidade:old.quantidade],['Motivo',old.motivo],['Situação',old.estado],
      ['Responsável',state.staff.find(x=>x.id===old.responsavel_importacao_id)?.nome||'Sem responsável']];
     alvo.innerHTML='<dl class="queima-detalhes-campos">'+campos.map(([nome,valor])=>`<div><dt>${H(nome)}</dt><dd>${H(valor??'—')}</dd></div>`).join('')+'</dl>';
     $('#queima-detalhes-fechar').onclick=()=>dlg.close();dlg.showModal();return;
@@ -320,10 +329,11 @@ async function generic(pathname,title){
    toast('Operação registrada.');
   }catch(err){toast(err.message,true);}
  };
- const form=$('#generic-form');if(form)form.onsubmit=async e=>{e.preventDefault();const btn=form.querySelector('[type="submit"]'),body=Object.fromEntries(new FormData(form));
+ const form=$('#generic-form');if(form)form.onsubmit=async e=>{e.preventDefault();const btn=form.querySelector('button.primary'),body=Object.fromEntries(new FormData(form));
   for(const key of Object.keys(body))if(body[key]==='')delete body[key];if(body.quantidade)body.quantidade=Number(body.quantidade);if(isTrans){body.requestId=form.dataset.requestId||newId();form.dataset.requestId=body.requestId;}if(isQueima){body.motivo='4';body.estado='pendente';if(prazoInsuficienteParaQueima(body.validade,nowBrISO()))return toast('Queima exige validade de pelo menos 7 dias a partir de hoje.',true);}
   if(isVenc&&!body.ean&&!body.codigo_interno)return toast('Informe EAN ou código interno.',true);
-  btn.disabled=true;try{await request('/'+pathname,{method:'POST',body});toast('Registro incluído.');if(isTrans)delete form.dataset.requestId;renderRoute(state.route);}catch(err){toast(err.message,true);}finally{btn.disabled=false;}
+  btn.disabled=true;try{const r=await request('/'+pathname,{method:'POST',body});toast('Registro incluído.');if(isTrans)delete form.dataset.requestId;
+   if(r.registro){form.reset();rows.unshift(r.registro);redesenhar();}else renderRoute(state.route);}catch(err){toast(err.message,true);}finally{btn.disabled=false;}
  };
  if(isQueima){
    $('#queima-cestao-open').onclick=async()=>{
@@ -341,18 +351,23 @@ async function generic(pathname,title){
    $('#queima-relatorio-open').onclick=()=>{primeira.checked=false;confirm.textContent='Aprovar existentes';input.click();};
    $('#queima-relatorio-cancelar').onclick=()=>dlg.close();
    const opcoes=()=>({primeira_carga:primeira.checked,corrigir_aprovados:!primeira.checked});
-   const enviarLote=(itens,simular,modo=opcoes())=>request('/queima/conciliar-relatorio',{
-    method:'POST',body:{itens,...modo,simular},timeout:65000,retries:0});
+   const enviarLote=async(itens,simular,modo=opcoes())=>{
+    const r=await request('/queima/conciliar-relatorio',{method:'POST',body:{itens,...modo,simular},timeout:65000,retries:0});
+    // V177: sem a SQL 078 o banco aprovaria também as datas antigas.
+    if(!modo.primeira_carga&&r.resultado?.versao!=='v177')throw Error('A regra da coluna Data ainda está sendo instalada no banco (SQL 078). Tente de novo em um minuto');
+    return r;
+   };
    let previaConfirmada=false,emExecucao=false;
    const mostrarResumo=(dados)=>{
     const c=dados.contagem||{};
     const apenasConferir=!primeira.checked;
     resumo.textContent=apenasConferir
-      ?`Conferir relatório (sem cadastrar): ${relatorio.resumo.total} linhas · ${c.aprovar_existente||0} aprovação(ões) pendente(s) localizada(s)${dados.desempatados?` · ${dados.desempatados} escolhido(s) entre lançamentos iguais pelo dia e quantidade`:''} · ${c.ja_aprovado||0} já aprovados · ${c.sem_correspondencia||0} não encontrados${c.ambiguo?` · ${c.ambiguo} ambíguos`:''}. Produtos desconhecidos nunca serão cadastrados.`
+      ?`Conferir relatório (sem cadastrar): ${relatorio.resumo.total} linhas · data mais atual: ${relatorio.resumo.data_recente?dataBR(relatorio.resumo.data_recente):'não encontrada'} · ${c.aprovar_existente||0} para aprovar · ${c.verificar_cestao||0} de datas antigas para marcar como Verificar Cestão${c.sem_data?` · ${c.sem_data} sem Data (não mudam)`:''}${dados.desempatados?` · ${dados.desempatados} escolhido(s) entre lançamentos iguais pelo dia e quantidade`:''} · ${c.ja_aprovado||0} já aprovados · ${c.sem_correspondencia||0} não encontrados${c.ambiguo?` · ${c.ambiguo} ambíguos`:''}. Produtos desconhecidos nunca serão cadastrados.`
       :`Primeira importação: ${relatorio.resumo.total} linhas · ${c.cadastrar_e_aprovar||0} novos aptos · ${c.ja_existente||0} existentes ignorados · ${c.ja_excluido||0} excluídos · ${c.vencido||0} vencidos.`;
     // V97: avisa quando o SQL 046 não está instalado (a API usa a conferência antiga, que marca iguais como "ambíguo").
     const avisoAntiga=apenasConferir&&dados.conferencia_antiga?'<div class="notice warn" role="alert"><strong>Conferência antiga em uso.</strong> O SQL <code>046_conferencia_queima_desempate_v97.sql</code> ainda não foi instalado no Supabase; por isso itens iguais aparecem como "ambíguo". Rode o SQL 046 e faça a prévia de novo.</div>':'';
-    previa.innerHTML=avisoAntiga+`<p>${apenasConferir?'Apenas aprovações de produtos já cadastrados':'Somente novos produtos'}. Até 100 exemplos:</p><div class="table-wrap"><table><thead><tr><th>Linha XLSX</th><th>Código</th><th>Validade</th><th>Ação</th></tr></thead><tbody>${(dados.amostras||[]).map(x=>`<tr><td>${H(x.linha)}</td><td>${H(x.codigo_interno)}</td><td>${dataBR(x.validade)}</td><td>${H(String(x.acao||'').replaceAll('_',' '))}</td></tr>`).join('')}</tbody></table></div>`;
+    const datas=new Map(relatorio.itens.map(x=>[x.linha,x.data_lancamento]));
+    previa.innerHTML=avisoAntiga+`<p>${apenasConferir?'Só produtos já cadastrados: a data mais atual é aprovada; as antigas recebem a marca Verificar Cestão':'Somente novos produtos'}. Até 100 exemplos:</p><div class="table-wrap"><table><thead><tr><th>Linha XLSX</th><th>Código</th><th>Data</th><th>Validade</th><th>Ação</th></tr></thead><tbody>${(dados.amostras||[]).map(x=>`<tr><td>${H(x.linha)}</td><td>${H(x.codigo_interno)}</td><td>${dataBR(datas.get(x.linha))}</td><td>${dataBR(x.validade)}</td><td>${H(String(x.acao||'').replaceAll('_',' '))}</td></tr>`).join('')}</tbody></table></div>`;
    };
    const conferir=async()=>{
      if(!relatorio||emExecucao)return;
@@ -366,7 +381,7 @@ async function generic(pathname,title){
        }});
       if(v!==versao)return;
       mostrarResumo(dados);previaConfirmada=true;
-      confirm.disabled=!Number(primeira.checked?dados.contagem?.cadastrar_e_aprovar: dados.contagem?.aprovar_existente || 0);
+      confirm.disabled=!Number(primeira.checked?dados.contagem?.cadastrar_e_aprovar: (dados.contagem?.aprovar_existente||0)+(dados.contagem?.verificar_cestao||0));
      }catch(error){
       if(v!==versao)return;
       confirm.disabled=true;
@@ -394,7 +409,7 @@ async function generic(pathname,title){
     if(!relatorio||!previaConfirmada||emExecucao)return;
     confirm.disabled=true;
     if(!await confirmDialog(primeira.checked?'Primeira importação':'Conferir aprovações existentes',
-      primeira.checked?'Cadastrar somente produtos novos do relatório?':'Aprovar somente itens pendentes já existentes na Queima, com S no relatório, sem cadastrar nenhum novo produto?')){
+      primeira.checked?'Cadastrar somente produtos novos do relatório?':`Aprovar os itens da data mais atual (${dataBR(relatorio.resumo.data_recente)}) e marcar os de datas antigas como Verificar Cestão? Nenhum produto novo será cadastrado.`)){
        confirm.disabled=false;return;
     }
     emExecucao=true;primeira.disabled=true;
@@ -407,7 +422,7 @@ async function generic(pathname,title){
        }});
       const c=dados.contagem||{};
       dlg.close();previaConfirmada=false;
-      toast(primeira.checked?`Primeira importação concluída: ${c.cadastrar_e_aprovar||0} novos cadastrados.`:`Conferência concluída: ${c.aprovar_existente||0} aprovados, ${c.sem_correspondencia||0} não localizados. Nenhum novo cadastro.`);
+      toast(primeira.checked?`Primeira importação concluída: ${c.cadastrar_e_aprovar||0} novos cadastrados.`:`Conferência concluída: ${c.aprovar_existente||0} aprovados, ${c.verificar_cestao||0} marcados como Verificar Cestão, ${c.sem_correspondencia||0} não localizados. Nenhum novo cadastro.`);
       await renderRoute(state.route);
     }catch(error){
       previaConfirmada=false;

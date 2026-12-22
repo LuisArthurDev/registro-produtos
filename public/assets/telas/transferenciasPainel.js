@@ -19,7 +19,8 @@ async function transferenciasPainel(){
  const form=$('#transfer-form'),dlg=$('#transfer-dialog');let editId='',requestId='';
  const renderRows=records=>table(['Data','Produto / EAN','Lote','Validade','Qtd.','Origem','Romaneio','Ações'],records.map(r=>`<tr><td>${dtBR(r.criado_em)}</td><td><strong>${H(r.descricao||'Sem descrição')}</strong><span class="second">${H(r.ean_resolvido||r.ean)}</span></td><td>${H(r.lote)}</td><td>${dataBR(r.validade)}</td><td>${H(r.quantidade)}</td><td>${H(r.loja_origem)}</td><td>${H(r.romaneio)}</td><td class="row-actions"><button type="button" class="action-link" data-transfer-edit="${H(r.id)}">Editar</button><button type="button" class="action-link danger-text" data-transfer-delete="${H(r.id)}">Excluir</button></td></tr>`));
  const draw=()=>{const size=Number($('#transfer-size').value),total=Math.max(1,Math.ceil(filtered.length/size));page=Math.min(page,total-1);$('#transfer-list').innerHTML=renderRows(filtered.slice(page*size,(page+1)*size));$('#transfer-count').textContent=`${filtered.length} transferência(s)`;$('#transfer-pages').textContent=`Página ${page+1} de ${total}`;$('#transfer-prev').disabled=page===0;$('#transfer-next').disabled=page===total-1;};
- const apply=()=>{const q=$('#transfer-search').value.toLowerCase().trim();filtered=registros.filter(r=>[r.ean,r.ean_resolvido,r.descricao,r.lote,r.loja_origem,r.romaneio].join(' ').toLowerCase().includes(q));page=0;draw();};
+ const filtrar=()=>{const q=$('#transfer-search').value.toLowerCase().trim();filtered=registros.filter(r=>[r.ean,r.ean_resolvido,r.descricao,r.lote,r.loja_origem,r.romaneio].join(' ').toLowerCase().includes(q));};
+ const apply=()=>{filtrar();page=0;draw();},redesenhar=()=>{filtrar();draw();};   // V177: redesenhar mantém a página
  const abrir=registro=>{form.reset();editId=registro?.id||'';requestId=editId?'':newId();$('#transfer-title').textContent=editId?'Editar Transferência':'Registrar Transferência';$('#transfer-error').hidden=true;
   if(registro)for(const key of ['ean','lote','validade','quantidade','loja_origem','romaneio'])form.elements[key].value=key==='validade'?String(registro[key]||'').slice(0,10):registro[key]??'';
   dlg.showModal();form.elements.ean.focus();};
@@ -33,14 +34,17 @@ async function transferenciasPainel(){
   const id=edit?.dataset.transferEdit||del?.dataset.transferDelete,reg=registros.find(r=>r.id===id);if(!reg)return;
   if(edit){abrir(reg);return;}
   if(!await confirmDialog('Excluir Transferência',`Excluir a transferência ${reg.romaneio||reg.ean} da listagem? Os dados originais permanecerão na auditoria.`))return;
-  del.disabled=true;try{await request('/transferencias',{method:'DELETE',body:{id:reg.id}});toast('Transferência excluída e auditada.');await renderRoute(state.route);}catch(err){toast(err.message,true);del.disabled=false;}
+  del.disabled=true;try{await request('/transferencias',{method:'DELETE',body:{id:reg.id}});toast('Transferência excluída e auditada.');registros.splice(registros.indexOf(reg),1);redesenhar();}catch(err){toast(err.message,true);del.disabled=false;}
  };
  form.onsubmit=async e=>{e.preventDefault();if(!form.reportValidity())return;
   const data={...Object.fromEntries(new FormData(form)),quantidade:Number(form.elements.quantidade.value)};
   if(data.loja_origem===String(state.user.loja))return toast('A loja de origem deve ser diferente da loja de destino.',true);
   if(!editId)data.requestId=requestId;
   const btn=$('#transfer-save');btn.disabled=true;$('#transfer-error').hidden=true;
-  try{await request('/transferencias',{method:editId?'PATCH':'POST',body:editId?{...data,id:editId}:data});dlg.close();requestId='';toast(editId?'Transferência atualizada.':'Transferência registrada.');await renderRoute(state.route);}
+  try{const r=await request('/transferencias',{method:editId?'PATCH':'POST',body:editId?{...data,id:editId}:data});dlg.close();requestId='';toast(editId?'Transferência atualizada.':'Transferência registrada.');
+   if(!r.registro)return void await renderRoute(state.route);          // reenvio que o servidor já tinha gravado
+   if(editId)Object.assign(registros.find(x=>x.id===editId),r.registro);else registros.unshift(r.registro);
+   redesenhar();}
   catch(err){$('#transfer-error').textContent=err.message;$('#transfer-error').hidden=false;}
   finally{btn.disabled=false;}
  };apply();

@@ -34,7 +34,8 @@ test('planilha só com os números dos romaneios é recusada na tela e no servid
 test('fluxo completo: importar → conferir → finalizar com diferença → reabrir → finalizar certo', async () => {
  const b = banco({ tabelas:{ produtos:structuredClone(PRODUTOS) } }); try {
   await b.call('romaneios/importar', 'POST', { romaneios:[{ romaneio:'11', itens:LISTA }, { romaneio:'12', itens:LISTA }] });
-  const pend = (await b.call('romaneios')).data.pendentes;
+  // Mesma importação: a ordem depende do milissegundo de gravação; aqui interessa só o conteúdo.
+  const pend = (await b.call('romaneios')).data.pendentes.sort((x, y) => x.romaneio.localeCompare(y.romaneio));
   assert.deepEqual(pend.map(p => [p.romaneio, p.importado_itens, p.importado_unidades]), [['11', 2, 3], ['12', 2, 3]]);
   const id = pend[0].id;
   for (const p of pend) assert.equal((await b.call('romaneios/abrir', 'POST', { conferencia_id:p.id })).statusCode, 200, 'dois em conferência ao mesmo tempo');

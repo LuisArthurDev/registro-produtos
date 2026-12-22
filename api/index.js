@@ -57,6 +57,8 @@ async function gravarGondola(actor,loja,body){
  if(!r?.length)throw bad('Este item foi alterado por outra operação. Atualize a lista.',409);
  await audit(actor,'gondola_queima',{id,ean:atual.ean,lote:atual.lote,
    antes:{validade_gondola:atual.validade_gondola,preco_gondola:atual.preco_gondola},depois:dados,...(recuperar?{recuperado:true}:{})});
+ // V177: a marca Verificar Cestão é só do Painel Conferente.
+ if(actor.perfil!=='admin'){delete r[0].verificar_cestao_em;delete r[0].cestao_verificado_em;}
  return {sucesso:true,recuperado:recuperar,registro:r[0]};
 }
 // V176: exclusão automática (SQL 077), no máximo uma vez por hora por loja. Falha aqui nunca impede de ver a Queima.
@@ -363,14 +365,16 @@ async function mapas(req,actor,pathname,body,query){
       throw bad('Você só pode alterar lançamentos vinculados ao seu login.',403);
   }else if(actor.perfil!=='admin')throw bad('Essa operação pertence ao Painel Conferente.',403);
   if(req.method==='PATCH'){
-    const patch={};
-    if(body.ean!==undefined){if(!eanValido(norm(body.ean)))throw bad('EAN deve ter de 8 a 14 dígitos.');await verificarProdutoVisivel(norm(body.ean),loja);patch.ean=norm(body.ean);const produto=await one('produtos',{ean:`eq.${patch.ean}`,select:'id'});patch.produto_id=produto?.id||null;}
+    const patch={};let produtoNovo=null;
+    if(body.ean!==undefined){if(!eanValido(norm(body.ean)))throw bad('EAN deve ter de 8 a 14 dígitos.');await verificarProdutoVisivel(norm(body.ean),loja);patch.ean=norm(body.ean);const produto=await one('produtos',{ean:`eq.${patch.ean}`,select:'id,codigo_interno,descricao,secao,grupo,formula_especial'});patch.produto_id=produto?.id||null;produtoNovo=produto||{};}
     if(body.quantidade!==undefined){if(!Number.isInteger(Number(body.quantidade))||Number(body.quantidade)<0||Number(body.quantidade)>999999)throw bad('Quantidade inválida.');patch.quantidade=Number(body.quantidade);}
     if(body.lote!==undefined){if(!norm(body.lote)||norm(body.lote).length>100)throw bad('Lote obrigatório, com no máximo 100 caracteres.');patch.lote=norm(body.lote).toUpperCase();}
     if(body.validade!==undefined){if(!dataValida(body.validade))throw bad('Data inválida.');patch.validade=body.validade;}
     if(!Object.keys(patch).length)throw bad('Nenhum campo válido.');
     await db('mapa_lancamentos',{method:'PATCH',params:{id:`eq.${id}`,loja_id:`eq.${loja}`},body:{...patch,atualizado_em:new Date().toISOString()}});
-    await audit(actor,'editar_mapa',{id,mapa:existente.mapa_nome,antes:{ean:existente.ean,lote:existente.lote,validade:existente.validade,quantidade:existente.quantidade},alterado:patch});return {sucesso:true};
+    await audit(actor,'editar_mapa',{id,mapa:existente.mapa_nome,antes:{ean:existente.ean,lote:existente.lote,validade:existente.validade,quantidade:existente.quantidade},alterado:patch});
+    // V177: devolve o que mudou (e os dados do produto do EAN) para a tela atualizar só a linha.
+    return {sucesso:true,registro:{id,...patch,...(produtoNovo?{codigoInterno:produtoNovo.codigo_interno||'',descricao:produtoNovo.descricao||'',secao:produtoNovo.secao||'',grupo:produtoNovo.grupo||'',formula_especial:produtoNovo.formula_especial===true}:{})}};
   }
   if(req.method==='DELETE'){
     await db('mapa_lancamentos',{method:'PATCH',params:{id:`eq.${id}`,loja_id:`eq.${loja}`,excluido_em:'is.null'},body:{excluido_em:new Date().toISOString(),excluido_por:actor.id}});
@@ -841,6 +845,11 @@ async function atribuicaoPorSecao(req,actor,body,query){
     return {...secao,responsavel_id:ativos.has(titular)?titular:ativos.has(consenso)?consenso:null};
   }).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))};
 }
+// V177: registro recém-gravado com a descrição do catálogo. O registro já está salvo: falha aqui não vira erro.
+async function enriquecerSalvo(registro, table) {
+  try{return (await enriquecerRegistros([registro],table))[0];}
+  catch(e){console.warn('Descrição do registro salvo indisponível:',e?.message);return registro;}
+}
 async function enriquecerRegistros(registros, table) {
   // V109: Sinalizados também recebe a descrição do catálogo pelo EAN (antes aparecia "Sem descrição cadastrada").
   if (!['queima','vencidos','transferencias','sinalizacoes'].includes(table) || !registros.length) return registros;
@@ -973,7 +982,7 @@ async function genericRecords(req,actor,body,query,table,extras={}) {
     if(data.quantidade!==undefined&&(!Number.isInteger(Number(data.quantidade))||Number(data.quantidade)<1))throw bad('Quantidade inválida.');
     const r=await db(table,{method:'POST',body:data,...(table==='transferencias'?{params:{on_conflict:'request_id'},prefer:'resolution=ignore-duplicates,return=representation'}:{prefer:'return=representation'})});
     if(table==='transferencias'&&!r?.length)return {sucesso:true,idempotente:true,status:'saved'};
-    await audit(actor,'cadastrar_'+table,{id:r[0].id});return {sucesso:true,status:'saved',registro:r[0]};
+    await audit(actor,'cadastrar_'+table,{id:r[0].id});return {sucesso:true,status:'saved',registro:await enriquecerSalvo(r[0],table)};
   }
   if(req.method==='DELETE'&&table==='queima'){
     const id=norm(body.id);
@@ -1024,6 +1033,17 @@ async function genericRecords(req,actor,body,query,table,extras={}) {
     await audit(actor,'verificar_aprovacao_importada',{id,ean:atual.ean,
       origem_relatorio_chave:atual.origem_relatorio_chave,verificado_em:instante});
     return {sucesso:true,registro:atualizado[0]};
+  }
+  if(req.method==='PATCH'&&table==='queima'&&body.acao==='cestao_verificado'){
+    // V177: tira a marca "Verificar Cestão"; a conferência do relatório não marca este item de novo.
+    const id=norm(body.id);
+    if(!/^[a-f0-9-]{36}$/i.test(id))throw bad('Identificador de Queima inválido.',422);
+    const instante=new Date().toISOString();
+    const r=await db('queima',{method:'PATCH',params:{id:`eq.${id}`,loja_id:`eq.${loja}`,verificar_cestao_em:'not.is.null',excluido_em:'is.null'},
+      body:{verificar_cestao_em:null,cestao_verificado_em:instante,atualizado_em:instante},prefer:'return=representation'});
+    if(!r?.length)throw bad('Este item não está marcado para verificar o cestão. Atualize a lista.',409);
+    await audit(actor,'verificar_cestao_queima',{id,ean:r[0].ean,lote:r[0].lote});
+    return {sucesso:true,registro:r[0]};
   }
   if(req.method==='PATCH'&&table==='queima'&&body.acao==='gondola')return gravarGondola(actor,loja,body);
   if(req.method==='PATCH'&&table==='queima'&&body.acao==='editar_aprovado'){
@@ -1083,7 +1103,7 @@ async function genericRecords(req,actor,body,query,table,extras={}) {
     if(table==='vencidos'&&patch.ean==='')patch.ean=null;
     patch.atualizado_em=new Date().toISOString();
     await db(table,{method:'PATCH',params:{id:`eq.${id}`,[key]:`eq.${loja}`,excluido_em:'is.null'},body:patch,prefer:'return=minimal'});
-    await audit(actor,'editar_'+table,{id,antes:antigo,campos:Object.keys(patch).filter(c=>c!=='atualizado_em')});return {sucesso:true};
+    await audit(actor,'editar_'+table,{id,antes:antigo,campos:Object.keys(patch).filter(c=>c!=='atualizado_em')});return {sucesso:true,registro:await enriquecerSalvo({...antigo,...patch},table)};
   }
   if(req.method==='PATCH'){
     const atual=await one(table,{id:`eq.${body.id}`,[extras.lojaCol||'loja_id']:`eq.${loja}`,...(table==='queima'?{excluido_em:'is.null'}:{})});if(!atual)throw bad('Não encontrado.',404);
@@ -1463,6 +1483,9 @@ async function conciliarRelatorioQueima(req,actor,body){
      ||!Number.isSafeInteger(item.quantidade)||item.quantidade<0||item.quantidade>999999
      ||!Number.isSafeInteger(item.ocorrencia)||item.ocorrencia<1||item.ocorrencia>10000
      ||item.ocorrencia_validade!=null&&(!Number.isSafeInteger(item.ocorrencia_validade)||item.ocorrencia_validade<1||item.ocorrencia_validade>10000)
+     ||item.data_recente!=null&&!dataValida(item.data_recente)
+     ||item.ordem_data!=null&&(!Number.isSafeInteger(item.ordem_data)||item.ordem_data<1||item.ordem_data>50000)
+     ||item.quantidades_recentes!=null&&(!Array.isArray(item.quantidades_recentes)||item.quantidades_recentes.length>1000||item.quantidades_recentes.some(q=>!Number.isSafeInteger(q)||q<0||q>999999))
      ||(item.produto_relatorio!=null&&(typeof item.produto_relatorio!=='string'||item.produto_relatorio.length>450))
      ||(item.descricao_original!=null&&(typeof item.descricao_original!=='string'||item.descricao_original.length>450)))
      throw bad('Linha S inválida no relatório; nenhum dado foi gravado.',422);
@@ -1473,7 +1496,9 @@ async function conciliarRelatorioQueima(req,actor,body){
  const payload={p_loja_id:loja,p_usuario_id:actor.id,p_itens:itens.map(x=>({linha:x.linha,codigo_interno:x.codigo_interno,
     produto_relatorio:x.produto_relatorio,descricao_original:x.descricao_original,
     validade:x.validade,data_lancamento:x.data_lancamento,quantidade:x.quantidade,
-    ocorrencia:x.ocorrencia,ocorrencia_validade:x.ocorrencia_validade??null,aprovado:true}))};
+    ocorrencia:x.ocorrencia,ocorrencia_validade:x.ocorrencia_validade??null,aprovado:true,
+    // V177: a conferência aprova só a data mais atual; datas antigas viram "Verificar Cestão" (SQL 078).
+    ...(primeiro?{}:{data_recente:x.data_recente??null,quantidades_recentes:x.quantidades_recentes??[],ordem_data:x.ordem_data??null})}))};
  // V97: conferência nova (SQL 046) — desempate, aprova sem preço, ignora relançados. Se o SQL 046 ainda
  // não foi instalado, usa a v80 para não parar a operação (com o comportamento antigo).
  let funcao='conferir_aprovacoes_queima_v97',result;

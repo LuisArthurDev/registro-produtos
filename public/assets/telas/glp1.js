@@ -65,7 +65,7 @@ export function telaGlp1(ctx) {
   if ($('#glp1-salvar')) $('#glp1-salvar').onclick = salvar;
   document.querySelectorAll('.glp1-remover').forEach(b => b.onclick = async () => {
    if (!await confirmDialog('Tirar da contagem', 'Tirar este produto da Contagem GLP-1? As contagens já salvas continuam no histórico.')) return;
-   try { await request('/romaneios/glp1/itens/remover', { method:'POST', body:{ id:b.dataset.id } }); toast('Produto retirado da contagem.'); await carregar(); } catch (err) { toast(err.message, true); }
+   try { await request('/romaneios/glp1/itens/remover', { method:'POST', body:{ id:b.dataset.id } }); toast('Produto retirado da contagem.'); dados.itens = dados.itens.filter(i => String(i.id) !== b.dataset.id); desenhar(); } catch (err) { toast(err.message, true); }
   });
   if ($('#glp1-abrir-incluir')) {
    const dlg = $('#glp1-incluir-dialog');

@@ -7,6 +7,7 @@ const lista = s => s.slice(s.indexOf('(') + 1, -1).split(',');
 function passa(v, f){
  const t = v === null || v === undefined ? null : String(v);
  if (f === 'is.null') return t === null;
+ if (f === 'not.is.null') return t !== null;
  if (f === 'is.true') return t === 'true';
  if (f.startsWith('not.in.(')) return t !== null && !lista(f).includes(t);
  if (f.startsWith('in.(')) return t !== null && lista(f).includes(t);

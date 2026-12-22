@@ -246,11 +246,9 @@ export async function renderVisualizacao({request,abrirScannerEAN,content,user,i
  };
  editForm.onsubmit=async ev=>{ev.preventDefault();if(!editing)return;
   const save=editForm.querySelector('[type=submit]');save.disabled=true;$('#view-edit-error').hidden=true;
-  try{await request('/mapas',{method:'PATCH',body:{id:editing.id,...Object.fromEntries(new FormData(editForm)),quantidade:Number(editForm.elements.quantidade.value)}});
+  try{const r=await request('/mapas',{method:'PATCH',body:{id:editing.id,...Object.fromEntries(new FormData(editForm)),quantidade:Number(editForm.elements.quantidade.value)}});
     editDialog.close();toast('Lançamento atualizado.');
-    const novos={...Object.fromEntries(new FormData(editForm)),quantidade:Number(editForm.elements.quantidade.value)};
-    // Outro EAN é outro produto: só nesse caso busca de novo, pela descrição e seção.
-    if(novos.ean!==editing.ean)await renderVisualizacao({request,abrirScannerEAN,content,user,isAdmin,statusVal,badgeValidade,nowBrISO,toast,confirmDialog});else{Object.assign(editing,novos,{lote:novos.lote.trim().toUpperCase()});refreshStats();draw();}
+    Object.assign(editing,r.registro);refreshStats();draw();
   }catch(err){$('#view-edit-error').textContent=err.message;$('#view-edit-error').hidden=false;}finally{save.disabled=false;}
  };
  signalForm.onsubmit=async ev=>{ev.preventDefault();if(!signaling)return;

@@ -11,7 +11,7 @@ async function pendencias(){
    ...migracao.map(v=>({...v,_tipo:'migracao',_id:v.origem_migracao})),
    ...catalogo.map(v=>({...v,_tipo:'catalogo',_id:v.codigo_original}))];
  $('#content').innerHTML=header('Pendências','Revise EANs desconhecidos e registros históricos. Ignorar não apaga lançamentos.')+
- `<section class="card card-pad"><div class="stat-grid" style="margin-bottom:20px"><div class="stat card"><small>EANs não encontrados nos lançamentos</small><strong>${lacunas.length}</strong><p>Produtos lançados sem cadastro no catálogo</p></div><div class="stat card"><small>Catálogo para revisão</small><strong>${catalogo.length}</strong><p>Produtos com código de barras incompleto ou irregular</p></div><div class="stat card"><small>Registros operacionais</small><strong>${migracao.length}</strong><p>Mapas, vencidos e Queima</p></div></div>
+ `<section class="card card-pad"><div class="stat-grid" style="margin-bottom:20px"><div class="stat card"><small>EANs não encontrados nos lançamentos</small><strong data-pend-total="lancamento">${lacunas.length}</strong><p>Produtos lançados sem cadastro no catálogo</p></div><div class="stat card"><small>Catálogo para revisão</small><strong data-pend-total="catalogo">${catalogo.length}</strong><p>Produtos com código de barras incompleto ou irregular</p></div><div class="stat card"><small>Registros operacionais</small><strong data-pend-total="migracao">${migracao.length}</strong><p>Mapas, vencidos e Queima</p></div></div>
  <div class="filter-row"><input id="pending-search" class="wide" placeholder="Pesquisar EAN, lote, mapa ou motivo" aria-label="Pesquisar pendências"><select id="pending-kind"><option value="">Todas</option><option value="lancamento">EAN não encontrado</option><option value="catalogo">Produtos EAN legados</option><option value="migracao">Migração de mapas</option></select></div>
  <p id="pending-count" class="footer-hint"></p><div id="pending-table"></div></section>`;
  const area=$('#pending-table');
@@ -27,7 +27,8 @@ async function pendencias(){
   if(selected.length>500)area.insertAdjacentHTML('beforeend','<p class="footer-hint">Exibindo até 500 registros. Use a busca para encontrar os demais.</p>');
  };
  $('#pending-search').addEventListener('input',render);$('#pending-kind').addEventListener('change',render);
- area.onclick=e=>{const b=e.target.closest('[data-pending-id]');if(!b)return;const r=all.find(x=>x._tipo===b.dataset.pendingType&&x._id===b.dataset.pendingId);if(r)openPendingActions(r);};
+ area.onclick=e=>{const b=e.target.closest('[data-pending-id]');if(!b)return;const r=all.find(x=>x._tipo===b.dataset.pendingType&&x._id===b.dataset.pendingId);if(r)openPendingActions(r,()=>{   // V177: resolvida sai da lista, sem recarregar as outras
+  all.splice(all.indexOf(r),1);document.querySelectorAll('[data-pend-total]').forEach(x=>{x.textContent=all.filter(y=>y._tipo===x.dataset.pendTotal).length;});render();});};
  render();
 }
   return pendencias(...args);

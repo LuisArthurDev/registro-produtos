@@ -80,7 +80,7 @@ async function mapas(forced=''){
    try{
     const r=await request('/usuarios/transferir',{method:'POST',body:{origem:origemTransferencia,destino,mes:'',secao:'',todos:false,ids:[reg.id]}});
     if(r.quantidade!==1)throw new Error('A transferência não retornou um item transferido. Confira a listagem.');
-    dlg.close();toast(`Item transferido para ${target.nome}.`);await renderRoute('mapas');
+    dlg.close();toast(`Item transferido para ${target.nome}.`);mudarLinhas([reg.id],{funcionario_id:destino,mapa_nome:target.nome});
    }catch(err){$('#map-transfer-item-error').textContent=err.message;$('#map-transfer-item-error').hidden=false;}
    finally{if(btn.isConnected)btn.disabled=false;}
   };
@@ -129,7 +129,7 @@ async function mapas(forced=''){
       if(Number(r.quantidade)!==parte.length)throw new Error(`O servidor confirmou ${r.quantidade} de ${parte.length} itens. Confira o histórico.`);
       feitos+=parte.length;
      }}
-     painel.close();toast(`${feitos} lançamento(s) transferido(s) para ${target.nome}.`);await renderRoute('mapas');
+     painel.close();toast(`${feitos} lançamento(s) transferido(s) para ${target.nome}.`);mudarLinhas(itens.map(r=>r.id),{funcionario_id:destino,mapa_nome:target.nome});
     }catch(err){erro.hidden=false;erro.textContent=`${feitos} item(ns) confirmados antes da interrupção. ${err.message} Atualize a tela antes de repetir a operação.`;
      // Não permita reenviar uma seleção potencialmente alterada sem nova consulta.
      btn.disabled=true;select.disabled=true;const c=painel.querySelector('#map-transfer-bulk-cancel');c.disabled=false;c.textContent='Fechar e atualizar';c.onclick=()=>{painel.close();void renderRoute('mapas');};painel.oncancel=null;
@@ -158,7 +158,20 @@ async function mapas(forced=''){
  };
  const chaveDuplicidadeMapa=r=>[r.ean,String(r.lote||'').trim().toUpperCase(),String(r.validade||'').slice(0,10)].join('|');
  const frequenciaMapa=new Map();
- for(const reg of rows){const chave=chaveDuplicidadeMapa(reg);frequenciaMapa.set(chave,(frequenciaMapa.get(chave)||0)+1);}
+ const contarRepetidos=()=>{frequenciaMapa.clear();for(const reg of rows){const chave=chaveDuplicidadeMapa(reg);frequenciaMapa.set(chave,(frequenciaMapa.get(chave)||0)+1);}};
+ contarRepetidos();
+ // V177: depois de alterar, só os itens mexidos mudam na tela (filtros, página e rolagem ficam); nada é buscado de novo.
+ let aoMudarLinhas=()=>{};
+ const redesenhar=()=>{contarRepetidos();filtered=filtrarMapaLinhas(true);draw();aoMudarLinhas();};
+ const mudarLinhas=(ids,dados)=>{const s=new Set(ids);for(const r of rows)if(s.has(r.id)){Object.assign(r,typeof dados==='function'?dados(r):dados);selected.delete(r.id);}redesenhar();};
+ const tirarLinhas=ids=>{const s=new Set(ids);for(let i=rows.length-1;i>=0;i--)if(s.has(rows[i].id))rows.splice(i,1);for(const id of s)selected.delete(id);redesenhar();};
+ const encaminhados=(ids,destino)=>{if(destino==='queima')for(const id of ids)state.mapaEmQueima.add(String(id));mudarLinhas(ids,destino==='vencidos'?{quantidade:0}:{});};
+ // Descida do Estoque: sai (ou diminui) aqui e, na tela do mapa, entra no destino.
+ const desceu=(reg,novoId,destino,quantidade,pessoas)=>{
+  const novo={...reg,id:novoId,mapa_nome:destino,tipo_mapa:special.includes(destino)?destino:'funcionario',funcionario_id:pessoas.find(u=>u.nome===destino)?.id||null,quantidade,mes_lancamento:nowBrISO().slice(0,7)+'-01'};
+  if(!isStock)rows.push(novo);
+  if(Number(reg.quantidade)>quantidade)mudarLinhas([reg.id],{quantidade:Number(reg.quantidade)-quantidade});else tirarLinhas([reg.id]);
+ };
  // ignorarMesLancamento: a Conferência tem o próprio mês (compare-month) e não pode
  // somar o filtro "mês de lançamento" do Mapa; meses diferentes zeravam a conferência.
  const filtrarMapaLinhas=(incluirAba=true,{ignorarMesLancamento=false}={})=>{const q=$('#map-search').value.toLowerCase().trim(),l=$('#map-lot').value.toLowerCase().trim(),st=$('#map-status').value,hoje=nowBrISO(),owner=$('#map-owner')?.value||forced,
@@ -229,10 +242,10 @@ async function mapas(forced=''){
  $('#map-novo')?.addEventListener('click',abrirNovoLancamento);
  $('#maps-table').onclick=async e=>{
    const cb=e.target.closest('[data-check-map]');if(cb){if(cb.checked)selected.add(cb.dataset.checkMap);else selected.delete(cb.dataset.checkMap);draw();return;}
-   const edit=e.target.closest('[data-edit]');if(edit){const reg=rows.find(x=>x.id===edit.dataset.edit);if(reg)openMapEdit(reg);return;}
+   const edit=e.target.closest('[data-edit]');if(edit){const reg=rows.find(x=>x.id===edit.dataset.edit);if(reg)openMapEdit(reg,novo=>mudarLinhas([reg.id],novo));return;}
    const remove=e.target.closest('[data-remove-map]');if(remove){const reg=rows.find(x=>x.id===remove.dataset.removeMap);if(!reg)return;
      if(!await confirmDialog('Excluir lançamento',`Excluir o lançamento do mapa ${reg.mapa_nome} (EAN ${reg.ean}, lote ${reg.lote})? Esta ação será registrada na auditoria.`))return;
-     try{await request('/mapas',{method:'DELETE',body:{id:reg.id}});toast('Lançamento excluído.');await renderRoute(state.route);}catch(err){toast(err.message,true);}return;
+     try{await request('/mapas',{method:'DELETE',body:{id:reg.id}});toast('Lançamento excluído.');tirarLinhas([reg.id]);}catch(err){toast(err.message,true);}return;
    }
    const descer=e.target.closest('[data-descer-map]');if(descer){const reg=rows.find(x=>x.id===descer.dataset.descerMap);if(!reg)return;
      try{
@@ -244,7 +257,7 @@ async function mapas(forced=''){
        form.onsubmit=async ev=>{ev.preventDefault();const quantity=Number(form.elements.quantidade.value);
          if(!Number.isInteger(quantity)||quantity<1||quantity>Number(reg.quantidade)){toast('Quantidade inválida para o Estoque.',true);return;}
          const btn=form.querySelector('[type=submit]');btn.disabled=true;
-         try{await request('/mapas/descer',{method:'POST',body:{id:reg.id,destino:form.elements.destino.value,quantidade:quantity,requestId:newId()}});dlg.close();toast('Produto encaminhado ao mapa.');await renderRoute(state.route);}
+         try{const destino=form.elements.destino.value,r=await request('/mapas/descer',{method:'POST',body:{id:reg.id,destino,quantidade:quantity,requestId:newId()}});dlg.close();toast('Produto encaminhado ao mapa.');desceu(reg,r.id,destino,quantity,staff);}
          catch(err){toast(err.message,true);}finally{btn.disabled=false;}
        };dlg.showModal();
      }catch(err){toast(err.message,true);}return;
@@ -252,14 +265,14 @@ async function mapas(forced=''){
    const marcar=e.target.closest('[data-formula-map]');if(marcar){
      const ativo=marcar.dataset.formulaValue==='true',ean=marcar.dataset.formulaMap;
      if(!await confirmDialog('Fórmulas Especiais',`${ativo?'Marcar':'Retirar marcação de'} o EAN ${ean} como Fórmula Especial? Produtos marcados não entram na Queima nem no TXT do Procfit.`))return;
-     try{await request('/produtos/formula-especial',{method:'POST',body:{ean,formula_especial:ativo}});toast(`Fórmula Especial ${ativo?'ativada':'desativada'} para ${ean}.`);await renderRoute(state.route);}catch(err){toast(err.message,true);}
+     try{await request('/produtos/formula-especial',{method:'POST',body:{ean,formula_especial:ativo}});toast(`Fórmula Especial ${ativo?'ativada':'desativada'} para ${ean}.`);mudarLinhas(rows.filter(r=>r.ean===ean).map(r=>r.id),{formula_especial:ativo});}catch(err){toast(err.message,true);}
      return;
    }
    const send=e.target.closest('[data-send-map]');if(send){const destino=send.dataset.sendTo,reg=rows.find(x=>x.id===send.dataset.sendMap);if(!reg)return;
      if(destino==='queima'&&(prazoInsuficienteParaQueima(reg.validade,nowBrISO())||reg.formula_especial||['Termolabil','Psicotropicos','Antibioticos'].includes(reg.tipo_mapa)))return toast('Este produto não pode entrar na Queima. Verifique o prazo mínimo de 7 dias e as demais restrições.',true);
      const registro=destino==='queima'?await solicitarRegistroQueima([reg]):{};if(destino==='queima'&&!registro)return;
      if(!await confirmDialog(destino==='vencidos'?'Lançar como Vencido':'Lançar na Queima',`Encaminhar ${reg.quantidade} unidade(s) do EAN ${reg.ean} (${reg.mapa_nome})?`))return;
-     try{await request('/mapas/encaminhar',{method:'POST',body:{ids:[reg.id],destino,...registro}});toast('Encaminhamento concluído.');await renderRoute(state.route);}catch(err){toast(err.message,true);}return;
+     try{await request('/mapas/encaminhar',{method:'POST',body:{ids:[reg.id],destino,...registro}});toast('Encaminhamento concluído.');encaminhados([reg.id],destino);}catch(err){toast(err.message,true);}return;
    }
  };
  if(able){
@@ -274,7 +287,7 @@ async function mapas(forced=''){
     excluirLote.dataset.excluindo='1';excluirLote.disabled=true;
     try{
       const r=await request('/mapas/excluir-lote',{method:'DELETE',body:{ids},retries:0,timeout:58000});
-      toast(`${r.quantidade} lançamento(s) excluído(s).`);await renderRoute(state.route);
+      toast(`${r.quantidade} lançamento(s) excluído(s).`);tirarLinhas(ids);
     }catch(err){toast(err.message,true);}
     finally{delete excluirLote.dataset.excluindo;if(excluirLote.isConnected)draw();}
   };
@@ -289,7 +302,7 @@ async function mapas(forced=''){
     try{
       const resultado=await request('/produtos/formulas-lote',{method:'POST',body:{eans,formula_especial:ativo}});
       toast(`${resultado.selecionados} EAN(s) processados; ${resultado.alterados} alteração(ões) realizadas.`);
-      await renderRoute(state.route);
+      selected.clear();mudarLinhas(rows.filter(r=>eans.includes(r.ean)).map(r=>r.id),{formula_especial:ativo});
     }catch(err){toast('Nenhuma classificação foi aplicada: '+err.message,true);draw();}
   }
   $('#map-formula-on').onclick=()=>void salvarFormulasSelecionadas(true);
@@ -323,7 +336,7 @@ async function mapas(forced=''){
            if(!resultado.sucesso)throw new Error('O Supabase não confirmou a transação. Verifique o estoque antes de tentar novamente.');
            dlg.close();
            toast(`${resultado.movimentados||ids.length} registro(s) encaminhado(s) para ${destino}.`);
-           await renderRoute(state.route);
+           tirarLinhas(ids);
          }catch(err){
            $('#stock-bulk-feedback').textContent=`A movimentação não foi confirmada: ${err.message}. Confira o Estoque antes de repetir; a tentativa mantém o mesmo identificador.`;
            toast(err.message,true);
@@ -341,7 +354,7 @@ async function mapas(forced=''){
    const selecionados=ids.map(id=>rows.find(r=>r.id===id)).filter(Boolean);
    const registro=destino==='queima'?await solicitarRegistroQueima(selecionados):{};if(destino==='queima'&&!registro)return;
    if(!await confirmDialog('Encaminhar '+ids.length+' produto(s)',destino==='queima'?'O lançamento original será preservado e incluído na Queima com motivo 4.':'A quantidade do mapa será zerada e o registro será preservado para auditoria.'))return;
-   try{await request('/mapas/encaminhar',{method:'POST',body:{ids,destino,...registro}});toast('Encaminhamento concluído.');renderRoute(state.route);}catch(err){toast(err.message,true);}
+   try{await request('/mapas/encaminhar',{method:'POST',body:{ids,destino,...registro}});toast('Encaminhamento concluído.');encaminhados(ids,destino);}catch(err){toast(err.message,true);}
   };
  }
  apply();
@@ -435,9 +448,11 @@ async function mapas(forced=''){
  }
  if(isStock){$('#stock-all').onclick=()=>{$('#map-status').value='';$('#stock-all').setAttribute('aria-pressed','true');$('#stock-expired').setAttribute('aria-pressed','false');apply();};$('#stock-expired').onclick=()=>{$('#map-status').value='Vencido';$('#stock-all').setAttribute('aria-pressed','false');$('#stock-expired').setAttribute('aria-pressed','true');apply();};}
  if(isStock&&able){
-  $('#content').insertAdjacentHTML('beforeend',`<section class="card card-pad secondary-card"><h2>Descer para o mapa</h2><form id="move-form" class="form-grid"><label>Registro em estoque<select name="id">${rows.filter(r=>Number(r.quantidade)>0).map(r=>`<option value="${H(r.id)}">${H(r.descricao||r.ean)} · ${H(r.lote)} · ${H(r.quantidade)} un.</option>`).join('')}</select></label><label>Mapa de destino<select name="destino"></select></label><label>Quantidade<input name="quantidade" type="number" min="1" step="1" required></label><div class="form-actions"><button class="primary" type="submit">Descer para mapa</button></div></form></section>`);
+  $('#content').insertAdjacentHTML('beforeend',`<section class="card card-pad secondary-card"><h2>Descer para o mapa</h2><form id="move-form" class="form-grid"><label>Registro em estoque<select name="id"></select></label><label>Mapa de destino<select name="destino"></select></label><label>Quantidade<input name="quantidade" type="number" min="1" step="1" required></label><div class="form-actions"><button class="primary" type="submit">Descer para mapa</button></div></form></section>`);
+  aoMudarLinhas=()=>{const s=$('#move-form').elements.id,antes=s.value;s.innerHTML=rows.filter(r=>Number(r.quantidade)>0).map(r=>`<option value="${H(r.id)}">${H(r.descricao||r.ean)} · ${H(r.lote)} · ${H(r.quantidade)} un.</option>`).join('');if(rows.some(r=>r.id===antes&&Number(r.quantidade)>0))s.value=antes;};
+  aoMudarLinhas();
   const pessoas=await staffList();$('#move-form').elements.destino.innerHTML=pessoas.filter(u=>u.ativo&&u.perfil!=='geral').map(u=>`<option>${H(u.nome)}</option>`).join('')+special.filter(x=>x!=='Estoque').map(x=>`<option>${H(x)}</option>`).join('');
-  $('#move-form').onsubmit=async e=>{e.preventDefault();const f=e.target;try{await request('/mapas/descer',{method:'POST',body:{id:f.elements.id.value,destino:f.elements.destino.value,quantidade:Number(f.elements.quantidade.value),requestId:newId()}});toast('Estoque transferido para o mapa.');renderRoute(state.route);}catch(err){toast(err.message,true);}};
+  $('#move-form').onsubmit=async e=>{e.preventDefault();const f=e.target,reg=rows.find(r=>r.id===f.elements.id.value),destino=f.elements.destino.value,quantidade=Number(f.elements.quantidade.value);if(!reg)return;try{const r=await request('/mapas/descer',{method:'POST',body:{id:reg.id,destino,quantidade,requestId:newId()}});toast('Estoque transferido para o mapa.');f.elements.quantidade.value='';desceu(reg,r.id,destino,quantidade,pessoas);}catch(err){toast(err.message,true);}};
  }
 }
   return mapas(...args);

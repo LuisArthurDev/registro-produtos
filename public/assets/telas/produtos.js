@@ -33,7 +33,7 @@ async function produtos(){
   $('#product-list').querySelectorAll('[data-product-formula]').forEach(btn=>btn.addEventListener('click',async()=>{
     const valor=btn.dataset.formulaValue==='true',ean=btn.dataset.productFormula;
     if(!await confirmDialog('Fórmulas Especiais',`${valor?'Ativar':'Desativar'} Fórmula Especial para o EAN ${ean}?`))return;
-    try{await request('/produtos/formula-especial',{method:'POST',body:{ean,formula_especial:valor}});toast('Fórmula Especial atualizada.');await search();}catch(err){toast(err.message,true);}
+    try{await request('/produtos/formula-especial',{method:'POST',body:{ean,formula_especial:valor}});toast('Fórmula Especial atualizada.');for(const p of a)if(p.ean===ean)p.formula_especial=valor;render(a);}catch(err){toast(err.message,true);}
   }));
  };
  render(d.produtos||[]);
@@ -62,8 +62,9 @@ async function produtos(){
    const btn=$('#product-formula-'+(ativo?'on':'off'));btn.disabled=true;
    try{
      const resultado=await request('/produtos/formulas-lote',{method:'POST',body:{eans,formula_especial:ativo}});
+     for(const p of apresentados)if(selecionados.has(p.ean))p.formula_especial=ativo;
      selecionados.clear();toast(`${resultado.selecionados} produto(s) processado(s); ${resultado.alterados} alterado(s).`);
-     await search();
+     render(apresentados);
    }catch(err){toast('Nenhum produto foi atualizado: '+err.message,true);atualizarSelecao();}
  }
  $('#product-formula-on').onclick=()=>void aplicarLote(true);
@@ -109,8 +110,11 @@ async function produtos(){
          const jaExiste=(encontrado.produtos||[]).find(x=>x.ean===body.ean);
          if(jaExiste){dialog.close();toast('EAN já cadastrado. Abrindo a edição.');await abrirProduto(jaExiste);return;}
        }
-       await request('/produtos',{method:form.dataset.editId?'PATCH':'POST',body:{...body,...(form.dataset.editId?{id:form.dataset.editId}:{})}});
-       dialog.close();toast('Produto salvo no catálogo.');await search();
+       const salvo=await request('/produtos',{method:form.dataset.editId?'PATCH':'POST',body:{...body,...(form.dataset.editId?{id:form.dataset.editId}:{})}});
+       dialog.close();toast('Produto salvo no catálogo.');
+       // V177: edição que não mexe nos códigos muda só a linha. Código novo muda os "outros EANs": aí refaz a busca.
+       const linha=apresentados.find(x=>x.id===form.dataset.editId),novo=salvo.produto;
+       if(linha&&novo&&linha.ean===novo.ean&&(linha.codigo_interno||'')===(novo.codigo_interno||'')){Object.assign(linha,novo);render(apresentados);}else await search();
      }catch(err){$('#product-modal-error').textContent=err.message;$('#product-modal-error').hidden=false;}
      finally{btn.disabled=false;}
    };
