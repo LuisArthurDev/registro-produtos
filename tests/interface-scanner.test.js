@@ -20,7 +20,7 @@ test('scanner é fechado na navegação, logout e fechamento do formulário',()=
 test('menu e pendências mantêm ações e paginação de 15, 25 ou 50',()=>{
  assert.match(page,/id="side-open-launch"/);
  assert.match(page,/id="pending-actions-dialog"/);
- assert.match(frontend,/openPendingActions\(r\)/);
+ assert.match(frontend,/openPendingActions\(r,/);
  assert.match(frontend,/\<option\>15\<\/option\>\<option\>25\<\/option\>\<option\>50\<\/option\>/);
  assert.match(css,/\.pager-auto/);
 });

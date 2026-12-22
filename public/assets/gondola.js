@@ -1,6 +1,8 @@
 /* Dados da gôndola da Queima (V175): preço e validade digitados à mão, no Painel e na Visualização.
  * Item com os dois preenchidos é item do cestão (coluna "cestao", calculada pelo banco). */
 
+// V177: marca da conferência do relatório (data antiga). Sai sozinha quando o item ganha preço e validade da gôndola.
+export const verificarCestao = r => Boolean(r?.verificar_cestao_em) && !noCestao(r) && r?.estado !== 'relancado';
 export const noCestao = r => Boolean(r?.validade_gondola) && r?.preco_gondola !== null && r?.preco_gondola !== undefined;
 const real = v => Number(v).toLocaleString('pt-BR', { style:'currency', currency:'BRL' });
 const data = v => { const p = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return p ? `${p[3]}/${p[2]}/${p[1]}` : '—'; };

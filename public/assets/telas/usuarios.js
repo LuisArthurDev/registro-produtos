@@ -22,7 +22,7 @@ export function resumoTroca(registros, { todo, secoes = [], grupos = [] }){
 }
 
 export function telaUsuarios(ctx, ...args) {
-  const { $, H, abrirAtribuicaoPorSecao, confirmDialog, dataBR, dtBR, empty, getMaps, header, isAdmin, openPinReset, pill, printableTable, renderRoute, request, state, table, toast } = ctx;
+  const { $, H, abrirAtribuicaoPorSecao, confirmDialog, dataBR, dtBR, empty, getMaps, header, isAdmin, openPinReset, pill, printableTable, request, state, table, toast } = ctx;
 async function usuarios(){
  if(!isAdmin())throw new Error('Funcionários podem ser gerenciados somente por administradores de loja.');
  // V94: situação do mapa no ciclo atual (20 → 19). Se a consulta falhar, a tela abre normalmente sem a coluna preenchida.
@@ -30,21 +30,23 @@ async function usuarios(){
  const finalizadoEm=new Map((ciclo?.funcionarios||[]).filter(x=>x.finalizado_em).map(x=>[x.usuario_id,x.finalizado_em]));
  // V96: pedidos de finalização feitos pelo próprio funcionário (aguardando aceite / revisão pedida).
  const pedidoDe=new Map((ciclo?.funcionarios||[]).filter(x=>x.pedido_situacao).map(x=>[x.usuario_id,{situacao:x.pedido_situacao,em:x.pedido_em}]));
- const aguardandoAceite=[...pedidoDe.entries()].filter(([id,p])=>p.situacao==='pendente'&&!finalizadoEm.has(id)).length;
+ const aguardando=()=>[...pedidoDe.entries()].filter(([id,p])=>p.situacao==='pendente'&&!finalizadoEm.has(id)).length;
+ const avisoAceite=()=>{const n=aguardando();return n?` <strong class="ciclo-aguardando">${n} mapa(s) aguardando seu aceite.</strong>`:'';};
  const usuarios=(resp.usuarios||[]).filter(u=>u.perfil==='funcionario');
- const ativos=usuarios.filter(u=>u.ativo);
+ let ativos=usuarios.filter(u=>u.ativo);
  const counts=new Map();
- for(const m of mapasAtivos){if(m.tipo_mapa!=='funcionario')continue;
+ const contar=()=>{counts.clear();for(const m of mapasAtivos){if(m.tipo_mapa!=='funcionario')continue;
    const k=m.funcionario_id||`nome:${String(m.mapa_nome||'').toLowerCase()}`;
    counts.set(k,(counts.get(k)||0)+1);
- }
+ }};
+ contar();
  const quantidadeUsuario=u=>(counts.get(u.id)||0)+(counts.get(`nome:${u.nome.toLowerCase()}`)||0);
- const semResponsavel=mapasAtivos.filter(x=>x.tipo_mapa==='funcionario'&&!x.funcionario_id&&x.mapa_nome==='Sem responsável').length;
+ const semResponsavel=()=>mapasAtivos.filter(x=>x.tipo_mapa==='funcionario'&&!x.funcionario_id&&x.mapa_nome==='Sem responsável').length;
  const opUsuario=u=>`<option value="${H(u.id)}">${H(u.nome)}${u.ativo?'':' (inativo)'}</option>`;
  $('#content').innerHTML=header('Funcionários','Edite nomes, transfira lançamentos de qualquer mês e organize as seções sem alterar mapas operacionais.',
  '<button class="primary" id="staff-move-open" type="button">Transferir lançamentos</button><button class="btn-outline" id="staff-swap-open" type="button" data-icon-keep-label>Trocar mapas</button><button class="btn-outline" id="staff-sug-secoes" type="button" data-icon-keep-label>Sugestões sem responsável</button>')+
  `<section class="card card-pad"><div class="filter-row"><input id="staff-search" class="wide" placeholder="Buscar funcionário"><select id="staff-filter"><option value="">Todos</option><option value="ativo">Ativos</option><option value="inativo">Inativos</option><option value="com">Com lançamentos</option><option value="sem">Sem lançamentos</option></select><button class="btn-outline" id="staff-print" type="button">Imprimir</button></div>
- <p id="staff-total" class="footer-hint"></p><div class="notice" style="margin-bottom:14px"><strong>Lançamentos sem responsável:</strong> ${semResponsavel}. Utilize <strong>Transferir lançamentos</strong> para atribuí-los a um novo funcionário.</div><p id="staff-ciclo" class="footer-hint">${ciclo?.inicio?`<strong>Mapa do ciclo:</strong> ${dataBR(ciclo.inicio)} a ${dataBR(ciclo.fim)}. Quando o funcionário sinalizar que terminou, use <strong>Aceitar</strong> ou <strong>Recusar</strong>; também é possível <strong>Concluir mapa</strong> direto.${aguardandoAceite?` <strong class="ciclo-aguardando">${aguardandoAceite} mapa(s) aguardando seu aceite.</strong>`:''}`:`Mapa do ciclo indisponível: ${H(ciclo?.erro||'sem resposta do servidor')}.`}</p><div id="staff-list"></div></section>
+ <p id="staff-total" class="footer-hint"></p><div class="notice" style="margin-bottom:14px"><strong>Lançamentos sem responsável:</strong> <span id="staff-sem-responsavel">${semResponsavel()}</span>. Utilize <strong>Transferir lançamentos</strong> para atribuí-los a um novo funcionário.</div><p id="staff-ciclo" class="footer-hint">${ciclo?.inicio?`<strong>Mapa do ciclo:</strong> ${dataBR(ciclo.inicio)} a ${dataBR(ciclo.fim)}. Quando o funcionário sinalizar que terminou, use <strong>Aceitar</strong> ou <strong>Recusar</strong>; também é possível <strong>Concluir mapa</strong> direto.<span id="staff-aguardando">${avisoAceite()}</span>`:`Mapa do ciclo indisponível: ${H(ciclo?.erro||'sem resposta do servidor')}.`}</p><div id="staff-list"></div></section>
  <section class="card card-pad secondary-card"><h2>Adicionar funcionário</h2><form id="user-form" class="form-grid"><label>Nome<input name="nome" maxlength="120" required></label><label>Matrícula (opcional)<input name="matricula" inputmode="numeric" pattern="[0-9]{1,20}" placeholder="0154575"></label><label>PIN inicial<input required type="password" name="pin" inputmode="numeric" pattern="[0-9]{6,12}" autocomplete="new-password"></label><div class="form-actions"><button class="primary">Cadastrar funcionário</button></div></form></section>
  <dialog id="staff-rename-dialog" class="dialog operational-dialog"><form id="staff-rename-form" class="dialog-inner"><h2>Editar nome do funcionário</h2><p class="footer-hint">Todos os lançamentos ativos do mapa acompanharão o novo nome, sem alterar os registros históricos de auditoria.</p><label>Novo nome<input name="nome" maxlength="120" minlength="2" required></label><p role="alert" id="staff-rename-error" class="error-note" hidden></p><div class="dialog-actions"><button class="btn-outline" type="button" data-close-staff>Cancelar</button><button class="primary" type="submit">Salvar nome</button></div></form></dialog>
  <dialog id="staff-delete-dialog" class="dialog operational-dialog"><form id="staff-delete-form" class="dialog-inner"><h2>Excluir funcionário</h2><p id="staff-delete-description" class="notice warn"></p><p class="footer-hint">A conta será desativada e o PIN deixará de funcionar. Nenhum lançamento será apagado. O histórico conservará o nome original.</p>
@@ -94,12 +96,25 @@ async function usuarios(){
   };
   $('#staff-list').innerHTML=table(['Funcionário','Matrícula','Loja','Lançamentos','Mapa do ciclo','Situação','Celular próprio','Ações'],filtrados.map(u=>`<tr><td>${H(u.nome)}</td><td>${H(u.matricula||'—')}</td><td>${H(u.loja_id)}</td><td>${quantidadeUsuario(u)}</td><td>${situacaoCiclo(u)}</td><td>${pill(u.ativo?'Ativo':'Inativo',u.ativo?'green':'red')}</td><td>${H(u.celular_proprio?'Sim':'Não')}</td><td class="row-actions" data-acoes-visiveis="0">${acaoCiclo(u)}<button class="action-link" data-staff-matricula="${H(u.id)}">Matrícula</button><button class="action-link" data-staff-rename="${H(u.id)}">Editar nome</button><button class="action-link" data-staff-move="${H(u.id)}">Transferir lançamentos</button>${u.ativo?`<button class="action-link" data-staff-swap="${H(u.id)}">Trocar mapa</button>`:''}<button class="action-link danger-text" data-staff-delete="${H(u.id)}">Excluir</button><button class="action-link" data-user="${H(u.id)}" data-flag="ativo">${u.ativo?'Inativar':'Ativar'}</button><button class="action-link" data-user="${H(u.id)}" data-flag="celular_proprio">${u.celular_proprio?'Bloquear':'Permitir'} celular</button><button class="action-link" data-pin="${H(u.id)}">Redefinir PIN</button></td></tr>`));};
  $('#staff-search').oninput=render;$('#staff-filter').onchange=render;render();
+ // V177: depois de cada alteração, contagens, listas de escolha e tabela saem dos dados que já estão na tela.
+ const doFuncionario=u=>m=>m.tipo_mapa==='funcionario'&&(m.funcionario_id===u.id||!m.funcionario_id&&m.mapa_nome===u.nome);
+ const passarPara=(quais,destino)=>{const d=usuarios.find(u=>u.id===destino);for(const m of mapasAtivos)if(quais(m))Object.assign(m,{funcionario_id:d?.id||null,mapa_nome:d?.nome||'Sem responsável'});};
+ const redesenhar=()=>{
+  usuarios.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));ativos=usuarios.filter(u=>u.ativo);contar();
+  const semDono='<option value="flutuando">Sem responsável (flutuando)</option>';
+  $('#staff-move-source').innerHTML='<option value="">Escolha um responsável</option>'+usuarios.map(opUsuario).join('')+semDono;
+  $('#staff-move-target').innerHTML='<option value="">Escolha um destino</option>'+ativos.map(opUsuario).join('')+semDono;
+  for(const id of ['a','b'])$('#staff-swap-'+id).innerHTML='<option value="">Escolha</option>'+ativos.map(opUsuario).join('');
+  $('#staff-sem-responsavel').textContent=semResponsavel();if($('#staff-aguardando'))$('#staff-aguardando').innerHTML=avisoAceite();
+  render();
+ };
  $('#staff-print').onclick=()=>printableTable('#staff-list',()=>$('#staff-list').innerHTML);
  document.querySelectorAll('[data-close-staff]').forEach(x=>x.onclick=()=>x.closest('dialog').close());
  const renomearDlg=$('#staff-rename-dialog'),renomearForm=$('#staff-rename-form');let renameId='';
  function abrirRenomear(user){renameId=user.id;renomearForm.reset();renomearForm.elements.nome.value=user.nome;$('#staff-rename-error').hidden=true;renomearDlg.showModal();renomearForm.elements.nome.focus();}
  renomearForm.onsubmit=async e=>{e.preventDefault();const novo=renomearForm.elements.nome.value.trim(),btn=renomearForm.querySelector('[type="submit"]');btn.disabled=true;
-  try{const r=await request('/usuarios',{method:'PATCH',body:{id:renameId,nome:novo}});renomearDlg.close();toast(`${r.quantidade??0} lançamento(s) atualizado(s) com o novo nome.`);await renderRoute('usuarios');}
+  try{const r=await request('/usuarios',{method:'PATCH',body:{id:renameId,nome:novo}});renomearDlg.close();toast(`${r.quantidade??0} lançamento(s) atualizado(s) com o novo nome.`);
+   const u=usuarios.find(x=>x.id===renameId),quais=mapasAtivos.filter(doFuncionario(u));u.nome=novo;passarPara(m=>quais.includes(m),u.id);redesenhar();}
   catch(err){$('#staff-rename-error').textContent=err.message;$('#staff-rename-error').hidden=false;}finally{btn.disabled=false;}
  };
  const excluirDlg=$('#staff-delete-dialog'),excluirForm=$('#staff-delete-form');let deleteId='';
@@ -114,7 +129,8 @@ async function usuarios(){
   const resumo=modo==='flutuar'?'sem responsável':`para ${ativos.find(u=>u.id===destino)?.nome||'outro funcionário'}`;
   if(!await confirmDialog('Confirmar exclusão',`Desativar a conta e mover todos os seus lançamentos ${resumo}? Esta operação será auditada.`))return;
   const btn=excluirForm.querySelector('[type="submit"]');btn.disabled=true;
-  try{const r=await request('/usuarios',{method:'DELETE',body:{id:deleteId,modo,destino_id:modo==='transferir'?destino:null}});excluirDlg.close();toast(`Funcionário excluído. ${r.quantidade??0} lançamento(s) preservados e movidos.`);await renderRoute('usuarios');}
+  try{const r=await request('/usuarios',{method:'DELETE',body:{id:deleteId,modo,destino_id:modo==='transferir'?destino:null}});excluirDlg.close();toast(`Funcionário excluído. ${r.quantidade??0} lançamento(s) preservados e movidos.`);
+   const u=usuarios.find(x=>x.id===deleteId);passarPara(doFuncionario(u),modo==='transferir'?destino:'');usuarios.splice(usuarios.indexOf(u),1);redesenhar();}
   catch(err){$('#staff-delete-error').textContent=err.message;$('#staff-delete-error').hidden=false;}finally{btn.disabled=false;}
  };
  let todosOsItens=[];let selecionados=new Set();let cacheOrigem='';let cacheMes='';
@@ -148,7 +164,7 @@ async function usuarios(){
  selectOrigem.onchange=()=>{cacheOrigem='';void consultarItens();};selectMes.onchange=()=>{cacheMes='';void consultarItens();};
  $('#staff-move-reload').onclick=consultarItens;
  $('#staff-move-open').onclick=()=>abrirMover();
- $('#staff-sug-secoes').onclick=()=>abrirAtribuicaoPorSecao('mapas');
+ $('#staff-sug-secoes').onclick=()=>abrirAtribuicaoPorSecao('mapas',lotes=>{for(const l of lotes){const s=new Set(l.ids);passarPara(m=>s.has(m.id),l.responsavel_id);}redesenhar();});
  $('#staff-move-confirm').onclick=async()=>{
   const origem=selectOrigem.value,destino=selectDestino.value,mes=selectMes.value,secao=selectSecao.value,todos=$('#staff-move-all').checked;
   if(!origem||!destino||origem===destino){$('#staff-move-error').textContent='Escolha origem e destino diferentes.';$('#staff-move-error').hidden=false;return;}
@@ -162,7 +178,7 @@ async function usuarios(){
   if(!await confirmDialog('Transferir lançamentos',`Transferir ${total} lançamento(s) de ${mes?'mês '+mes:'todos os meses'}, seção ${secao||'todas'}, grupo ${selectGrupo.value||'todos'}, para ${descricaoDestino}?`))return;
   const btn=$('#staff-move-confirm');btn.disabled=true;$('#staff-move-error').hidden=true;
   try{const r=await request('/usuarios/transferir',{method:'POST',body:{origem,destino,mes,secao,todos:todosNoServidor,ids:todosNoServidor?[]:ids}});
-   moveDlg.close();toast(`${r.quantidade??0} lançamento(s) transferido(s).`);await renderRoute('usuarios');
+   moveDlg.close();toast(`${r.quantidade??0} lançamento(s) transferido(s).`);const s=new Set(ids);passarPara(m=>s.has(m.id),destino);redesenhar();
   }catch(err){$('#staff-move-error').textContent=err.message;$('#staff-move-error').hidden=false;}
   finally{btn.disabled=false;}
  };
@@ -209,7 +225,9 @@ async function usuarios(){
   if(!await confirmDialog('Trocar mapas',`Trocar ${oque} entre ${nomeDe(a)} e ${nomeDe(b)}? ${nomeDe(b)} recebe ${r.deA} lançamento(s) de ${nomeDe(a)} e ${nomeDe(a)} recebe ${r.deB} de ${nomeDe(b)}.${quadro?' O quadro Seções por Grupo também é trocado.':''} A operação fica registrada na auditoria.`))return;
   const btn=$('#staff-swap-confirm');btn.disabled=true;swapErro('');
   try{const x=await request('/usuarios/trocar-mapas',{method:'POST',body:{a,b,modo:partes?'partes':'todo',secoes:secSel,grupos:gruSel,trocar_quadro:quadro},retries:0,timeout:58000});
-   swapDlg.close();toast(`Mapas trocados: ${x.de_a_para_b??0} para ${nomeDe(b)}, ${x.de_b_para_a??0} para ${nomeDe(a)}${quadro?`; ${x.grupos_quadro??0} grupo(s) trocado(s) no quadro`:''}.`);await renderRoute('usuarios');}
+   swapDlg.close();toast(`Mapas trocados: ${x.de_a_para_b??0} para ${nomeDe(b)}, ${x.de_b_para_a??0} para ${nomeDe(a)}${quadro?`; ${x.grupos_quadro??0} grupo(s) trocado(s) no quadro`:''}.`);
+   const secs=new Set(secSel.map(chaveTroca)),grus=new Set(gruSel.map(chaveTroca)),vai=new Map(swapRegs.filter(y=>!partes||secs.has(chaveTroca(y.secao))||grus.has(chaveTroca(y.grupo))).map(y=>[y.id,y.dono]));
+   passarPara(m=>vai.get(m.id)==='a',b);passarPara(m=>vai.get(m.id)==='b',a);redesenhar();}
   catch(err){swapErro(err.message);btn.disabled=false;}
  };
  $('#staff-list').onclick=async e=>{
@@ -226,13 +244,16 @@ async function usuarios(){
    if(!await confirmDialog(...textos[acao]))return;
    cicloBtn.disabled=true;
    try{
-    await request(acao==='negar'?'/mapa-ciclo/recusar':'/mapa-ciclo',{method:acao==='desfazer'?'DELETE':'POST',body:{funcionario_id:u.id,confirmar:true}});
+    const r=await request(acao==='negar'?'/mapa-ciclo/recusar':'/mapa-ciclo',{method:acao==='desfazer'?'DELETE':'POST',body:{funcionario_id:u.id,confirmar:true}});
     toast(acao==='concluir'?`Mapa de ${u.nome} finalizado no ciclo ${periodo}.`:acao==='negar'?`Sinalização de ${u.nome} recusada: revisão pedida.`:`Mapa de ${u.nome} voltou para em andamento.`);
-    await renderRoute(state.route);
+    if(acao==='concluir')finalizadoEm.set(u.id,r.finalizado_em||new Date().toISOString());
+    else if(acao==='negar')pedidoDe.set(u.id,{...pedidoDe.get(u.id),situacao:'recusado'});
+    else{finalizadoEm.delete(u.id);pedidoDe.delete(u.id);}
+    redesenhar();
    }catch(err){toast(err.message,true);cicloBtn.disabled=false;}
    return;
   }
-  const matricula=e.target.closest('[data-staff-matricula]');if(matricula){const u=usuarios.find(v=>v.id===matricula.dataset.staffMatricula);if(!u)return;const valor=prompt(`Matrícula de ${u.nome} (deixe vazio para remover):`,u.matricula||'');if(valor===null)return;try{await request('/usuarios',{method:'PATCH',body:{id:u.id,matricula:valor}});toast('Matrícula atualizada.');renderRoute(state.route);}catch(err){toast(err.message,true);}return;}
+  const matricula=e.target.closest('[data-staff-matricula]');if(matricula){const u=usuarios.find(v=>v.id===matricula.dataset.staffMatricula);if(!u)return;const valor=prompt(`Matrícula de ${u.nome} (deixe vazio para remover):`,u.matricula||'');if(valor===null)return;try{await request('/usuarios',{method:'PATCH',body:{id:u.id,matricula:valor}});toast('Matrícula atualizada.');u.matricula=valor.trim()||null;render();}catch(err){toast(err.message,true);}return;}
 
   const rn=e.target.closest('[data-staff-rename]'),del=e.target.closest('[data-staff-delete]'),move=e.target.closest('[data-staff-move]');
   if(rn){const u=usuarios.find(x=>x.id===rn.dataset.staffRename);if(u)abrirRenomear(u);return;}
@@ -247,15 +268,17 @@ async function usuarios(){
    // Invalidar o cadastro local; o próximo seletor obterá a lista atualizada do servidor.
    state.staff=[];
    toast(flag==='ativo'?(u.ativo?'Funcionário inativado.':'Funcionário ativado e disponível nas listas.'):'Funcionário atualizado.');
-   await renderRoute(state.route);
-   if(flag==='ativo'&&!u.ativo){
-     // O filtro 'Inativos' restaurado automaticamente escondia a conta recém-ativada.
+   if(flag==='ativo'&&u.ativo)passarPara(doFuncionario(u),'');      // inativar deixa os lançamentos sem responsável
+   u[flag]=!u[flag];redesenhar();
+   if(flag==='ativo'&&u.ativo){
+     // O filtro 'Inativos' escondia a conta recém-ativada.
      const filtro=$('#staff-filter');
      if(filtro){filtro.value='';filtro.dispatchEvent(new Event('change',{bubbles:true}));}
    }
   }catch(err){toast(err.message,true);}
  };
- $('#user-form').onsubmit=async e=>{e.preventDefault();const f=e.target;try{await request('/usuarios',{method:'POST',body:{...Object.fromEntries(new FormData(f)),perfil:'funcionario'}});toast('Funcionário cadastrado.');renderRoute(state.route);}catch(err){toast(err.message,true);}};
+ $('#user-form').onsubmit=async e=>{e.preventDefault();const f=e.target;try{const r=await request('/usuarios',{method:'POST',body:{...Object.fromEntries(new FormData(f)),perfil:'funcionario'}});toast('Funcionário cadastrado.');f.reset();
+  usuarios.push({...r.usuario,loja_id:r.usuario.loja,ativo:true,celular_proprio:false});state.staff=[];redesenhar();}catch(err){toast(err.message,true);}};
 }
   return usuarios(...args);
 }

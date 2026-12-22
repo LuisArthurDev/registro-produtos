@@ -1,7 +1,14 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V176** (dezembro/2026).
+Versão atual: **V177** (dezembro/2026).
+
+**V177 — Painel inteiro sem recarregar a lista depois de cada alteração.**
+
+- Mapa de Validade, Estoque, Funcionários, Perdas, Transferências, Controle de Validade, Pendências, Produtos EAN, Queima, Sinalizados e Administradores: salvar, editar, transferir ou excluir atualiza só os itens mexidos, com filtros, página e rolagem no lugar.
+- Editar mapa, Perdas e Transferências passou a devolver o registro salvo (com a descrição do catálogo) para a tela usar.
+- Queima, **Conferir relatório**: a coluna Data decide. A data mais atual é aprovada; datas antigas não são aprovadas e recebem a marca **Verificar Cestão**, visível só no Painel (selo, filtro e ação "Cestão verificado"). SQL 078.
+- Continuam buscando de novo: importações de planilha, o botão **Atualizar** e as telas compartilhadas de Retiradas.
 
 **V176 — Queima: limpeza automática, busca por nome e lançamento sem recarregar.**
 

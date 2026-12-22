@@ -14,10 +14,20 @@ async function controleValidade(){
  let page=0,filtered=[];
  $('#content').innerHTML=header('Controle de Validade','Situação por produto, meses e seções. Os saldos Procfit sem mapa são mostrados separadamente.',
  '<button class="btn-outline" id="ctrl-update" type="button">Atualizar controle</button>')+
- `<div class="stat-grid"><div class="card stat"><small>Dentro da validade</small><strong>${vivos.length-vencidos.length}</strong></div><div class="card stat warn"><small>Vencem em 7 dias</small><strong>${em7.length}</strong></div><div class="card stat danger"><small>A retirar (regras da loja)</small><strong>${vencidos.length}</strong></div><div class="card stat"><small>Saldo sem mapa</small><strong>${falta.length}</strong></div><div class="card stat"><small>Tentativa de Venda (3–9 meses)</small><strong>${elegiveis.length}</strong></div></div>
+ `<div class="stat-grid"><div class="card stat"><small>Dentro da validade</small><strong id="ctrl-n-dentro"></strong></div><div class="card stat warn"><small>Vencem em 7 dias</small><strong id="ctrl-n-sete"></strong></div><div class="card stat danger"><small>A retirar (regras da loja)</small><strong id="ctrl-n-vencidos"></strong></div><div class="card stat"><small>Saldo sem mapa</small><strong id="ctrl-n-falta"></strong></div><div class="card stat"><small>Tentativa de Venda (3–9 meses)</small><strong id="ctrl-n-elegiveis"></strong></div></div>
  <section class="card card-pad"><h2>Controle de vencimentos</h2><div class="filter-row"><input id="ctrl-search" class="wide" placeholder="Produto, EAN, código ou lote"><select id="ctrl-status"><option value="todos">Todas as situações</option><option value="vencido">A retirar / vencidos</option><option value="a-vencer">A vencer</option><option value="vendavel">Dentro da validade</option><option value="sete">Vencem em 7 dias</option><option value="elegiveis">Elegíveis de 3 a 9 meses</option></select><select id="ctrl-page-size"><option>15</option><option>25</option><option>50</option></select><button class="btn-outline" id="ctrl-export" type="button">Exportar CSV</button><button class="btn-outline" id="ctrl-print" type="button">Imprimir</button></div><p class="footer-hint" id="ctrl-count"></p><div id="ctrl-list"></div><div class="pager"><button id="ctrl-prev" class="btn-outline">Anterior</button><span id="ctrl-pages"></span><button id="ctrl-next" class="btn-outline">Próxima</button></div></section>
  <section class="card card-pad"><div class="page-head subsection-head"><div><h2>Elegíveis a Tentativa de Venda / Prevenção</h2><p>Validade entre 3 e 9 meses de calendário a partir de hoje (inclusive).</p></div><div class="toolbar"><button class="btn-outline" id="tv-export" type="button">Exportar CSV</button><button class="btn-outline" id="tv-print" type="button">Imprimir</button></div></div><div class="filter-row"><select id="tv-owner"><option value="">Todos os funcionários / abas</option>${nomesAtivosControle.map(nome=>`<option value="${H(nome)}">${H(nome)}</option>`).join('')}</select><input id="tv-search" class="wide" placeholder="Buscar código, descrição, lote ou funcionário"><label>Por página <select id="tv-size"><option>15</option><option>25</option><option>50</option></select></label></div><p id="tv-count" class="footer-hint"></p><div id="tv-list"></div><div class="pager"><button id="tv-prev" type="button" class="btn-outline">Anterior</button><span id="tv-pages"></span><button id="tv-next" type="button" class="btn-outline">Próxima</button></div></section>
- <section class="card card-pad secondary-card"><h2>Saldo Procfit ainda não mapeado</h2><p>Itens com quantidade em estoque, mas sem correspondência no Mapa de Validade. Não são registros de vencimento.</p>${table(['EAN','Descrição','Código interno','Saldo Procfit'],falta.slice(0,200).map(x=>`<tr><td>${H(x.ean)}</td><td>${H(x.descricao)}</td><td>${H(x.codigo_interno)}</td><td>${H(x.quantidade)}</td></tr>`))}</section>`;
+ <section class="card card-pad secondary-card"><h2>Saldo Procfit ainda não mapeado</h2><p>Itens com quantidade em estoque, mas sem correspondência no Mapa de Validade. Não são registros de vencimento.</p><div id="ctrl-falta"></div></section>`;
+ const resumir=()=>{
+  for(const [id,n] of [['dentro',vivos.length-vencidos.length],['sete',em7.length],['vencidos',vencidos.length],['falta',falta.length],['elegiveis',elegiveis.length]])$('#ctrl-n-'+id).textContent=n;
+  $('#ctrl-falta').innerHTML=table(['EAN','Descrição','Código interno','Saldo Procfit'],falta.slice(0,200).map(x=>`<tr><td>${H(x.ean)}</td><td>${H(x.descricao)}</td><td>${H(x.codigo_interno)}</td><td>${H(x.quantidade)}</td></tr>`));
+ };
+ // V177: retirado sai das listas e dos totais aqui mesmo, sem consultar mapas e saldos de novo.
+ const tirarDaTela=reg=>{
+  for(const lista of [vivos,vencidos,em7,elegiveis]){const i=lista.indexOf(reg);if(i>=0)lista.splice(i,1);}
+  if(!vivos.some(x=>x.ean===reg.ean))falta.push(...saldos.filter(x=>x.ean===reg.ean));
+  resumir();render();tvRender();
+ };
  const makeTable=data=>table(['Produto / EAN','Mapa','Lote','Validade','Dias restantes','Quantidade','Status'],data.map(r=>`<tr><td><strong>${H(r.descricao||r.ean)}</strong><span class="second">${H(r.ean)}</span></td><td>${H(r.mapa_nome)}</td><td>${H(r.lote)}</td><td>${dataBR(r.validade)}</td><td>${H(diasVencimento(r.validade)??'—')}</td><td>${H(r.quantidade)}</td><td>${badgeValidade(r.validade,r.secao)}</td></tr>`));
  const render=()=>{const q=$('#ctrl-search').value.trim().toLowerCase(),st=$('#ctrl-status').value;
   filtered=vivos.filter(x=>(!q||[x.ean,x.descricao,x.lote,x.codigoInterno].join(' ').toLowerCase().includes(q))&&(st==='todos'||st==='vencido'&&statusVal(x.validade,x.secao)[0]==='Vencido'||st==='a-vencer'&&statusVal(x.validade,x.secao)[0]==='A vencer'||st==='vendavel'&&statusVal(x.validade,x.secao)[0]==='Vendável'||st==='sete'&&em7.includes(x)||st==='elegiveis'&&elegiveis.includes(x)));
@@ -50,10 +60,10 @@ async function controleValidade(){
   const reg=elegiveis.find(x=>x.id===btn.dataset.tvRetirar);if(!reg)return;
   if(!await confirmDialog('Retirar da Loja',`Remover ${reg.descricao||reg.ean} (lote ${reg.lote}) da lista de produtos da loja? O registro será preservado para auditoria.`))return;
   btn.disabled=true;
-  try{await request('/mapas/retirar-loja',{method:'POST',body:{id:reg.id}});toast('Registro retirado da loja e auditado.');await renderRoute(state.route);}
+  try{await request('/mapas/retirar-loja',{method:'POST',body:{id:reg.id}});toast('Registro retirado da loja e auditado.');tirarDaTela(reg);}
   catch(err){toast(err.message,true);btn.disabled=false;}
  };
- tvRender();
+ resumir();tvRender();
  $('#ctrl-print').onclick=()=>printableTable('#ctrl-list',()=>makeTable(filtered));$('#ctrl-update').onclick=()=>renderRoute(state.route);render();
 }
   return controleValidade(...args);

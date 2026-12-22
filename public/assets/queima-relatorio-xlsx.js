@@ -9,8 +9,8 @@ const asString=x=>String(x??'').trim();
 const isoDate=x=>{
  const s=asString(x);
  if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s;
- if(/^\d{4}-\d{2}-\d{2}T/.test(s))return s.slice(0,10);
- const d=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+ if(/^\d{4}-\d{2}-\d{2}[T ]/.test(s))return s.slice(0,10);
+ const d=/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T]+\d{1,2}:.*)?$/.exec(s);
  if(d)return `${d[3]}-${d[2].padStart(2,'0')}-${d[1].padStart(2,'0')}`;
  if(!/^\d+(?:\.\d+)?$/.test(s))return '';
  const serial=Number(s);
@@ -71,10 +71,25 @@ function parseLines(sheet,strings){
  }
  return out;
 }
+/** V177: a coluna Data separa o que é da data mais atual do relatório (aprovar) do que é antigo (Verificar Cestão).
+ * Cada linha leva o necessário para o banco decidir sozinho, mesmo com o relatório dividido em lotes. */
+function separarPorData(items,resumo){
+ const recente=items.reduce((m,x)=>x.data_lancamento>m?x.data_lancamento:m,'')||null,grupos=new Map();
+ resumo.data_recente=recente;resumo.sem_data=items.filter(x=>!x.data_lancamento).length;
+ resumo.datas_antigas=items.filter(x=>x.data_lancamento&&x.data_lancamento!==recente).length;
+ for(const x of items){
+  const chave=[x.codigo_interno?.replace(/^0+(?=\d)/,'')??x.produto_relatorio,x.validade].join('|');
+  const g=grupos.get(chave)||{quantidades:[],antigas:0};grupos.set(chave,g);
+  x.data_recente=recente;x.quantidades_recentes=g.quantidades;
+  if(x.data_lancamento&&x.data_lancamento===recente)x.ordem_data=g.quantidades.push(x.quantidade);
+  else x.ordem_data=x.data_lancamento?++g.antigas:1;
+ }
+}
 export function interpretarRelatorioQueimaLinhas(linhas,{loja=''}={}){
  const cab=linhas.find(r=>normalize(r.colunas[1])==='produto'&&normalize(r.colunas[7])==='data de validade');
  if(!cab||normalize(cab.colunas[8])!=='aproado'&&normalize(cab.colunas[8])!=='aprovado')throw Error('Cabeçalho não encontrado. Esperadas: B Produto, H Data de Validade, I Aprovado, J Unidade, L Preço.');
  if(normalize(cab.colunas[9])!=='unidade'||normalize(cab.colunas[11])!=='preco')throw Error('Colunas Unidade/Preço não reconhecidas.');
+ const colData=Math.max(0,cab.colunas.findIndex(c=>normalize(c)==='data'));
  const items=[],resumo={total:0,aprovados:0,nao_aprovados:0,invalidos:0,outras_lojas:0},repeticoes=new Map();
  for(const r of linhas.filter(r=>r.linha>cab.linha)){
   const c=r.colunas;if(!c.some(v=>asString(v)))continue;
@@ -84,7 +99,7 @@ export function interpretarRelatorioQueimaLinhas(linhas,{loja=''}={}){
   if(loja){const local=asString(c[3]),match=/\bV\s*0*(\d+)\b/i.exec(local);
    if(match&&String(Number(match[1]))!==String(Number(loja))){resumo.outras_lojas++;continue;}}
   const produto=asString(c[1]),codigo=/^(\d{1,20})(?:\s*-\s*(.*))?$/.exec(produto);
-  const validade=validIso(c[7])||null,data_lancamento=validIso(c[0])||null;
+  const validade=validIso(c[7])||null,data_lancamento=validIso(c[colData])||null;
   const qtdTexto=asString(c[9]).replace(',','.'),qtd=Number(qtdTexto);
   // Se não há quantidade legível, a Queima admite zero com marca de pendência.
   // Nunca inventar unidade. A correção será feita manualmente depois.
@@ -106,6 +121,7 @@ export function interpretarRelatorioQueimaLinhas(linhas,{loja=''}={}){
     validade,quantidade,quantidade_pendente:qtdTexto===''||quantidade===0,
     data_lancamento,ocorrencia,ocorrencia_validade,aprovado:true});
  }
+ separarPorData(items,resumo);
  if(!resumo.total)throw Error('Nenhum produto com aprovação S/N encontrado neste relatório.');
  return {itens:items,resumo,colunas:{produto:'B',validade:'H',aprovado:'I',quantidade:'J'},sem_lote:true,sem_registro:true};
 }

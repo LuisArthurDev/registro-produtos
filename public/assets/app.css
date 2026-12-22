@@ -1194,3 +1194,6 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
  .view-route #view-results.view-queima-results #view-own-table th:nth-child(9){width:10%}
  .view-route #view-results.view-queima-results #view-own-table th:nth-child(10){width:14%}
 }
+/* V177: os selos da Situação descem de linha em vez de serem cortados; Verificar Cestão aparece também no celular. */
+#gen-list.queima-table-compacta .queima-status-inline{flex-wrap:wrap;overflow:visible}
+#gen-list.queima-table-compacta .queima-status-inline .pill.verificar-cestao{display:inline-flex}

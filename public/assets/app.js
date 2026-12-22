@@ -835,7 +835,8 @@ async function submitLaunch(data, form) {
  }
 }
 
-async function abrirAtribuicaoPorSecao(origem){
+// V177: aoSalvar(lotes, nomePorId) atualiza a tela aberta sem buscar tudo de novo.
+async function abrirAtribuicaoPorSecao(origem,aoSalvar){
   if($('#atribuicao-secoes-dialog'))return;
   document.body.insertAdjacentHTML('beforeend',`<dialog id="atribuicao-secoes-dialog" class="dialog dialog-wide">
    <form class="dialog-inner">
@@ -885,7 +886,7 @@ async function abrirAtribuicaoPorSecao(origem){
       salvar.disabled=true;cancelar.disabled=true;campos.forEach(c=>c.disabled=true);erro.hidden=true;
       try{
         const r=await request('/atribuicao-secoes',{method:'POST',body:{origem,lotes},retries:0,timeout:58000});
-        dialog.close();toast(`${r.quantidade} lançamento(s) atribuídos.`);await renderRoute(state.route);
+        dialog.close();toast(`${r.quantidade} lançamento(s) atribuídos.`);aoSalvar(lotes,id=>funcionarios.find(u=>u.id===id)?.nome||'');
       }catch(e){
         erro.textContent='Não foi possível confirmar a atribuição. '+e.message;erro.hidden=false;
         cancelar.disabled=false;campos.forEach(c=>c.disabled=false);atualizar();
@@ -960,7 +961,7 @@ function mapsTable(rows,{actions=false,selectable=false}={}){
 function mapas(...args){return telaMapas({$,H,ITENS_POR_PARTE_PADRAO,abrirNovoLancamento,baixarArquivoBinario,carregarTodasPaginas,conciliarMapaComEstoque,confirmDialog,dataBR,dtBR,exportCsv,filtrarMapasParaConferencia,gerarTxtProcfit,getMaps,header,isAdmin,mapsTable,mesReferenciaMapa,newId,nomesMapasComFuncionariosAtivos,nowBrISO,opcoesMesesMapa,openMapEdit,prazoInsuficienteParaQueima,printableTable,renderRoute,request,solicitarRegistroQueima,special,staffList,state,statusVal,table,toast,urlWithLoja},...args);} // tela em ./telas/mapas.js (V93)
 function produtos(...args){return telaProdutos({$,H,confirmDialog,header,isAdmin,request,table,toast},...args);} // tela em ./telas/produtos.js (V93)
 
-function openMapEdit(registro){
+function openMapEdit(registro,aoSalvar){
  const dialog=$('#edit-map-dialog'),form=$('#edit-map-form'),error=$('#edit-map-error');
  form.elements.id.value=registro.id;
  for(const key of ['ean','lote','quantidade'])form.elements[key].value=registro[key]??'';
@@ -975,22 +976,22 @@ function openMapEdit(registro){
      error.textContent='Verifique o EAN, lote, validade e quantidade.';error.hidden=false;btn.disabled=false;return;
    }
    try{
-     await request(urlWithLoja('/mapas'),{method:'PATCH',body:{...data,...(state.user.perfil==='geral'?{loja:state.loja}:{})}});
-     dialog.close();toast('Produto atualizado no mapa.');await renderRoute(state.route);
+     const r=await request(urlWithLoja('/mapas'),{method:'PATCH',body:{...data,...(state.user.perfil==='geral'?{loja:state.loja}:{})}});
+     dialog.close();toast('Produto atualizado no mapa.');aoSalvar(r.registro);
    }catch(err){error.textContent=err.message;error.hidden=false;}finally{btn.disabled=false;}
  };
  dialog.showModal();
 }
 
 function pendencias(...args){return telaPendencias({$,H,header,openPendingActions,pill,request,table},...args);} // tela em ./telas/pendencias.js (V93)
-function openPendingActions(registro){
+function openPendingActions(registro,aoResolver){
  const dlg=$('#pending-actions-dialog'),info=$('#pending-action-info'),title=$('#pending-action-title'),details=$('#pending-action-details');
  const isCatalog=registro._tipo==='catalogo',d=registro.dados||{};
  title.textContent=isCatalog?'Ações — Produto EAN':'Ações — Pendência de '+(registro.tabela_origem||'mapa');
  info.textContent=isCatalog?'Revise o código EAN e o cadastro antes de aplicar a correção.':'Confirme lote, validade e quantidade antes de regularizar o registro histórico.';
  details.hidden=true;details.textContent='';
  $('#pending-action-edit').textContent=registro._tipo==='lancamento'?'Corrigir / cadastrar EAN':isCatalog?'Corrigir EAN e cadastro':'Corrigir registro do mapa';
- $('#pending-action-edit').onclick=()=>{dlg.close();openPendingEdit(registro);};
+ $('#pending-action-edit').onclick=()=>{dlg.close();openPendingEdit(registro,aoResolver);};
  $('#pending-action-original').onclick=()=>{details.hidden=!details.hidden;details.textContent=JSON.stringify(isCatalog?{
    codigo_original:registro.codigo_original,codigo_interno:registro.codigo_interno,descricao:registro.descricao,secao:registro.secao,motivo:registro.motivo
  }:{origem:registro.tabela_origem,motivo:registro.motivo,dados:d},null,2);};
@@ -998,13 +999,13 @@ function openPendingActions(registro){
    if(!await confirmDialog('Ignorar pendência',`Ignorar ${registro._tipo==='lancamento'?'o EAN '+registro.ean:'esta pendência'}? O registro original será preservado.`))return;
    const botao=$('#pending-action-ignore');botao.disabled=true;
    try{await request('/pendencias',{method:'POST',body:{acao:'ignorar',tipo:registro._tipo,id:registro._id}});
-     dlg.close();toast('Pendência ignorada. O registro original foi mantido.');await renderRoute(state.route);
+     dlg.close();toast('Pendência ignorada. O registro original foi mantido.');aoResolver();
    }catch(err){toast(err.message,true);}finally{botao.disabled=false;}
  };
  $('#pending-action-cancel').onclick=()=>dlg.close();
  dlg.showModal();
 }
-function openPendingEdit(r){
+function openPendingEdit(r,aoResolver){
  const dialog=$('#pending-dialog'),form=$('#pending-form'),fields=$('#pending-fields'),error=$('#pending-error');
  const catalog=r._tipo==='catalogo',d=r.dados||{};
  $('#pending-title').textContent=catalog?'Corrigir cadastro Produtos EAN':'Corrigir '+(r.tabela_origem||'registro');
@@ -1027,7 +1028,7 @@ function openPendingEdit(r){
  form.onsubmit=async e=>{
   e.preventDefault();const btn=form.querySelector('[type="submit"]');btn.disabled=true;error.hidden=true;
   const correcao=Object.fromEntries(new FormData(form));if(!catalog&&r._tipo!=='lancamento')correcao.quantidade=Number(correcao.quantidade);
-  try{await request('/pendencias',{method:'PATCH',body:{tipo:r._tipo,id:r._id,correcao},timeout:55000});dialog.close();toast('Pendência corrigida e registrada na auditoria.');await renderRoute(state.route);}
+  try{await request('/pendencias',{method:'PATCH',body:{tipo:r._tipo,id:r._id,correcao},timeout:55000});dialog.close();toast('Pendência corrigida e registrada na auditoria.');aoResolver();}
   catch(x){error.textContent=x.message;error.hidden=false;}finally{btn.disabled=false;}
  };
  dialog.showModal();
@@ -1070,7 +1071,7 @@ function openPinReset(person){
  form.onsubmit=async e=>{e.preventDefault();const pin=form.elements.pin.value,confirmar=form.elements.confirmar.value;if(pin!==confirmar){$('#pin-error').textContent='Os PINs digitados são diferentes.';$('#pin-error').hidden=false;return;}
   if(!await confirmDialog('Redefinir PIN',`Redefinir o PIN de ${person.nome}? Todas as sessões existentes serão encerradas.`))return;
   const btn=form.querySelector('[type="submit"]');btn.disabled=true;
-  try{await request('/usuarios',{method:'PATCH',body:{id:person.id,pin}});dlg.close();toast('PIN redefinido. Informe o novo código ao funcionário por canal privado.');renderRoute(state.route);}catch(err){$('#pin-error').textContent=err.message;$('#pin-error').hidden=false;}finally{btn.disabled=false;}
+  try{await request('/usuarios',{method:'PATCH',body:{id:person.id,pin}});dlg.close();toast('PIN redefinido. Informe o novo código ao funcionário por canal privado.');}catch(err){$('#pin-error').textContent=err.message;$('#pin-error').hidden=false;}finally{btn.disabled=false;}
  };dlg.showModal();
 }
 function usuarios(...args){return telaUsuarios({$,abrirAtribuicaoPorSecao,confirmDialog,dataBR,dtBR,empty,getMaps,H,header,isAdmin,openPinReset,pill,printableTable,renderRoute,request,state,table,toast},...args);} // tela em ./telas/usuarios.js (V93)
