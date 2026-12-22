@@ -46,20 +46,38 @@ async function gravarGondola(actor,loja,body){
  const id=norm(body.id);
  if(!/^[0-9a-f-]{36}$/i.test(id))throw bad('ID inválido.',422);
  const dados=body.limpar===true?{validade_gondola:null,preco_gondola:null}:validarDadosGondola(body);
- const filtro={id:`eq.${id}`,loja_id:`eq.${loja}`,excluido_em:'is.null',estado:'in.(pendente,aprovado)'};
+ const filtro={id:`eq.${id}`,loja_id:`eq.${loja}`,estado:'in.(pendente,aprovado)'};
  const atual=await one('queima',filtro);
- if(!atual)throw bad('Registro de Queima não encontrado, excluído ou relançado. Atualize a lista.',404);
- const r=await db('queima',{method:'PATCH',params:filtro,body:{...dados,atualizado_em:new Date().toISOString()},prefer:'return=representation'});
+ // V176: excluído sozinho por 2 meses sem gôndola volta para a Queima ao receber preço e validade.
+ const recuperar=Boolean(atual?.excluido_em)&&atual.motivo_exclusao==='sem_gondola_2_meses'&&body.limpar!==true;
+ if(!atual||atual.excluido_em&&!recuperar)throw bad('Registro de Queima não encontrado, excluído ou relançado. Atualize a lista.',404);
+ const r=await db('queima',{method:'PATCH',
+   params:{...filtro,...(recuperar?{motivo_exclusao:'eq.sem_gondola_2_meses'}:{excluido_em:'is.null'})},
+   body:{...dados,...(recuperar?{excluido_em:null,excluido_por:null,motivo_exclusao:null}:{}),atualizado_em:new Date().toISOString()},prefer:'return=representation'});
  if(!r?.length)throw bad('Este item foi alterado por outra operação. Atualize a lista.',409);
  await audit(actor,'gondola_queima',{id,ean:atual.ean,lote:atual.lote,
-   antes:{validade_gondola:atual.validade_gondola,preco_gondola:atual.preco_gondola},depois:dados});
- return {sucesso:true,registro:r[0]};
+   antes:{validade_gondola:atual.validade_gondola,preco_gondola:atual.preco_gondola},depois:dados,...(recuperar?{recuperado:true}:{})});
+ return {sucesso:true,recuperado:recuperar,registro:r[0]};
 }
-// Item do Cestão: acha os lançamentos da Queima pelo código lido (EAN, outro EAN do mesmo produto ou código interno).
-async function buscarItemCestao(actor,query){
- admin(actor);const loja=actorLoja(actor,query.get('loja'));
+// V176: exclusão automática (SQL 077), no máximo uma vez por hora por loja. Falha aqui nunca impede de ver a Queima.
+const ultimaLimpezaQueima=new Map();
+async function limparQueimaAutomatico(loja){
+ if(Date.now()-(ultimaLimpezaQueima.get(loja)||0)<36e5)return;
+ ultimaLimpezaQueima.set(loja,Date.now());
+ try{await db('rpc/limpar_queima_v176',{method:'POST',body:{p_loja_id:loja}});}
+ catch(e){ultimaLimpezaQueima.delete(loja);console.warn('Limpeza automática da Queima indisponível:',e?.message);}
+}
+// Item do Cestão: acha os lançamentos da Queima pelo código lido (EAN, outro EAN do mesmo produto ou código interno)
+// ou pelo nome. Traz também os excluídos por 2 meses sem gôndola, que voltam ao salvar. O mais recente vem primeiro.
+async function buscarItemCestao(loja,query){
  const lido=norm(query.get('codigo'));
- if(!/^\d{1,20}$/.test(lido))throw bad('Informe o EAN ou o código interno, só com números.',422);
+ if(!/^\d{1,20}$/.test(lido)){
+  if(lido.length<3||lido.length>100)throw bad('Informe o código ou pelo menos 3 letras do nome.',422);
+  let r;
+  try{r=await db('rpc/buscar_queima_nome_v176',{method:'POST',body:{p_loja_id:loja,p_texto:lido}});}
+  catch(e){if(/PGRST202|Could not find the function/i.test(String(e?.message)))throw bad('A busca por nome ainda está sendo instalada. Tente em um minuto.',503);throw e;}
+  return {sucesso:true,porNome:true,descricao:'',total:r?.total||0,itens:r?.itens||[]};
+ }
  const zeros=(v,tamanhos)=>{const s=v.replace(/^0+(?=\d)/,'');return [...new Set([v,s,...tamanhos.map(n=>s.padStart(n,'0'))])];};
  const select='ean,descricao,codigo_interno';
  let eans=zeros(lido,[8,12,13,14]).filter(eanValido),internos=[];
@@ -72,13 +90,16 @@ async function buscarItemCestao(actor,query){
   if(internos.length)produtos.push(...await rows('produtos',{codigo_interno:`in.(${internos.join(',')})`,select},100,1));
  }
  eans=[...new Set([...eans,...produtos.map(p=>norm(p.ean)).filter(eanValido)])];
- const base={loja_id:`eq.${loja}`,excluido_em:'is.null',estado:'in.(pendente,aprovado)',order:'validade.asc,id.asc',
-   select:'id,ean,codigo_interno,descricao_original,produto_relatorio,lote,validade,quantidade,quantidade_pendente,estado,registro_queima,validade_gondola,preco_gondola'};
- const achados=(await Promise.all([
-  eans.length?rows('queima',{...base,ean:`in.(${eans.join(',')})`},200,3):[],
-  internos.length?rows('queima',{...base,codigo_interno:`in.(${internos.join(',')})`},200,3):[]
- ])).flat();
- const itens=[...new Map(achados.map(x=>[x.id,x])).values()].sort((a,b)=>String(a.validade).localeCompare(String(b.validade)));
+ const camposQueima='id,ean,codigo_interno,descricao_original,produto_relatorio,lote,validade,quantidade,quantidade_pendente,estado,registro_queima,criado_em,excluido_em,validade_gondola,preco_gondola';
+ const base={loja_id:`eq.${loja}`,estado:'in.(pendente,aprovado)',order:'criado_em.desc,id.asc',select:camposQueima};
+ const procurar=filtro=>Promise.all([
+  eans.length?rows('queima',{...base,...filtro,ean:`in.(${eans.join(',')})`},200,3):[],
+  internos.length?rows('queima',{...base,...filtro,codigo_interno:`in.(${internos.join(',')})`},200,3):[]
+ ]).then(x=>x.flat());
+ const [ativos,excluidos]=await Promise.all([procurar({excluido_em:'is.null'}),
+  procurar({motivo_exclusao:'eq.sem_gondola_2_meses'}).catch(()=>[])]);
+ const itens=[...new Map([...ativos,...excluidos].map(x=>[x.id,x])).values()]
+  .sort((a,b)=>Number(Boolean(a.excluido_em))-Number(Boolean(b.excluido_em))||String(b.criado_em).localeCompare(String(a.criado_em)));
  return {sucesso:true,descricao:produtos[0]?.descricao||itens[0]?.descricao_original||itens[0]?.produto_relatorio||'',itens};
 }
 const getTipo=nome=>specials.includes(nome)?nome:'funcionario';
@@ -477,15 +498,20 @@ async function visualizacao(req,actor,pathname,body,query){
  // V97: CONSULTA (somente leitura) de TODOS os itens da Queima da loja, independente de seção, grupo ou mapa.
  // Não altera nada; a exclusão continua só pelas telas de gestão.
  if(pathname==='/visualizacao/queima-consulta'&&req.method==='GET'){
+   await limparQueimaAutomatico(loja);
+   // V176: "meu" = responsável pelo importado, ou item do mapa do funcionário.
+   const meusMapas=new Set(employee?(await allowedRows()).filter(allowed).map(x=>x.id):[]);
+   const meu=x=>employee&&(x.responsavel_importacao_id?x.responsavel_importacao_id===actor.id
+     :meusMapas.has(x.lancamento_id)||normalizarNome(x.origem_mapa||'')===(actor.nome_normalizado||normalizarNome(actor.nome)));
    const registros=await rows('queima',{loja_id:`eq.${loja}`,excluido_em:'is.null',
-     select:'id,ean,codigo_interno,descricao_original,produto_relatorio,lote,validade,validade_gondola,preco_gondola,quantidade,quantidade_pendente,estado,origem_mapa,registro_queima,criado_em',
+     select:'id,lancamento_id,responsavel_importacao_id,ean,codigo_interno,descricao_original,produto_relatorio,lote,validade,validade_gondola,preco_gondola,quantidade,quantidade_pendente,estado,origem_mapa,registro_queima,criado_em',
      order:'validade.asc,id.asc'},1000,15);
    // Descrição/código do catálogo só para quem não trouxe do relatório (menos consultas).
    const faltam=[...new Set(registros.filter(x=>x.ean&&(!x.descricao_original||!x.codigo_interno)).map(x=>x.ean))],catalogo=new Map();
    for(let i=0;i<faltam.length;i+=150){
      for(const p of await rows('produtos',{ean:`in.(${faltam.slice(i,i+150).join(',')})`,select:'ean,descricao,codigo_interno'},200,2))catalogo.set(p.ean,p);
    }
-   return {sucesso:true,somenteConsulta:true,registros:registros.map(x=>({...x,
+   return {sucesso:true,somenteConsulta:true,registros:registros.map(x=>({...x,meu:meu(x),
      descricao:x.descricao_original||catalogo.get(x.ean)?.descricao||x.produto_relatorio||'Produto não identificado',
      codigoInterno:x.codigo_interno||catalogo.get(x.ean)?.codigo_interno||''})),
      aviso:'Consulta de todos os itens da Queima da loja. A quantidade informada pode estar incorreta e não representa necessariamente o saldo do estoque.'};
@@ -524,6 +550,7 @@ async function visualizacao(req,actor,pathname,body,query){
    return {sucesso:true,registro:r[0]};
  }
  // V175: preço e validade da gôndola, também em item já aprovado.
+ if(pathname==='/visualizacao/queima-cestao'&&req.method==='GET')return buscarItemCestao(loja,query);
  if(pathname==='/visualizacao/queima-gondola'&&req.method==='POST')return gravarGondola(actor,loja,body);
  if(pathname==='/visualizacao/queima-excluir'&&req.method==='POST'){
    const id=norm(body.id);
@@ -910,6 +937,7 @@ async function genericRecords(req,actor,body,query,table,extras={}) {
   const loja=actorLoja(actor,body.loja||query.get('loja'));
   if(req.method==='GET') {
     admin(actor);
+    if(table==='queima')await limparQueimaAutomatico(loja);
     const regs=await rows(table,{[extras.lojaCol||'loja_id']:`eq.${loja}`,...(['vencidos','transferencias','queima'].includes(table)?{excluido_em:'is.null'}:{}),select:'*',order:'criado_em.desc'},700,10);return {sucesso:true,registros:await filtrarRegistrosSecao(await enriquecerRegistros(regs,table),loja)};
   }
   admin(actor);
@@ -1704,7 +1732,7 @@ async function handle(req){
   }
   if(pathname==='/mapas/encaminhar'&&req.method==='POST')return encaminharMapa(req,actor,body);
   if(pathname==='/queima/sugestoes'&&req.method==='GET')return sugestoesResponsavelQueima(req,actor,query);
-  if(pathname==='/queima/cestao'&&req.method==='GET')return buscarItemCestao(actor,query);
+  if(pathname==='/queima/cestao'&&req.method==='GET'){admin(actor);return buscarItemCestao(actorLoja(actor,query.get('loja')),query);}
   if(pathname==='/queima/duplicados'&&['GET','POST'].includes(req.method))return duplicadosQueimaRota(req,actor,body);
   if(pathname==='/queima/conferir-mapas/lote'&&req.method==='POST')return conferirQueimaMapaLote(req,actor,body);
   if(pathname==='/queima/conferir-mapas'&&['GET','POST'].includes(req.method))return conferirQueimaMapa(req,actor,body,query);

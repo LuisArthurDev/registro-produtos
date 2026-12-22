@@ -1,7 +1,15 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V175** (dezembro/2026).
+Versão atual: **V176** (dezembro/2026).
+
+**V176 — Queima: limpeza automática, busca por nome e lançamento sem recarregar.**
+
+- **Exclusão automática** (SQL `supabase/077_queima_limpeza_automatica_v176.sql`; roda ao instalar e quando alguém abre a Queima, no máximo uma vez por hora): registro com 2 meses sem preço nem validade da gôndola; e registro importado quando há outro aprovado, não importado, com o mesmo código e validade. Tudo fica na auditoria (`limpeza_automatica_queima`).
+- **Recuperar:** o excluído por 2 meses aparece no **Item do Cestão** e volta para a Queima ao salvar preço e validade da gôndola.
+- **Item do Cestão** também na Visualização, e busca pelo nome: mostra o registro mais recente de cada produto.
+- Preço da gôndola com vírgula automática (1290 vira 12,90). Alterar um item atualiza só a linha dele, sem buscar a lista de novo.
+- Visualização, Queima da loja: o funcionário escolhe entre a loja toda e **Só o meu Queima**.
 
 **V175 — Gôndola manual e Item do Cestão.** O relatório da Queima traz só a validade do **produto**. Preço e validade da **gôndola** são digitados à mão: no Painel (Queima, menu do item) e pelo funcionário (Visualização, Queima da loja, botão **Gôndola**).
 

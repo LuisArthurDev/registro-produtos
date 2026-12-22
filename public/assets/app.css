@@ -1181,3 +1181,16 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 .cestao-lotes input{width:auto;margin-top:2px}
 .cestao-feitos ul{margin:6px 0 12px;padding-left:18px;max-height:120px;overflow:auto}
 .cestao-feitos h3{margin:14px 0 0;font-size:14px}
+/* V176 — consulta da Queima: espaço para os botões na última coluna */
+@media(min-width:901px){
+ .view-route #view-results.view-queima-results #view-own-table th:nth-child(1){width:15%}
+ .view-route #view-results.view-queima-results #view-own-table th:nth-child(2){width:8%}
+ .view-route #view-results.view-queima-results #view-own-table th:nth-child(3){width:8%}
+ .view-route #view-results.view-queima-results #view-own-table th:nth-child(4){width:9%}
+ .view-route #view-results.view-queima-results #view-own-table th:nth-child(5){width:8%}
+ .view-route #view-results.view-queima-results #view-own-table th:nth-child(6){width:10%}
+ .view-route #view-results.view-queima-results #view-own-table th:nth-child(7){width:10%}
+ .view-route #view-results.view-queima-results #view-own-table th:nth-child(8){width:8%}
+ .view-route #view-results.view-queima-results #view-own-table th:nth-child(9){width:10%}
+ .view-route #view-results.view-queima-results #view-own-table th:nth-child(10){width:14%}
+}

@@ -21,7 +21,7 @@ test('Item do Cestão acha o produto pelo EAN, por outro EAN do mesmo código e 
    assert.deepEqual(r.data.itens.map(i => i.lote), ['L1', 'L2', 'L6'], codigo);
   }
   const fora = await b.call('queima/cestao&codigo=7891000000024'); assert.deepEqual([fora.data.descricao, fora.data.itens.length], ['GEL', 0]);
-  assert.equal((await b.call('queima/cestao&codigo=ABC')).statusCode, 422);
+  assert.equal((await b.call('queima/cestao&codigo=AB')).statusCode, 422);
  } finally { b.close(); }
 });
 test('Painel grava, corrige e limpa os dados da gôndola sem mudar a situação; recusa dado incompleto e item relançado', async () => {

@@ -37,6 +37,7 @@ import { telaControleValidade } from './telas/controleValidade.js';
 import { telaNotificacoes } from './telas/notificacoes.js';
 import { telaHistoricoPaginado } from './telas/historicoPaginado.js';
 import { telaGeneric } from './telas/generic.js';
+import { lerPreco, precoParaCampo } from './gondola.js';
 import { telaTransferenciasPainel } from './telas/transferenciasPainel.js';
 import { telaPerdas } from './telas/perdas.js';
 import { telaRomaneios } from './telas/romaneios.js?v=172';
@@ -576,7 +577,7 @@ async function renderRoute(route,{redesenho=false}={}){
   }
   if(isGeral()&&!['painel-geral','admins-geral','notificacoes'].includes(route))throw new Error('Use o Painel Geral para administrar as lojas.');
   switch(route){case 'painel-geral':await painelGeral();break;case 'admins-geral':await administradoresGeral();break;
-   case 'dashboard':await dashboard();break;case 'lancamentos':await lancamentos(false);break;case 'visualizacao':await renderVisualizacao({request,content,user:state.user,isAdmin,statusVal,badgeValidade,nowBrISO,toast,confirmDialog});break;case 'mapas':await mapas();break;case 'controle-validade':await controleValidade();break;
+   case 'dashboard':await dashboard();break;case 'lancamentos':await lancamentos(false);break;case 'visualizacao':await renderVisualizacao({request,abrirScannerEAN,content,user:state.user,isAdmin,statusVal,badgeValidade,nowBrISO,toast,confirmDialog});break;case 'mapas':await mapas();break;case 'controle-validade':await controleValidade();break;
    case 'perdas':await perdas();break;case 'romaneios':if(!(isAdmin()||isGerente()))throw new Error('Romaneios: acesso do conferente da loja.');await romaneios();break;case 'imprimir-retirada':if(!(isAdmin()||isGerente()))throw new Error('Imprimir Retirada: acesso do conferente da loja.');telaRetirada({$,H,confirmDialog,header,state,table,toast});break;case 'contagem-glp1':if(!(isAdmin()||isGerente()))throw new Error('Contagem GLP-1: acesso do administrador e do gerente da loja.');await telaGlp1({$,H,confirmDialog,dataBR,dtBR,header,pill,request,toast});break;case 'transferencias':await transferenciasPainel();break;case 'estoque-mapa':await mapas('Estoque');break;case 'saldo':await saldo();break;
    case 'produtos':await produtos();break;case 'usuarios':await usuarios();break;case 'organizacao-secoes':if(!(isAdmin()||isGerente()))throw new Error('Seções: acesso reservado ao administrador da loja.');await renderOrganizacaoSecoes({request,content,header,toast});break;case 'auditoria':await historicoPaginado();break;
    case 'pendencias':await pendencias();break;case 'notificacoes':await notificacoes();break;default:await generic(route,menus.find(m=>m[0]===route)?.[2]||route);}
@@ -1081,11 +1082,11 @@ async function solicitarAprovacaoQueima(registro){
  const dlg=$('#queima-aprovar-dialog'),form=$('#queima-aprovar-form');if(!dlg||!form)return null;
  form.reset();$('#queima-aprovar-item').textContent=`Registro ${registro.registro_queima||'—'} · ${registro.descricao||registro.ean} · Lote ${registro.lote}`;
  if(registro.validade_gondola)form.elements.validade_gondola.value=String(registro.validade_gondola).slice(0,10);
- if(registro.preco_gondola!=null)form.elements.preco_gondola.value=registro.preco_gondola;
+ if(registro.preco_gondola!=null)form.elements.preco_gondola.value=precoParaCampo(registro.preco_gondola);
  return new Promise(resolve=>{let done=false;const finish=x=>{if(done)return;done=true;dlg.close();resolve(x);};
   form.onsubmit=e=>{e.preventDefault();const validade_gondola=form.elements.validade_gondola.value;
-   const preco_gondola=Number(form.elements.preco_gondola.value);
-   if(!/^\d{4}-\d{2}-\d{2}$/.test(validade_gondola)||!Number.isFinite(preco_gondola)||preco_gondola<0)return toast('Confira validade e preço da gôndola.',true);
+   const preco_gondola=lerPreco(form.elements.preco_gondola.value);
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(validade_gondola)||preco_gondola===null)return toast('Confira validade e preço da gôndola.',true);
    finish({validade_gondola,preco_gondola});};
   dlg.oncancel=e=>{e.preventDefault();finish(null);};$('#queima-aprovar-cancel').onclick=()=>finish(null);
   dlg.showModal();form.elements.validade_gondola.focus();});
