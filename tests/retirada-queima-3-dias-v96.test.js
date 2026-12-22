@@ -36,7 +36,7 @@ test('fora da Queima a regra continua: 15 dias (alimentos/conveniência/nutriç�
 
 test('V96: etiqueta, filtro "Situação" e CSV do Mapa e a Visualização recebem "está na Queima"', () => {
   assert.match(app, /badgeValidade\(r\.validade,r\.secao,!!state\.mapaEmQueima\?\.has\(String\(r\.id\)\)\)/);
-  assert.match(app, /\(!st\|\|statusVal\(r\.validade,r\.secao,!!state\.mapaEmQueima\?\.has\(String\(r\.id\)\)\)\[0\]===st\)/);
+  assert.match(app, /passaSituacao\(st,statusVal\(r\.validade,r\.secao,!!state\.mapaEmQueima\?\.has\(String\(r\.id\)\)\)\[0\],r\.validade,hoje\)/);
   assert.match(app, /slice\(0,7\),statusVal\(r\.validade,r\.secao,!!state\.mapaEmQueima\?\.has\(String\(r\.id\)\)\)\[0\]\]/);
   assert.match(visual, /badgeValidade\(r\.validade,r\.secao,mapaQueimaIds\.has\(r\.id\)\)/);
 });

@@ -1,7 +1,9 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V172** (dezembro/2026).
+Versão atual: **V173** (dezembro/2026).
+
+**V173 — Filtro do Mapa de Validade.** "Retirar / vencido" virou duas opções: **Retirar** (no prazo de retirada, ainda não venceu) e **Vencido** (já passou da data).
 
 **V172 — Retiradas sem Conector e aba Imprimir Retirada.** O Conector Procfit e as automações dele saíram do sistema (programa do PC, rotas da API, telas Conferência e Conector, cópia para o Conector no Mapa).
 
