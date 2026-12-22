@@ -1,7 +1,7 @@
 /* Tela "generic" — separada de app.js na V93, com o código da tela INALTERADO.
  * As dependências chegam do app.js por parâmetro (mesmo padrão de organizacao-secoes.js e visualizacao.js).
  * Lista gerada por análise de escopo: só constantes e funções do app.js, nunca variáveis mutáveis. */
-import { abrirGondola, abrirItemCestao, noCestao } from '../gondola.js';
+import { abrirGondola, abrirItemCestao, lerPreco, noCestao, precoParaCampo } from '../gondola.js';
 export function telaGeneric(ctx, ...args) {
   const { $, H, abrirAtribuicaoPorSecao, abrirScannerEAN, confirmDialog, dataBR, dtBR, executarQueimaEmLotes, exportCsv, header, lerArquivoQueimaOds, lerRelatorioQueimaXlsx, limiteMinimoQueima, mesBrasil, newId, nowBrISO, pill, prazoInsuficienteParaQueima, printableTable, renderRoute, request, solicitarAprovacaoQueima, staffList, state, table, toast, urlWithLoja } = ctx;
 async function generic(pathname,title){
@@ -92,14 +92,14 @@ async function generic(pathname,title){
    <div class="form-grid"><label>Quantidade<input name="quantidade" type="number" min="0" max="999999" step="1" required></label>
    <label>Validade do Produto<input name="validade" type="date" required></label>
    <label>Validade da Gôndola<input name="validade_gondola" type="date"></label>
-   <label>Preço da Gôndola (R$)<input name="preco_gondola" type="number" min="0" max="9999999999.99" step="0.01"></label></div>
+   <label>Preço da Gôndola (R$)<input name="preco_gondola" type="text" inputmode="numeric" autocomplete="off" placeholder="12,90" maxlength="16"></label></div>
    <p class="footer-hint">As validades são independentes. Validade e preço da gôndola podem ficar em branco; com os dois, o produto entra no cestão.</p>
    <div class="dialog-actions"><button type="button" class="btn-outline" id="queima-editar-cancelar">Cancelar</button>
    <button type="submit" class="primary">Salvar correção</button></div></form></dialog>
   <dialog id="queima-aprovar-dialog" class="dialog"><form id="queima-aprovar-form" class="dialog-inner">
    <h2>Aprovar produto na Queima</h2><p id="queima-aprovar-item"></p>
    <div class="form-grid"><label>Validade da Gôndola<input type="date" name="validade_gondola" required></label>
-   <label>Preço da Gôndola (R$)<input type="number" name="preco_gondola" min="0" max="9999999999.99" step="0.01" required></label></div>
+   <label>Preço da Gôndola (R$)<input type="text" name="preco_gondola" inputmode="numeric" autocomplete="off" placeholder="12,90" maxlength="16" required></label></div>
    <div class="dialog-actions"><button id="queima-aprovar-cancel" type="button" class="btn-outline">Cancelar</button>
    <button type="submit" class="primary">Aprovar com dados da Gôndola</button></div></form></dialog>`);
  }
@@ -137,15 +137,22 @@ async function generic(pathname,title){
   if(isTrans)return `<tr><td>${dtBR(r.criado_em)}</td>${td(ean)}${td(desc)}${td(r.lote)}<td>${dataBR(r.validade)}</td>${td(r.quantidade)}${td(r.loja_origem)}${td(r.loja_destino)}${td(r.romaneio)}</tr>`;
   return `<tr><td>${dtBR(r.criado_em)}</td>${td(ean)}${td(desc)}${td(r.observacao)}<td>${pill(r.situacao||'aberto',r.situacao==='resolvido'?'green':r.situacao==='negado'?'red':'amber')}</td><td>${!r.situacao||r.situacao==='aberto'?`<button class="action-link" data-sinal="${H(r.id)}" data-status="resolvido">Resolver</button> <button class="action-link" data-sinal="${H(r.id)}" data-status="negado">Negar</button>`:'—'}</td></tr>`;
  }));
- let abrirSugestoesQueima=null;
+ // V176: depois de mexer em um item, só a linha dele muda na tela; a lista não é buscada de novo no servidor.
+ const mudarLinha=(id,dados)=>{const r=rows.find(x=>x.id===id);if(r)Object.assign(r,dados);else rows.unshift({id,...dados});redesenhar();};
+ const tirarLinha=id=>{const i=rows.findIndex(x=>x.id===id);if(i>=0)rows.splice(i,1);redesenhar();};
+ let abrirSugestoesQueima=null,contarSemTitular=()=>{};
  if(isQueima){
   const dlg=$('#queima-sug-dialog'),produtosSelect=$('#queima-sug-produto'),pessoasSelect=$('#queima-sug-select'),lista=$('#queima-sug-list'),salvar=$('#queima-sug-confirmar');
-  const semTitular=rows.filter(x=>x.aprovado_via_importacao===true&&x.estado==='aprovado'&&x.sem_responsavel_importacao===true);
+  let semTitular=[];
   const botaoGeral=$('#queima-sug-open');
-
-  botaoGeral.textContent=`Sugestões sem responsável (${semTitular.length})`;
   const identificar=x=>`${x.descricao||x.ean_resolvido||x.ean||'Produto'} · ${dataBR(x.validade)} · Registro ${x.registro_queima||'—'}`;
-  produtosSelect.innerHTML=semTitular.map(x=>`<option value="${H(x.id)}">${H(identificar(x))}</option>`).join('');
+  contarSemTitular=()=>{
+   semTitular=rows.filter(x=>x.aprovado_via_importacao===true&&x.estado==='aprovado'&&x.sem_responsavel_importacao===true);
+   const texto=`Sugestões sem responsável (${semTitular.length})`,rotulo=botaoGeral.querySelector('.icon-action-label');
+   if(rotulo)rotulo.textContent=texto;else botaoGeral.textContent=texto;
+   produtosSelect.innerHTML=semTitular.map(x=>`<option value="${H(x.id)}">${H(identificar(x))}</option>`).join('');
+  };
+  contarSemTitular();
   $('#queima-sug-cancelar').onclick=()=>dlg.close();
   const agrupar=$('#queima-sug-grupo');
   let carregamento=0;
@@ -202,14 +209,14 @@ async function generic(pathname,title){
     salvar.disabled=true;
     try{
      const r=await request('/queima',{method:'PATCH',body:{acao:'atribuir_importacao_lote',ids,responsavel_id}});
-     dlg.close();toast(`${r.quantidade} item(ns) atribuídos.`);await renderRoute(state.route);
+     dlg.close();toast(`${r.quantidade} item(ns) atribuídos.`);for(const x of rows)if(ids.includes(x.id))Object.assign(x,{responsavel_importacao_id:responsavel_id,sem_responsavel_importacao:false});redesenhar();
     }catch(err){toast('Não foi possível atribuir: '+err.message,true);salvar.disabled=false;}
     return;
    }
    if(!await confirmDialog('Confirmar atribuição',`Atribuir ${pessoa} ao produto ${semTitular.find(x=>x.id===id)?.descricao||id}? Esta ação não altera a aprovação nem cria mapa.`))return;
    salvar.disabled=true;
    try{await request('/queima',{method:'PATCH',body:{id,acao:'atribuir_importacao',responsavel_id}});
-    dlg.close();toast('Responsável atribuído. A aprovação e o registro da Queima foram preservados.');await renderRoute(state.route);
+    dlg.close();toast('Responsável atribuído. A aprovação e o registro da Queima foram preservados.');mudarLinha(id,{responsavel_importacao_id:responsavel_id,sem_responsavel_importacao:false});
    }catch(err){toast('Não foi possível atribuir: '+err.message,true);salvar.disabled=false;}
   };
   abrirSugestoesQueima=async(id)=>{
@@ -218,9 +225,11 @@ async function generic(pathname,title){
   };
   botaoGeral.onclick=()=>abrirAtribuicaoPorSecao('queima');
  }
- const apply=()=>{const q=$('#gen-search').value.toLowerCase(),status=$('#gen-status').value,from=$('#gen-since').value,importFiltro=isQueima?$('#gen-import-filter').value:'',filtroResponsavel=isQueima?$('#gen-owner-filter').value:'',filtroCestao=isQueima?$('#gen-cestao-filter').value:'';
+ const filtrar=()=>{const q=$('#gen-search').value.toLowerCase(),status=$('#gen-status').value,from=$('#gen-since').value,importFiltro=isQueima?$('#gen-import-filter').value:'',filtroResponsavel=isQueima?$('#gen-owner-filter').value:'',filtroCestao=isQueima?$('#gen-cestao-filter').value:'';
   filtered=rows.filter(x=>[x.ean,x.ean_resolvido,x.descricao,x.descricao_original,x.lote,x.acao,x.observacao,JSON.stringify(x.dados||{}),x.romaneio].join(' ').toLowerCase().includes(q)&&(!status||String(x.estado||x.situacao)==status)&&(!from||String(x.criado_em||'').slice(0,10)>=from)&&(!importFiltro||(importFiltro==='todos_importados'?x.estado==='aprovado'&&x.aprovado_via_importacao===true:importFiltro==='pendentes'?x.estado==='aprovado'&&x.aprovado_via_importacao===true&&!x.importacao_verificada_em:x.estado==='aprovado'&&x.aprovado_via_importacao===true&&!!x.importacao_verificada_em))&&(!filtroCestao||noCestao(x)===(filtroCestao==='sim'))&&(!filtroResponsavel||(filtroResponsavel==='sem'?!responsavelQueima(x):filtroResponsavel==='com'?!!responsavelQueima(x):filtroResponsavel.startsWith('func:')?responsavelQueima(x)===filtroResponsavel.slice(5):true)));
-  page=0;draw();};
+  };
+ const apply=()=>{filtrar();page=0;draw();};
+ const redesenhar=()=>{contarSemTitular();filtrar();draw();};
  const draw=()=>{const sz=Number($('#gen-size').value),np=Math.max(1,Math.ceil(filtered.length/sz));page=Math.max(0,Math.min(np-1,page));$('#gen-list').innerHTML=renderTable(filtered.slice(page*sz,(page+1)*sz));$('#gen-counter').textContent=`${filtered.length} registro(s)`+(isQueima?` · ${rows.filter(x=>x.estado==='aprovado'&&x.aprovado_via_importacao===true&&!x.importacao_verificada_em).length} aprovação(ões) importada(s) aguardando verificação · ${rows.filter(x=>x.estado==='aprovado'&&x.aprovado_via_importacao===true&&x.sem_responsavel_importacao===true).length} sem responsável`:``);$('#gen-pages').textContent=`Página ${page+1} de ${np}`;$('#gen-prev').disabled=page===0;$('#gen-next').disabled=page>=np-1;};
  for(const id of ['gen-search','gen-status','gen-since',...(isQueima?['gen-import-filter','gen-owner-filter','gen-cestao-filter']:[])])$('#'+id).addEventListener('input',apply);$('#gen-size').onchange=apply;$('#gen-prev').onclick=()=>{page--;draw();};$('#gen-next').onclick=()=>{page++;draw();};
  $('#gen-list').addEventListener('rv:filtros-restaurados',e=>{const n=Number(e.detail?.paginas?.['gen-pages']);if(n>0){page=n-1;draw();}},{once:true});
@@ -235,8 +244,8 @@ async function generic(pathname,title){
   const id=appr?.dataset.approve||rel?.dataset.relaunch||sin?.dataset.sinal||del?.dataset.deleteBurn||edit?.dataset.editBurn||verify?.dataset.verifyBurn||assign?.dataset.assignBurn||sug?.dataset.suggestBurn||detalhes?.dataset.detailsBurn||gond?.dataset.gondolaBurn,old=rows.find(x=>x.id===id);if(!old)return;
   if(sug){if(abrirSugestoesQueima)await abrirSugestoesQueima(id);return;}
   if(gond){
-    const gravou=await abrirGondola({registro:old,toast,salvar:dados=>request('/queima',{method:'PATCH',body:{id,acao:'gondola',...dados}})});
-    if(gravou){toast('Dados da gôndola salvos.');await renderRoute(state.route);}
+    const gravou=await abrirGondola({registro:old,toast,salvar:async dados=>mudarLinha(id,(await request('/queima',{method:'PATCH',body:{id,acao:'gondola',...dados}})).registro)});
+    if(gravou)toast('Dados da gôndola salvos.');
     return;
   }
   if(detalhes){
@@ -265,7 +274,7 @@ async function generic(pathname,title){
     form.onsubmit=async event=>{event.preventDefault();if(!form.reportValidity())return;
       const responsavel_id=sel.value,btn=form.querySelector('[type="submit"]');btn.disabled=true;
       try{await request('/queima',{method:'PATCH',body:{id,acao:'atribuir_importacao',responsavel_id}});
-        dlg.close();toast(responsavel_id?'Responsável atribuído à Queima.':'Item mantido Sem responsável.');await renderRoute(state.route);
+        dlg.close();toast(responsavel_id?'Responsável atribuído à Queima.':'Item mantido Sem responsável.');mudarLinha(id,{responsavel_importacao_id:responsavel_id||null,sem_responsavel_importacao:!responsavel_id});
       }catch(err){toast(err.message,true);}finally{btn.disabled=false;}
     };
     dlg.showModal();return;
@@ -275,8 +284,8 @@ async function generic(pathname,title){
       return toast('Este item não está aguardando verificação de importação.',true);
     if(!await confirmDialog('Conferir aprovação importada',`Marcar a aprovação de ${old.descricao||old.ean} como verificada? O marcador será retirado, mas a aprovação e a origem do relatório serão preservadas.`))return;
     verify.disabled=true;
-    try{await request('/queima',{method:'PATCH',body:{id,acao:'verificar_importacao'}});
-      toast('Importação verificada. Marcador retirado; o registro permanece aprovado.');await renderRoute(state.route);
+    try{const r=await request('/queima',{method:'PATCH',body:{id,acao:'verificar_importacao'}});
+      toast('Importação verificada. Marcador retirado; o registro permanece aprovado.');mudarLinha(id,r.registro);
     }catch(error){toast(error.message,true);verify.disabled=false;}
     return;
   }
@@ -288,24 +297,27 @@ async function generic(pathname,title){
     form.elements.quantidade.value=old.quantidade;
     form.elements.validade.value=String(old.validade||'').slice(0,10);
     form.elements.validade_gondola.value=String(old.validade_gondola||'').slice(0,10);
-    form.elements.preco_gondola.value=old.preco_gondola??'';
+    form.elements.preco_gondola.value=precoParaCampo(old.preco_gondola);
     $('#queima-editar-cancelar').onclick=()=>dlg.close();
     form.onsubmit=async evt=>{evt.preventDefault();if(!form.reportValidity())return;const btn=form.querySelector('[type=submit]');btn.disabled=true;
       try{const dados={id,acao:'editar_aprovado',quantidade:Number(form.elements.quantidade.value),
        validade:form.elements.validade.value,validade_gondola:form.elements.validade_gondola.value,
-       preco_gondola:form.elements.preco_gondola.value.trim()===''?null:Number(form.elements.preco_gondola.value)};
-       await request('/queima',{method:'PATCH',body:dados});dlg.close();toast('Produto aprovado corrigido e auditado.');await renderRoute(state.route);
+       preco_gondola:form.elements.preco_gondola.value.trim()===''?null:lerPreco(form.elements.preco_gondola.value)};
+       const r=await request('/queima',{method:'PATCH',body:dados});dlg.close();toast('Produto aprovado corrigido e auditado.');mudarLinha(id,r.registro);
       }catch(error){toast(error.message,true);}finally{btn.disabled=false;}
     };dlg.showModal();return;
   }
   const action=appr?'aprovar':rel?'relançar':del?'excluir':'alterar sinalização para '+sin.dataset.status;
   const detalhe=del?'O item será retirado da lista, inclusive se aprovado, e a exclusão ficará registrada na auditoria. O relatório não o recriará automaticamente.':`Deseja ${action} este registro?`;
   if(!await confirmDialog('Confirmar operação',detalhe))return;
-  try{if(appr){const dados=await solicitarAprovacaoQueima(old);if(!dados)return;await request('/queima',{method:'PATCH',body:{id,estado:'aprovado',...dados}});}
-   else if(rel)await request('/queima/relancar',{method:'POST',body:{id}});
-   else if(del)await request('/queima',{method:'DELETE',body:{id}});
-   else await request('/sinalizacoes',{method:'PATCH',body:{id,situacao:sin.dataset.status}});
-   toast('Operação registrada.');renderRoute(state.route);
+  try{if(appr){const dados=await solicitarAprovacaoQueima(old);if(!dados)return;await request('/queima',{method:'PATCH',body:{id,estado:'aprovado',...dados}});mudarLinha(id,{estado:'aprovado',...dados});}
+   else if(rel){const r=await request('/queima/relancar',{method:'POST',body:{id}}),novo=r.resultado?.novo_id;
+    if(!novo){await renderRoute(state.route);return;}
+    const copia={...old,estado:'pendente',criado_em:new Date().toISOString(),validade_gondola:null,preco_gondola:null};delete copia.id;
+    old.estado='relancado';mudarLinha(novo,copia);}
+   else if(del){await request('/queima',{method:'DELETE',body:{id}});tirarLinha(id);}
+   else{await request('/sinalizacoes',{method:'PATCH',body:{id,situacao:sin.dataset.status}});mudarLinha(id,{situacao:sin.dataset.status});}
+   toast('Operação registrada.');
   }catch(err){toast(err.message,true);}
  };
  const form=$('#generic-form');if(form)form.onsubmit=async e=>{e.preventDefault();const btn=form.querySelector('[type="submit"]'),body=Object.fromEntries(new FormData(form));
@@ -317,8 +329,9 @@ async function generic(pathname,title){
    $('#queima-cestao-open').onclick=async()=>{
     const total=await abrirItemCestao({abrirScannerEAN,toast,
      buscar:codigo=>request(urlWithLoja('/queima/cestao?codigo='+encodeURIComponent(codigo))),
-     salvar:(id,dados)=>request('/queima',{method:'PATCH',body:{id,acao:'gondola',...dados}})});
-    if(total&&state.route==='queima'){toast(`${total} item(ns) salvo(s) no cestão.`);await renderRoute(state.route);}
+     salvar:async(id,dados,item)=>{const r=await request('/queima',{method:'PATCH',body:{id,acao:'gondola',...dados}});
+      mudarLinha(id,rows.some(x=>x.id===id)?r.registro:{...r.registro,descricao:item.descricao});}});
+    if(total&&state.route==='queima')toast(`${total} item(ns) salvo(s) no cestão.`);
    };
    const input=$('#queima-relatorio-file'),dlg=$('#queima-relatorio-dialog'),confirm=$('#queima-relatorio-confirmar');
    const primeira=$('#queima-relatorio-primeira');

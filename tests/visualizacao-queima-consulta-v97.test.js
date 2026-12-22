@@ -39,7 +39,7 @@ test('V97: consulta da Queima traz TODOS os itens da loja para o funcionário, s
     assert.equal(q.loja_id, 'eq.151'); assert.equal(q.excluido_em, 'is.null');
     assert.equal(q.responsavel_importacao_id, undefined); assert.equal(q.origem_mapa, undefined); assert.equal(q.lancamento_id, undefined);
     assert.equal(b.calls.filter(c => c.t === 'organizacao_secoes' || c.t === 'organizacao_grupos').length, 0, 'não aplica exclusão de seções/grupos');
-    assert.equal(b.calls.filter(c => c.m !== 'GET').length, 0, 'somente leitura');
+    assert.equal(b.calls.filter(c => c.m !== 'GET' && c.t !== 'rpc/limpar_queima_v176').length, 0, 'só a limpeza automática (V176) grava');
   } finally { b.restore(); }
 });
 
@@ -135,5 +135,5 @@ test('V97: filtro Situação no Queima (Todas / Aprovados / Pendentes), só no m
   assert.match(visual, /\$\('#view-estado-field'\)\.hidden=prefs\.mode!=='queima'/);
   assert.match(visual, /prefs\.estado==='aprovado'\?r\.estado==='aprovado':prefs\.estado==='pendente'\?r\.estado!=='aprovado':true/);
   assert.match(visual, /bind\('view-estado','estado'\)/);
-  assert.match(visual, /estado:'todos',month:mesAtual/, 'Limpar filtros volta para Todas');
+  assert.match(visual, /estado:'todos',dono:'todos',month:mesAtual/, 'Limpar filtros volta para Todas');
 });
