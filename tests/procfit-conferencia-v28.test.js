@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {conciliarMapaComEstoque} from '../public/assets/conciliacao-estoque.js';
-import {montarListaProcfit, copiarListaProcfit} from '../public/assets/procfit.js';
+import {montarListaProcfit} from '../public/assets/procfit.js';
 const app=fonteApp();
 const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
 const css=readFileSync(new URL('../public/assets/app.css',import.meta.url),'utf8');
@@ -28,20 +28,10 @@ test('produtos com saldo insuficiente são limitados e saldo não é multiplicad
  assert.deepEqual(rows.map(x=>x.quantidadeCorrigida),[2,0]);
  assert.equal(montarListaProcfit(rows,{corrigido:true}).total,1);
 });
-test('não existe botão de cópia no mapa normal; somente na conferência',()=>{
- assert.match(app,/#map-copy-procfit/);assert.match(app,/await mudarAba\(true\)/);assert.doesNotMatch(app,/copiarProcfit\(filtered\)/);
- assert.match(app,/id="compare-copy-procfit"/);
- assert.match(app,/copiarProcfit\(filtrarMapasParaConferencia\(compareRows\)\)/);
- assert.match(app,/montarListaProcfit\(listaAtual,\{corrigido:true\}\)/);
- assert.match(html,/id="procfit-copy-dialog"/);
- assert.match(html,/id="procfit-copy-text"/);
- assert.match(html,/id="procfit-copy-repeat"/);
-});
-test('Clipboard API indisponível oferece fallback nativo testável',async()=>{
- let v='';const campo={value:'',style:{},setAttribute(){},focus(){},select(){},remove(){}};
- const documento={createElement(){return campo;},body:{appendChild(){}},execCommand(){v=campo.value;return true}};
- await copiarListaProcfit('ABC\t1',{clipboard:{writeText:async()=>{throw new Error('denied')}},documento});
- assert.equal(v,'ABC\t1');
+test('V172: a cópia para o Conector saiu do mapa; o TXT da conferência continua',()=>{
+ assert.doesNotMatch(app,/copiarProcfit|copiarListaProcfit|copy-procfit/);
+ assert.match(app,/gerarTxt\(filtrarMapasParaConferencia\(compareRows\),\{corrigido:true/);
+ assert.doesNotMatch(html,/procfit-copy|Conector/);
 });
 test('tabelas compactas continuam linhas, não cards, e previnem scroll lateral',()=>{
  assert.match(css,/V28 — tabelas em LINHAS legíveis/);

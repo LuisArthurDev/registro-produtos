@@ -50,11 +50,8 @@ test('falha, paginação incompleta ou cursor repetido não autorizam cópia par
  },'/estoque'),/Conexão interrompida/);
 });
 
-test('o botão só aparece na Conferência; copiar não utiliza a página exibida',()=>{
+test('a conferência usa todas as páginas, não só a exibida',()=>{
  assert.match(app,/const pageRows=compareRows\.slice\(comparePage\*tam,\(comparePage\+1\)\*tam\)/);
- assert.match(app,/copiarProcfit\(filtrarMapasParaConferencia\(compareRows\)\)/);
- assert.doesNotMatch(app,/copiarProcfit\(pageRows\)/);
- assert.doesNotMatch(app,/copiarProcfit\(paged\(\)\)/);
  assert.match(app,/carregarTodasPaginas\(request,'\/mapas\?'/);
  assert.match(app,/wrap.closest\('#maps-table,#compare-table,/);
  assert.match(app,/carregarTodasPaginas\(request,urlWithLoja\('\/estoque'\)\)/);

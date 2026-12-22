@@ -5,8 +5,7 @@ import { inicioCicloMapa, fimCicloMapa } from './ciclo-mapa.js';
 import { elegivelTentativaVenda } from '../public/assets/tentativa.js';
 import { chaveSecao, secaoPadraoIgnorada, secaoNaoVisivel } from './secoes.js';
 import { ordenarSugestoesQueima } from './sugestoes-queima.js';
-import { romaneiosUsuario, romaneiosAgente, autenticarAgente } from './_lib/romaneios.js';
-import { pedidoEstoqueAgente } from './_lib/glp1.js'; // V170 // em _lib: arquivo em api/ com nome de rota vira função própria no Vercel (V102)
+import { romaneiosUsuario } from './_lib/romaneios.js'; // em _lib: arquivo em api/ com nome de rota vira função própria no Vercel (V102)
 
 import { urlBase, secret, bad, norm, json, db, rows, one, parametrosPaginacaoCompleta, requestBody } from './_lib/supabase.js';
 import { normalizarNome, eanValido, dataValida, hojeSaoPaulo, limiteMinimoQueima, prazoInsuficienteParaQueima, validadeVencidaParaQueima, validarRegistroQueima, validarPrazoQueima, matriculaNormalizada } from './_lib/regras.js';
@@ -548,9 +547,8 @@ async function stock(req,actor,pathname,body,query){
   admin(actor);
   return importarSaldos(loja,body.itens,actor,300);
 }
-/* V169: importação de saldos usada pela tela (lotes de 300) e pelo Conector do PC (lotes de 1000, só o que mudou).
- * Saldo 0 é aceito: é assim que o Conector zera um produto que tinha estoque. */
-export async function importarSaldos(loja,lista,actor,limite=300){
+/* Importação de saldos usada pela tela (lotes de 300). Saldo 0 é aceito: zera um produto que tinha estoque. */
+async function importarSaldos(loja,lista,actor,limite=300){
   const body={itens:lista};
   if(!Array.isArray(body.itens)||body.itens.length>limite)throw bad(`Envie até ${limite} linhas por lote.`);
   const codigos=[...new Set(body.itens.map(x=>norm(x.codigo_interno)).filter(x=>/^\d{1,40}$/.test(x)))];
@@ -1378,6 +1376,21 @@ async function importarXlsQueima(req,actor,body){
  await audit(actor,'importar_xls_queima',{registro,linhas:itens.length,importados:resultado?.importados,ignorados_vencidos:resultado?.ignorados_vencidos,ignorados_prazo_insuficiente:resultado?.ignorados_prazo_insuficiente});
  return {sucesso:true,resultado};
 }
+async function conferirUmAUm(itens,conferir){
+ const soma={contagem:{},amostras:[],aprovados_sem_preco:0,desempatados:0};
+ const contar=(acao,n=1)=>{soma.contagem[acao]=(soma.contagem[acao]||0)+Number(n||0);};
+ for(const item of itens){
+  try{
+   const r=await conferir([item]);
+   for(const [acao,n] of Object.entries(r?.contagem||{}))contar(acao,n);
+   soma.amostras.push(...(r?.amostras||[]));soma.desempatados+=Number(r?.desempatados||0);
+  }catch(err){
+   if(!/preço da gôndola/i.test(String(err?.message)))throw err;
+   contar('sem_preco');soma.amostras.push({linha:item.linha,codigo_interno:item.codigo_interno,validade:item.validade,acao:'sem_preco'});
+  }
+ }
+ return soma;
+}
 async function conciliarRelatorioQueima(req,actor,body){
  admin(actor);const loja=actorLoja(actor,body.loja);
  const itens=body.itens;
@@ -1412,11 +1425,17 @@ async function conciliarRelatorioQueima(req,actor,body){
  let funcao='conferir_aprovacoes_queima_v97',result;
  if(primeiro)result=await db('rpc/conciliar_queima_relatorio_v43',{method:'POST',body:{...payload,p_primeira_carga:true,p_corrigir_aprovados:false,p_simular:simular}});
  else{
-  try{result=await db('rpc/'+funcao,{method:'POST',body:{...payload,p_simular:simular}});}
+  const conferir=p_itens=>db('rpc/'+funcao,{method:'POST',body:{...payload,p_itens,p_simular:simular}});
+  try{result=await conferir(payload.p_itens);}
   catch(err){
-   if(!/PGRST202|conferir_aprovacoes_queima_v97|Could not find the function/i.test(String(err?.message)))throw err;
-   funcao='conferir_aprovacoes_queima_v80';
-   result=await db('rpc/'+funcao,{method:'POST',body:{...payload,p_itens:payload.p_itens.map(({ocorrencia_validade,...x})=>x),p_simular:simular}});
+   // V172: sem a SQL 075, o banco recusa aprovar item sem preço e desfaz o lote inteiro. Refaz item a item: os que
+   // têm preço são aprovados e os outros continuam pendentes, contados como "sem preço".
+   if(!simular&&/preço da gôndola/i.test(String(err?.message)))result=await conferirUmAUm(payload.p_itens,conferir);
+   else if(!/PGRST202|conferir_aprovacoes_queima_v97|Could not find the function/i.test(String(err?.message)))throw err;
+   else{
+    funcao='conferir_aprovacoes_queima_v80';
+    result=await db('rpc/'+funcao,{method:'POST',body:{...payload,p_itens:payload.p_itens.map(({ocorrencia_validade,...x})=>x),p_simular:simular}});
+   }
   }
  }
  if(!simular)await audit(actor,primeiro?'primeira_importacao_queima_v80':funcao,
@@ -1540,18 +1559,6 @@ async function handle(req){
   if(pathname==='/health') {const configurado=!!(urlBase()&&secret());if(query.get('check')==='1'){if(!configurado)throw bad('Configuração Supabase ausente no Vercel.',503);await one('lojas',{select:'id'});return {sucesso:true,servico:'operacional',banco:'acessivel'};}return {sucesso:true,servico:'operacional',supabaseConfigurado:configurado};}
   if(pathname==='/login'&&req.method==='POST')return login(body,req);
   if(pathname.startsWith('/notificacoes/'))return tratarNotificacoes(req,{pathname,body,query,db,rows,one,authenticate,admin,actorLoja,audit});
-  // V100: programa ponte do PC (Conferência de Romaneio) usa a própria chave, não sessão de usuário.
-  // V169: Conector do PC manda o estoque lido no Procfit (Estoque Atual dos Produtos), só os saldos que mudaram.
-  if(pathname==='/agente/romaneios/estoque'&&req.method==='POST'){
-    const loja=await autenticarAgente(req);
-    return importarSaldos(loja,body.itens,{id:null,loja_id:loja,perfil:'conector'},500);
-  }
-  // V170: "Atualizar saldo agora" da Contagem GLP-1 — o Conector pergunta se há pedido e avisa quando terminou.
-  if(pathname==='/agente/romaneios/estoque/pedido'&&['GET','POST'].includes(req.method)){
-    const loja=await autenticarAgente(req);
-    return pedidoEstoqueAgente(req,loja,body);
-  }
-  if(pathname.startsWith('/agente/romaneios/'))return romaneiosAgente(req,pathname,body);
   const {actor,sessao}=await authenticate(req);
   // Acompanhamento mensal: ciclo 20 -> 19, independente do mês de validade.
   // V96: o FUNCIONÁRIO sinaliza que terminou (pedido); o CONFERENTE aceita (= finaliza), recusa (pede revisão),
@@ -1632,7 +1639,7 @@ async function handle(req){
     const lancamento=req.method==='POST'&&pathname==='/mapas';
     const secoes=req.method==='POST'&&pathname==='/organizacao-secoes';
     const sair=pathname==='/logout'&&req.method==='POST';
-    // V166: o gerente usa as abas Conferência (de Transferência) e Retiradas por inteiro.
+    // V166/V172: o gerente usa as Retiradas e a Contagem GLP-1 por inteiro.
     const conferencia=pathname==='/romaneios'||pathname.startsWith('/romaneios/');
     if(!(consulta||lancamento||secoes||sair||conferencia))throw bad('A operação não faz parte das permissões de Gerente.',403);
   }
@@ -1713,10 +1720,9 @@ async function handle(req){
   throw bad('Rota não implementada.',404);
 }
 // V167: "impressão digital" (ETag) das respostas GET. Se o navegador manda a mesma em If-None-Match, a resposta
-// é 304 sem corpo: a tela sabe que nada mudou e não baixa/redesenha. O batimento do Conector (ultimo_contato muda a
-// cada poucos segundos) fica fora da conta; "online/offline" continua dentro.
+// é 304 sem corpo: a tela sabe que nada mudou e não baixa/redesenha.
 export function etagDe(result){
-  const texto=JSON.stringify(result,(k,v)=>k==='ultimo_contato'?undefined:v);
+  const texto=JSON.stringify(result);
   return `W/"${createHash('sha1').update(texto===undefined?'':texto).digest('base64url')}"`;
 }
 export const etagConfere=(cabecalho,etag)=>String(cabecalho||'').split(',').map(s=>s.trim()).includes(etag);

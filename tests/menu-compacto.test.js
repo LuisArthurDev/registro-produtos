@@ -13,8 +13,8 @@ test('menu oculta barras mas permite rolagem vertical quando necessária',()=>{
  assert.match(css,/touch-action:pan-y/);
  assert.match(css,/\.sidebar \.nav-item:focus-visible/);
 });
-test('17 ícones SVG vetoriais locais substituem símbolos do menu (V100: + Romaneios; V139: + Conferência de Transferência)',()=>{
- assert.equal((app.match(/const menus=\[(.*?)\];/s)?.[1].match(/\['/g)||[]).length,19);   // V170: + Contagem GLP-1 e Conector (Configurações)
+test('17 ícones SVG vetoriais locais substituem símbolos do menu (V172: com Retiradas e Imprimir Retirada, sem Conferência e Conector)',()=>{
+ assert.equal((app.match(/const menus=\[(.*?)\];/s)?.[1].match(/\['/g)||[]).length,18);
  assert.match(app,/function navIcon\(name\)/);
  assert.match(app,/\$\{navIcon\(icon\)\}/);
  assert.match(html,/id="sidebar-collapse" class="brand-icon brand-toggle"/);

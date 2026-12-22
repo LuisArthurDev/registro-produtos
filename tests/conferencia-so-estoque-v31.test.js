@@ -87,10 +87,9 @@ test('100 páginas mistas: inclui todos os funcionários e Estoque, ignora todas
   assert.doesNotMatch(exportacao.texto,/LOTE9999/);
 });
 
-test('interface filtra antes de conciliar, usa apenas dados elegíveis na cópia e no TXT',()=>{
+test('interface filtra antes de conciliar, usa apenas dados elegíveis no TXT',()=>{
   assert.match(app,/const lista=filtrarMapasParaConferencia\(candidatos\)/);
   assert.match(app,/conciliarMapaComEstoque\(lista,saldos\)/);
-  assert.match(app,/copiarProcfit\(filtrarMapasParaConferencia\(compareRows\)\)/);
   assert.match(app,/gerarTxt\(filtrarMapasParaConferencia\(compareRows\),\{corrigido:true/);
   assert.match(app,/apenas os mapas dos funcionários e a aba especial/);
   assert.match(sw,/registro-validades-v\d+/);

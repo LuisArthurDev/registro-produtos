@@ -1,13 +1,9 @@
-import { fonteApp } from './_fonte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import {montarListaProcfit, dataProcfit, copiarListaProcfit, CABECALHO_PROCFIT} from '../public/assets/procfit.js';
-const app = fonteApp();
-const actions = readFileSync(new URL('../public/assets/icones-acoes.js',import.meta.url),'utf8');
+import {montarListaProcfit, dataProcfit, CABECALHO_PROCFIT} from '../public/assets/procfit.js';
 const map = (overrides={})=>({codigoInterno:'97362',ean:'07898962711477',lote:'ABC123',validade:'2026-11-30',quantidade:2,...overrides});
 
-test('Gera cabeçalho e colunas exatamente na ordem do Conector Procfit v1.0',()=>{
+test('Gera cabeçalho e colunas exatamente na ordem do TXT do Procfit',()=>{
  const r=montarListaProcfit([map(),map({codigoInterno:'',ean:'07891234567890',lote:'LOTE02',validade:'2026-12-15',quantidade:1})]);
  assert.equal(r.texto, 'Código Interno\tEAN\tLote\tValidade\tQuantidade\r\n97362\t07898962711477\tABC123\t30/11/2026\t2\r\n\t07891234567890\tLOTE02\t15/12/2026\t1');
  assert.equal(r.total,2);
@@ -43,23 +39,4 @@ test('Sanitiza tabulações e quebras de linha nos dados sem desalinhar o format
  const r=montarListaProcfit([map({lote:'LOTE\tX\nY'})]);
  assert.equal(r.texto.split('\r\n')[1].split('\t').length,5);
  assert.match(r.texto,/LOTE X Y/);
-});
-test('Usa área de transferência do navegador',async()=>{
- let copiado='';
- await copiarListaProcfit('a\tb',{clipboard:{writeText: async t=>{copiado=t;}}});
- assert.equal(copiado,'a\tb');
-});
-test('Fallback copia via textarea e libera o elemento temporário',async()=>{
- let texto='',removed=false;
- const campo={value:'',style:{},setAttribute(){},focus(){},select(){},remove(){removed=true;}};
- const doc={createElement(){return campo;},body:{appendChild(x){assert.equal(x,campo);}},execCommand(action){assert.equal(action,'copy');texto=campo.value;return true;}};
- await copiarListaProcfit('1\t2',{clipboard:{writeText: async()=>{throw Error('Negado');}},documento:doc});
- assert.equal(texto,'1\t2');assert.ok(removed);
-});
-test('Interface só oferece cópia dos registros conciliados e filtrados, não do mapa normal',()=>{
- assert.match(app,/#map-copy-procfit/);assert.match(app,/await mudarAba\(true\)/);
- assert.doesNotMatch(app,/copiarProcfit\(filtered\)/);
- assert.match(app,/copiarProcfit\(filtrarMapasParaConferencia\(compareRows\)\)/);
- assert.match(app,/const resultado=montarListaProcfit\(listaAtual,\{corrigido:true\}\)/);
- assert.match(actions,/if\(has\('copiar','copy'\)\)return 'copy'/);
 });

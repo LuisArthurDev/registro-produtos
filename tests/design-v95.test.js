@@ -57,7 +57,7 @@ test('botões com texto mostram o próprio texto (o title fica só como dica)', 
 test('menu lateral agrupado (Operação / Cadastros / Sistema) com as mesmas rotas', () => {
   for (const rota of ['dashboard', 'mapas', 'controle-validade', 'perdas', 'estoque-mapa', 'saldo', 'produtos', 'queima', 'transferencias', 'sinalizacoes', 'usuarios', 'organizacao-secoes', 'auditoria', 'pendencias', 'notificacoes'])
     assert.match(app, new RegExp(`\\['${rota}',`), rota);
-  assert.match(app, /const GRUPO_MENU=\{romaneios:'Rotina','conf-transferencia':'Rotina','contagem-glp1':'Rotina',dashboard:'Operação'/);   // V170: + Rotina e Configurações
+  assert.match(app, /const GRUPO_MENU=\{romaneios:'Rotina','imprimir-retirada':'Rotina','contagem-glp1':'Rotina',dashboard:'Operação'/);   // V170: + Rotina e Configurações
 });
 
 test('leitura e celular: fonte do sistema, tamanhos mínimos, Registrar fixo e câmera em destaque', () => {

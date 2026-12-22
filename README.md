@@ -1,7 +1,17 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V166** (dezembro/2026).
+Versão atual: **V172** (dezembro/2026).
+
+**V172 — Retiradas sem Conector e aba Imprimir Retirada.** O Conector Procfit e as automações dele saíram do sistema (programa do PC, rotas da API, telas Conferência e Conector, cópia para o Conector no Mapa).
+
+- **Retiradas:** importar a planilha com os produtos, bipar (código, lote e validade), finalizar e baixar o TXT (`EAN/Produto`, `Lote`, `Validade`, `Qtd`; mesmo formato do TXT da Queima). Planilha só com os números dos romaneios é recusada.
+- **Imprimir Retirada:** romaneios (romaneio, destino, volumes) e malotes (cor, lacre, destino) digitados à mão, em folhas separadas. Os malotes saem com as 2 vias numa folha só, para destacar.
+- **Contagem GLP-1:** o saldo vem da planilha importada em Saldo Procfit.
+- **Queima, Conferir relatório:** corrigido o erro ao aprovar os existentes quando havia item sem preço. A SQL `supabase/075_queima_aprovar_sem_preco_v172.sql` permite aprová-los com "Preço pendente"; sem ela, só os itens com preço são aprovados.
+- As tabelas antigas do Conector no banco não foram apagadas.
+
+As notas abaixo, até a V100, contam o histórico: o que citam do Conector e da Conferência de Transferência não existe mais.
 
 **V166 — Conferências simultâneas.** Várias pessoas, cada uma no seu login, conferem ao mesmo tempo na Conferência de Transferência e nos Romaneios. Cada uma abre a sua; o botão **Minimizar** guarda a conferência numa lista e mostra Nova conferência; **Abrir** (ou a aba do romaneio) volta a ela. Os bipes de todas ficam no site e o programa do PC lança no Procfit uma conferência de cada vez, na ordem (termina a que está aberta no Procfit antes de abrir a próxima). Requer a SQL `supabase/073_conferencias_simultaneas_v166.sql` (a trava passa a ser só o mesmo romaneio em duas conferências). **Gerente:** no Painel vê só as abas Conferência e Retiradas (e usa as duas por inteiro). **Editar conferência:** na ocorrência da Conferência de Transferência, o botão Editar conferência faz o PC abrir a conferência gravada pelo Registro e apertar o lápis; bipa-se o que faltou e Finalizar grava de novo (na aba especial entra só o que faltou). Cancelar a edição volta para a ocorrência (X no Procfit). Precisa do Conector 9.7. **Retiradas em segundo plano:** depois de Finalizar, o romaneio vai para "Finalizando em segundo plano" e a tela fica livre para o próximo, como na Conferência.
 - **V165 (etiqueta de Lote e Validade):** na Conferência de Transferência, se o romaneio já teve etiqueta L bipada, o EAN bipado depois abre um modal com Lote e Validade (MM/AAAA). Cancelar = o item não é enviado. O botão **Imprimir Etiqueta LV** abre o mesmo modal pedindo também o EAN. O **Conector v9.5** abre "Etiquetas de Lote Validade" (Funções → "5) Etiquetas"), faz Ctrl+I, informa a loja (Centro de Estoque), o EAN, o lote, a validade e a quantidade 1, grava (Ctrl+G), abre a etiqueta pelo Registro, a impressora com lupa e a impressora ao lado do raio (BALCAO). O site mostra o modal **Confirmar impressão**. Confirmado, imprime, lê o Codigo LV e lança a etiqueta L na F1-Coleta. Precisa da **SQL 072**.
@@ -98,7 +108,7 @@ abas Termolábil, Psicotrópicos e Antibióticos nunca entram no arquivo. Passo 
 | `public/assets/telas/` | Telas separadas do `app.js` (recebem as dependências por parâmetro) |
 | `api/` | API do Vercel (`index.js` = rotas). Usa a chave secreta do Supabase **somente no servidor** |
 | `api/_lib/` | Banco (`supabase.js`), validações (`regras.js`), login/sessão/permissões (`acesso.js`) |
-| `supabase/` | Migrações SQL em ordem numérica (001 a 048; a 035 nunca existiu) |
+| `supabase/` | Migrações SQL em ordem numérica (001 a 075; a 035 nunca existiu) |
 | `scripts/` | Importações e conversões em Python (ODS, SQLite, controle de vencidos) |
 | `tests/` | Testes (`node --test` e `unittest` do Python) |
 | `.github/workflows/` | Validação, migrações, notificações das 8h, grupos de produtos e controle de vencidos |
