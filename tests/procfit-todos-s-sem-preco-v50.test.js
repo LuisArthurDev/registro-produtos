@@ -27,8 +27,6 @@ test('Leitor preserva TODOS os S, inclusive sem preço, código, quantidade ou d
  assert.equal(d.resumo.aprovados,7);assert.equal(d.resumo.nao_aprovados,1);
  assert.equal(d.itens.length,7);
  assert.deepEqual(d.itens.map(x=>x.linha),[4,5,6,7,9,10,11]);
- assert.equal(d.itens[0].preco_gondola,null);
- assert.equal(d.itens[1].preco_gondola,null);
  assert.equal(d.itens[2].quantidade,0);assert.equal(d.itens[2].quantidade_pendente,true);
  assert.equal(d.itens[4].codigo_interno,null);
  assert.equal(d.itens[4].produto_relatorio,'PRODUTO SEM CÓDIGO');
@@ -84,7 +82,7 @@ test('Interface mantém Primeira importação, edição manual e resumos de iten
  assert.match(ui,/id="queima-relatorio-primeira"/);
  assert.match(ui,/id="queima-relatorio-primeira-open"/);
  assert.match(ui,/Todos os itens S ainda não lançados serão cadastrados e aprovados/);
- assert.match(ui,/Não é necessário preço para importar|sem_preco|sem preço/i);
+ assert.match(ui,/Preço e validade da gôndola não vêm do relatório/);
  assert.match(ui,/c\.vencido\|\|0/);
  assert.match(ui,/c\.sem_correspondencia\|\|0|c\.sem_validade\|\|0/);
  assert.match(ui,/acao:'editar_aprovado'/);
@@ -116,7 +114,7 @@ test('API envia linhas S sem preço/catálogo/quantidade e sem data para classif
   const rpc=e.calls.find(x=>x.table==='rpc/conciliar_queima_relatorio_v43');
   assert.equal(rpc.body.p_itens.length,7);
   assert.equal(rpc.body.p_simular,true);
-  assert.equal(rpc.body.p_itens[0].preco_gondola,null);
+  assert.equal('preco_gondola' in rpc.body.p_itens[0],false);
   assert.equal(rpc.body.p_itens[2].quantidade,0);
   assert.equal(rpc.body.p_itens.at(-1).validade,null);
   assert.equal(rpc.body.p_itens[4].codigo_interno,null);

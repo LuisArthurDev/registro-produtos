@@ -41,6 +41,46 @@ function validarDadosGondola(body){
   throw bad('Informe Validade da Gôndola e Preço da Gôndola válido (até duas casas decimais).',422);
  return {validade_gondola:validade,preco_gondola:preco};
 }
+// V175: preço e validade da gôndola são digitados à mão (Painel e Visualização). Com os dois, o banco marca cestao=true.
+async function gravarGondola(actor,loja,body){
+ const id=norm(body.id);
+ if(!/^[0-9a-f-]{36}$/i.test(id))throw bad('ID inválido.',422);
+ const dados=body.limpar===true?{validade_gondola:null,preco_gondola:null}:validarDadosGondola(body);
+ const filtro={id:`eq.${id}`,loja_id:`eq.${loja}`,excluido_em:'is.null',estado:'in.(pendente,aprovado)'};
+ const atual=await one('queima',filtro);
+ if(!atual)throw bad('Registro de Queima não encontrado, excluído ou relançado. Atualize a lista.',404);
+ const r=await db('queima',{method:'PATCH',params:filtro,body:{...dados,atualizado_em:new Date().toISOString()},prefer:'return=representation'});
+ if(!r?.length)throw bad('Este item foi alterado por outra operação. Atualize a lista.',409);
+ await audit(actor,'gondola_queima',{id,ean:atual.ean,lote:atual.lote,
+   antes:{validade_gondola:atual.validade_gondola,preco_gondola:atual.preco_gondola},depois:dados});
+ return {sucesso:true,registro:r[0]};
+}
+// Item do Cestão: acha os lançamentos da Queima pelo código lido (EAN, outro EAN do mesmo produto ou código interno).
+async function buscarItemCestao(actor,query){
+ admin(actor);const loja=actorLoja(actor,query.get('loja'));
+ const lido=norm(query.get('codigo'));
+ if(!/^\d{1,20}$/.test(lido))throw bad('Informe o EAN ou o código interno, só com números.',422);
+ const zeros=(v,tamanhos)=>{const s=v.replace(/^0+(?=\d)/,'');return [...new Set([v,s,...tamanhos.map(n=>s.padStart(n,'0'))])];};
+ const select='ean,descricao,codigo_interno';
+ let eans=zeros(lido,[8,12,13,14]).filter(eanValido),internos=[];
+ let produtos=eans.length&&lido.length>=8?await rows('produtos',{ean:`in.(${eans.join(',')})`,select},100,1):[];
+ if(!produtos.length){
+  internos=zeros(lido,[5,6,7,8]);
+  produtos=await rows('produtos',{codigo_interno:`in.(${internos.join(',')})`,select},100,1);
+ }else{
+  internos=[...new Set(produtos.map(p=>norm(p.codigo_interno)).filter(c=>/^\d{1,20}$/.test(c)).flatMap(c=>zeros(c,[5,6,7,8])))];
+  if(internos.length)produtos.push(...await rows('produtos',{codigo_interno:`in.(${internos.join(',')})`,select},100,1));
+ }
+ eans=[...new Set([...eans,...produtos.map(p=>norm(p.ean)).filter(eanValido)])];
+ const base={loja_id:`eq.${loja}`,excluido_em:'is.null',estado:'in.(pendente,aprovado)',order:'validade.asc,id.asc',
+   select:'id,ean,codigo_interno,descricao_original,produto_relatorio,lote,validade,quantidade,quantidade_pendente,estado,registro_queima,validade_gondola,preco_gondola'};
+ const achados=(await Promise.all([
+  eans.length?rows('queima',{...base,ean:`in.(${eans.join(',')})`},200,3):[],
+  internos.length?rows('queima',{...base,codigo_interno:`in.(${internos.join(',')})`},200,3):[]
+ ])).flat();
+ const itens=[...new Map(achados.map(x=>[x.id,x])).values()].sort((a,b)=>String(a.validade).localeCompare(String(b.validade)));
+ return {sucesso:true,descricao:produtos[0]?.descricao||itens[0]?.descricao_original||itens[0]?.produto_relatorio||'',itens};
+}
 const getTipo=nome=>specials.includes(nome)?nome:'funcionario';
 
 // Seções fixas ignoradas em toda a aplicação e seções excluídas pelo gestor da própria loja.
@@ -483,6 +523,8 @@ async function visualizacao(req,actor,pathname,body,query){
    await audit(actor,'aprovar_queima_visualizacao',{id,registro_queima:atual.registro_queima,ean:atual.ean,lote:atual.lote,...dados});
    return {sucesso:true,registro:r[0]};
  }
+ // V175: preço e validade da gôndola, também em item já aprovado.
+ if(pathname==='/visualizacao/queima-gondola'&&req.method==='POST')return gravarGondola(actor,loja,body);
  if(pathname==='/visualizacao/queima-excluir'&&req.method==='POST'){
    const id=norm(body.id);
    if(!/^[0-9a-f-]{36}$/i.test(id))throw bad('ID inválido.',422);
@@ -955,6 +997,7 @@ async function genericRecords(req,actor,body,query,table,extras={}) {
       origem_relatorio_chave:atual.origem_relatorio_chave,verificado_em:instante});
     return {sucesso:true,registro:atualizado[0]};
   }
+  if(req.method==='PATCH'&&table==='queima'&&body.acao==='gondola')return gravarGondola(actor,loja,body);
   if(req.method==='PATCH'&&table==='queima'&&body.acao==='editar_aprovado'){
     const id=norm(body.id);
     if(!/^[a-f0-9-]{36}$/i.test(id))throw bad('Identificador inválido.',422);
@@ -962,17 +1005,17 @@ async function genericRecords(req,actor,body,query,table,extras={}) {
     if(!atual)throw bad('Somente itens aprovados e não excluídos podem ser editados.',409);
     // A validade do produto e a da gôndola são independentes. Pode corrigir
     // um aprovado sem alterar sua situação ou os dados da importação.
-    const qt=Number(body.quantidade),validade=norm(body.validade),validadeGondola=norm(body.validade_gondola);
+    const qt=Number(body.quantidade),validade=norm(body.validade),validadeGondola=norm(body.validade_gondola)||null;
     // Queimas importadas podem trazer quantidade desconhecida (zero + pendente).
     // Corrigir apenas as datas NÃO obriga inventar unidades para esse registro.
     const manterQuantidadePendente=atual.aprovado_via_importacao===true&&atual.quantidade_pendente===true&&qt===0;
     if(!Number.isSafeInteger(qt)||qt<1&&!manterQuantidadePendente||qt>999999)
       throw bad('Quantidade deve ser inteira de 1 a 999999, ou permanecer 0 quando importada como pendente.',422);
     if(!dataValida(validade))throw bad('Informe uma validade válida para o produto.',422);
-    if(!dataValida(validadeGondola))throw bad('Informe uma validade válida para a gôndola.',422);
+    // V175: gôndola é opcional na correção; sem preço ou sem validade o item não fica no cestão.
+    if(validadeGondola&&!dataValida(validadeGondola))throw bad('Informe uma validade válida para a gôndola.',422);
     const precoTexto=body.preco_gondola==null?'':norm(body.preco_gondola).replace(',','.');
-    let preco=precoTexto===''?null:Number(precoTexto);
-    if(preco===null&&atual.aprovado_via_importacao!==true)throw bad('Preço da gôndola obrigatório para aprovações manuais.',422);
+    const preco=precoTexto===''?null:Number(precoTexto);
     if(preco!==null&&(!Number.isFinite(preco)||preco<0||preco>9999999999.99||Math.abs(preco*100-Math.round(preco*100))>1e-7))
       throw bad('Preço da gôndola inválido.',422);
     const patch={quantidade:qt,quantidade_pendente:manterQuantidadePendente,validade,validade_gondola:validadeGondola,
@@ -1376,21 +1419,6 @@ async function importarXlsQueima(req,actor,body){
  await audit(actor,'importar_xls_queima',{registro,linhas:itens.length,importados:resultado?.importados,ignorados_vencidos:resultado?.ignorados_vencidos,ignorados_prazo_insuficiente:resultado?.ignorados_prazo_insuficiente});
  return {sucesso:true,resultado};
 }
-async function conferirUmAUm(itens,conferir){
- const soma={contagem:{},amostras:[],aprovados_sem_preco:0,desempatados:0};
- const contar=(acao,n=1)=>{soma.contagem[acao]=(soma.contagem[acao]||0)+Number(n||0);};
- for(const item of itens){
-  try{
-   const r=await conferir([item]);
-   for(const [acao,n] of Object.entries(r?.contagem||{}))contar(acao,n);
-   soma.amostras.push(...(r?.amostras||[]));soma.desempatados+=Number(r?.desempatados||0);
-  }catch(err){
-   if(!/preço da gôndola/i.test(String(err?.message)))throw err;
-   contar('sem_preco');soma.amostras.push({linha:item.linha,codigo_interno:item.codigo_interno,validade:item.validade,acao:'sem_preco'});
-  }
- }
- return soma;
-}
 async function conciliarRelatorioQueima(req,actor,body){
  admin(actor);const loja=actorLoja(actor,body.loja);
  const itens=body.itens;
@@ -1410,15 +1438,13 @@ async function conciliarRelatorioQueima(req,actor,body){
      ||(item.produto_relatorio!=null&&(typeof item.produto_relatorio!=='string'||item.produto_relatorio.length>450))
      ||(item.descricao_original!=null&&(typeof item.descricao_original!=='string'||item.descricao_original.length>450)))
      throw bad('Linha S inválida no relatório; nenhum dado foi gravado.',422);
-   if(item.preco_gondola!==null&&(typeof item.preco_gondola!=='number'||!Number.isFinite(item.preco_gondola)
-     ||item.preco_gondola<0||item.preco_gondola>9999999999.99||Math.abs(item.preco_gondola*100-Math.round(item.preco_gondola*100))>1e-7))
-     throw bad('Preço inválido no relatório. Não é necessário preço para importar; deixe-o sem informação.',422);
  }
+ // V175: o relatório traz a validade do PRODUTO. Preço e validade da gôndola nunca saem dele.
  // A RPC valida a loja, o catálogo e a situação de cada item no banco.
  // Simulação (prévia) e confirmação usam o mesmo código transacional.
  const payload={p_loja_id:loja,p_usuario_id:actor.id,p_itens:itens.map(x=>({linha:x.linha,codigo_interno:x.codigo_interno,
     produto_relatorio:x.produto_relatorio,descricao_original:x.descricao_original,
-    validade:x.validade,data_lancamento:x.data_lancamento,quantidade:x.quantidade,preco_gondola:x.preco_gondola,
+    validade:x.validade,data_lancamento:x.data_lancamento,quantidade:x.quantidade,
     ocorrencia:x.ocorrencia,ocorrencia_validade:x.ocorrencia_validade??null,aprovado:true}))};
  // V97: conferência nova (SQL 046) — desempate, aprova sem preço, ignora relançados. Se o SQL 046 ainda
  // não foi instalado, usa a v80 para não parar a operação (com o comportamento antigo).
@@ -1428,10 +1454,7 @@ async function conciliarRelatorioQueima(req,actor,body){
   const conferir=p_itens=>db('rpc/'+funcao,{method:'POST',body:{...payload,p_itens,p_simular:simular}});
   try{result=await conferir(payload.p_itens);}
   catch(err){
-   // V172: sem a SQL 075, o banco recusa aprovar item sem preço e desfaz o lote inteiro. Refaz item a item: os que
-   // têm preço são aprovados e os outros continuam pendentes, contados como "sem preço".
-   if(!simular&&/preço da gôndola/i.test(String(err?.message)))result=await conferirUmAUm(payload.p_itens,conferir);
-   else if(!/PGRST202|conferir_aprovacoes_queima_v97|Could not find the function/i.test(String(err?.message)))throw err;
+   if(!/PGRST202|conferir_aprovacoes_queima_v97|Could not find the function/i.test(String(err?.message)))throw err;
    else{
     funcao='conferir_aprovacoes_queima_v80';
     result=await db('rpc/'+funcao,{method:'POST',body:{...payload,p_itens:payload.p_itens.map(({ocorrencia_validade,...x})=>x),p_simular:simular}});
@@ -1681,6 +1704,7 @@ async function handle(req){
   }
   if(pathname==='/mapas/encaminhar'&&req.method==='POST')return encaminharMapa(req,actor,body);
   if(pathname==='/queima/sugestoes'&&req.method==='GET')return sugestoesResponsavelQueima(req,actor,query);
+  if(pathname==='/queima/cestao'&&req.method==='GET')return buscarItemCestao(actor,query);
   if(pathname==='/queima/duplicados'&&['GET','POST'].includes(req.method))return duplicadosQueimaRota(req,actor,body);
   if(pathname==='/queima/conferir-mapas/lote'&&req.method==='POST')return conferirQueimaMapaLote(req,actor,body);
   if(pathname==='/queima/conferir-mapas'&&['GET','POST'].includes(req.method))return conferirQueimaMapa(req,actor,body,query);

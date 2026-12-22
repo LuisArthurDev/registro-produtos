@@ -38,14 +38,13 @@ function mock({perfil='admin',status='aprovado',importado=false,quantidadePenden
  },restore(){globalThis.fetch=old;if(envUrl===undefined)delete process.env.SUPABASE_URL;else process.env.SUPABASE_URL=envUrl;
  if(envSec===undefined)delete process.env.SUPABASE_SECRET_KEY;else process.env.SUPABASE_SECRET_KEY=envSec;}};
 }
-test('leitor XLSX: somente S, repetições independentes, preço em L e não inventa lote nem Registro',()=>{
+test('leitor XLSX: somente S, repetições independentes, sem dados da gôndola e não inventa lote nem Registro',()=>{
  const result=interpretarRelatorioQueimaLinhas(rows,{loja:'151'});
  assert.equal(result.resumo.total,5);assert.equal(result.resumo.aprovados,4);assert.equal(result.resumo.nao_aprovados,1);
- assert.equal(result.resumo.outras_lojas,1);assert.equal(result.resumo.sem_preco,1);
+ assert.equal(result.resumo.outras_lojas,1);assert.equal('sem_preco' in result.resumo,false);
  assert.equal(result.itens.length,3);assert.equal(result.itens[0].codigo_interno,'88441');
- assert.equal(result.itens[0].preco_gondola,7.48);
  assert.equal(result.itens[0].ocorrencia,1);assert.equal(result.itens[1].ocorrencia,2);
- assert.equal(result.itens[2].preco_gondola,null);
+ assert.ok(result.itens.every(i=>!('preco_gondola' in i)&&!('validade_gondola' in i)));
  assert.equal(result.itens[0].validade,'2026-11-24');
  assert.equal(result.sem_lote,true);assert.equal(result.sem_registro,true);
  assert.equal('lote' in result.itens[0],false);
@@ -85,7 +84,7 @@ test('funcionário não concilia; dados ausentes são permitidos, identificadore
   assert.ok(!emp.calls.some(c=>c.table==='rpc/conciliar_queima_relatorio_v43'));
  }finally{emp.restore();}
  const admin=mock();try{
-  for(const err of [{...item,preco_gondola:-1},{...item,aprovado:false},{...item,validade:'2026-02-30'}]){
+  for(const err of [{...item,aprovado:false},{...item,validade:'2026-02-30'}]){
    const r=await admin.call('queima/conciliar-relatorio','POST',{itens:[err]});assert.equal(r.statusCode,422,JSON.stringify(r.data));
   }
   assert.ok(!admin.calls.some(c=>c.table==='rpc/conciliar_queima_relatorio_v43'));

@@ -76,10 +76,10 @@ test('Administrador vê aprovados das abas especiais, sem acesso aos mapas dos f
 test('Edição de aprovado recebe as duas validades independentes, sem corrigir pelo XLSX',()=>{
  const js=fonteApp(),api=fonteApi(),sql=read('supabase/030_conciliacao_queima_indice_lotes_editar_validade.sql');
  assert.match(js,/Validade do Produto<input name="validade" type="date" required/);
- assert.match(js,/Validade da Gôndola<input name="validade_gondola" type="date" required/);
+ assert.match(js,/Validade da Gôndola<input name="validade_gondola" type="date"/);
  assert.match(js,/validade:form\.elements\.validade\.value,validade_gondola:form\.elements\.validade_gondola\.value/);
  assert.match(api,/if\(!dataValida\(validade\)\)throw bad\('Informe uma validade válida para o produto/);
- assert.match(api,/if\(!dataValida\(validadeGondola\)\)throw bad\('Informe uma validade válida para a gôndola/);
+ assert.match(api,/if\(validadeGondola&&!dataValida\(validadeGondola\)\)throw bad\('Informe uma validade válida para a gôndola/);
  assert.match(api,/antes:\{quantidade:atual\.quantidade,validade:atual\.validade,validade_gondola:/);
  assert.match(sql,/OLD\.estado='aprovado' AND NEW\.estado='aprovado'/);
  assert.match(sql,/CREATE OR REPLACE FUNCTION public\.bloquear_queima_vencida_v40/);
