@@ -6,7 +6,7 @@ import { banco } from './_banco.js';
 import { lerPreco, noCestao } from '../public/assets/gondola.js';
 const ler = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 const ID = n => `bbbbbbbb-bbbb-4bbb-8bbb-00000000000${n}`;
-const q = (n, extra = {}) => ({ id:ID(n), loja_id:'151', ean:'7891000000017', codigo_interno:null, lote:'L' + n, validade:'2027-0' + n + '-01', quantidade:2, estado:'aprovado', excluido_em:null, validade_gondola:null, preco_gondola:null, criado_em:new Date().toISOString(), ...extra });
+const q = (n, extra = {}) => ({ id:ID(n), loja_id:'151', ean:'7891000000017', codigo_interno:null, lote:'L' + n, validade:'2027-0' + n + '-01', quantidade:2, estado:'aprovado', excluido_em:null, validade_gondola:null, preco_gondola:null, criado_em:'2026-12-01T00:00:00Z', ...extra });
 const tabelas = () => ({
  produtos:[{ ean:'7891000000017', codigo_interno:'078724', descricao:'SABONETE' }, { ean:'7891000000099', codigo_interno:'078724', descricao:'SABONETE' }, { ean:'7891000000024', codigo_interno:'90581', descricao:'GEL' }],
  queima:[q(1), q(2, { estado:'pendente' }), q(3, { estado:'relancado' }), q(4, { excluido_em:'2026-12-01' }), q(5, { loja_id:'200' }), q(6, { ean:null, codigo_interno:'78724', descricao_original:'SABONETE REL' })],
