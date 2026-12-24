@@ -24,6 +24,31 @@ async function itensDaLoja(loja){
  })).sort((a, b) => (Number(a.codigo_interno) || Infinity) - (Number(b.codigo_interno) || Infinity) || a.descricao.localeCompare(b.descricao, 'pt-BR'));
 }
 
+// V178: estoque importado em cada dia, só dos produtos da contagem (SQL 079). Falha aqui não desfaz a importação do saldo.
+export async function guardarEstoqueGlp1(loja, saldos){
+ try {
+  const itens = new Set((await rows('glp1_itens', { loja_id:`eq.${loja}`, select:'produto_id' }, 500, 4)).map(i => i.produto_id));
+  const body = saldos.filter(s => itens.has(s.produto_id)).map(s => ({ loja_id:loja, data:hojeSaoPaulo(), produto_id:s.produto_id, quantidade:s.quantidade, atualizado_em:s.atualizado_em }));
+  if (body.length) await db('glp1_saldos_dia', { method:'POST', params:{ on_conflict:'loja_id,data,produto_id' }, prefer:'resolution=merge-duplicates,return=minimal', body });
+ } catch (e) { console.warn('Estoque do dia da Contagem GLP-1 não foi guardado:', e?.message); }
+}
+/* Situação da contagem salva × o estoque importado naquele dia. "novas" são as linhas em que o estoque do dia mudou. */
+async function compararComEstoque(loja, data, contagens){
+ let saldos = [];
+ if (contagens.length){
+  try { saldos = await rows('glp1_saldos_dia', { loja_id:`eq.${loja}`, data:`eq.${data}`, select:'produto_id,quantidade,atualizado_em' }, 500, 4); }
+  catch (e) { if (/PGRST205|42P01/.test(String(e?.message)) || /glp1_saldos_dia/.test(String(e?.message))) throw bad('Rode a SQL 079 no Supabase para atualizar a contagem com o estoque do dia.', 409); throw e; }
+ }
+ const doDia = new Map(saldos.map(s => [s.produto_id, s])), novas = [];
+ for (const c of contagens){
+  const s = doDia.get(c.produto_id);
+  if (!s || c.sistemico_em && Date.parse(c.sistemico_em) === Date.parse(s.atualizado_em)) continue;
+  const sistemico = num(s.quantidade);
+  novas.push({ ...c, sistemico, sistemico_em:s.atualizado_em, diferenca:Math.round((Number(c.fisico) - sistemico) * 1000) / 1000 });
+ }
+ return { em:saldos.map(s => s.atualizado_em).sort().pop() || null, novas, sem_estoque:contagens.filter(c => !doDia.has(c.produto_id)).length };
+}
+
 export async function glp1Usuario(req, actor, pathname, body, query){
  const loja = actor.loja_id;
  const qv = k => query?.get?.(k) ?? query?.[k];
@@ -37,12 +62,13 @@ export async function glp1Usuario(req, actor, pathname, body, query){
     rows('glp1_contagens', { loja_id:`eq.${loja}`, data:`eq.${data}`, select:'produto_id,sistemico,sistemico_em,fisico,diferenca,salvo_em,usuarios(nome)' }, 500, 2),
     db('glp1_contagens', { params:{ loja_id:`eq.${loja}`, select:'data,diferenca', order:'data.desc', limit:'3000' } })
    ]);
+   const est = await compararComEstoque(loja, data, contagens).catch(e => { console.warn('Estoque do dia indisponível:', e?.message); return null; });
    const resumo = new Map();
    for (const c of dias || []){
     const r = resumo.get(c.data) || { data:c.data, itens:0, divergentes:0 };
     r.itens++; if (Number(c.diferenca) !== 0) r.divergentes++; resumo.set(c.data, r);
    }
-   return { sucesso:true, data, hoje, itens, contagens:contagens.map(c => ({ ...c, usuario:c.usuarios?.nome || '' })),
+   return { sucesso:true, data, hoje, estoque:est && { em:est.em, pendentes:est.novas.length, sem_estoque:est.sem_estoque }, itens, contagens:contagens.map(c => ({ ...c, usuario:c.usuarios?.nome || '' })),
     dias:[...resumo.values()].slice(0, 60), pode_editar:actor.perfil === 'admin' };
   }
 
@@ -91,6 +117,20 @@ export async function glp1Usuario(req, actor, pathname, body, query){
    await db('glp1_itens', { method:'PATCH', params:{ id:`eq.${id}`, loja_id:`eq.${loja}` }, body:{ ativo:false }, prefer:'return=minimal' });
    await audit(actor, 'glp1_item_remover', { id });
    return { sucesso:true };
+  }
+
+  // V178: a contagem já salva (de hoje ou de outro dia) passa a usar o estoque importado naquele dia. O físico não muda.
+  if (pathname === '/romaneios/glp1/atualizar-estoque' && req.method === 'POST'){
+   const hoje = hojeSaoPaulo(), data = norm(body.data) || hoje;
+   if (!dataValida(data) || data > hoje) throw bad('Data inválida.', 422);
+   const contagens = await rows('glp1_contagens', { loja_id:`eq.${loja}`, data:`eq.${data}`, select:'loja_id,data,produto_id,sistemico,sistemico_em,fisico,diferenca,usuario_id,salvo_em' }, 500, 2);
+   if (!contagens.length) throw bad('Não há contagem salva neste dia.', 404);
+   const est = await compararComEstoque(loja, data, contagens);
+   if (est.novas.length){
+    await db('glp1_contagens', { method:'POST', params:{ on_conflict:'loja_id,data,produto_id' }, prefer:'resolution=merge-duplicates,return=minimal', body:est.novas });
+    await audit(actor, 'glp1_contagem_atualizar_estoque', { data, itens:est.novas.length, estoque_em:est.em });
+   }
+   return { sucesso:true, atualizados:est.novas.length, estoque_em:est.em, sem_estoque:est.sem_estoque };
   }
 
   if (pathname === '/romaneios/glp1/contagem' && req.method === 'POST'){

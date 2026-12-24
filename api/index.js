@@ -6,6 +6,7 @@ import { elegivelTentativaVenda } from '../public/assets/tentativa.js';
 import { chaveSecao, secaoPadraoIgnorada, secaoNaoVisivel } from './secoes.js';
 import { ordenarSugestoesQueima } from './sugestoes-queima.js';
 import { romaneiosUsuario } from './_lib/romaneios.js'; // em _lib: arquivo em api/ com nome de rota vira função própria no Vercel (V102)
+import { guardarEstoqueGlp1 } from './_lib/glp1.js';   // V178
 
 import { urlBase, secret, bad, norm, json, db, rows, one, parametrosPaginacaoCompleta, requestBody } from './_lib/supabase.js';
 import { normalizarNome, eanValido, dataValida, hojeSaoPaulo, limiteMinimoQueima, prazoInsuficienteParaQueima, validadeVencidaParaQueima, validarRegistroQueima, validarPrazoQueima, matriculaNormalizada } from './_lib/regras.js';
@@ -664,6 +665,7 @@ async function importarSaldos(loja,lista,actor,limite=300){
   const ids=new Map(existentes.map(p=>[p.ean,p.id]));
   const saldos=itens.filter(x=>ids.has(x.ean)).map(x=>({loja_id:loja,produto_id:ids.get(x.ean),quantidade:x.quantidade,origem:'procfit',atualizado_em:new Date().toISOString()}));
   await db('estoque_saldos',{method:'POST',params:{on_conflict:'loja_id,produto_id'},body:saldos,prefer:'resolution=merge-duplicates,return=minimal'});
+  await guardarEstoqueGlp1(loja,saldos);
   await audit(actor,'importar_estoque',{quantidade:saldos.length,recuperados,duplicados,ignorados:body.itens.length-saldos.length});
   return {sucesso:true,importados:saldos.length,recuperados,duplicados,ignorados,ignoradosTotal:body.itens.length-saldos.length};
 }

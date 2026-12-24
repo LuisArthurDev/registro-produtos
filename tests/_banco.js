@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import handler from '../api/index.js';
 export const TOKEN = '7'.repeat(64), ADM = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
-const lista = s => s.slice(s.indexOf('(') + 1, -1).split(',');
+const lista = s => s.slice(s.indexOf('(') + 1, -1).split(',').map(x => x.replace(/^"|"$/g, ''));
 function passa(v, f){
  const t = v === null || v === undefined ? null : String(v);
  if (f === 'is.null') return t === null;
@@ -31,7 +31,9 @@ export function banco({ perfil = 'admin', tabelas = {}, rpc = {} } = {}){
   if (metodo === 'POST'){
    const novas = [].concat(body).map(l => ({ id:randomUUID(), criado_em:agora(), limpo_em:null, ...l }));
    if (nome === 'romaneio_itens' && novas.some(n => t.some(l => l.conferencia_id === n.conferencia_id && l.seq === n.seq))) return resp({ code:'23505', message:'duplicado' }, 409);
-   t.push(...novas); return resp(novas, 201);
+   const chaves = u.searchParams.get('on_conflict')?.split(','), junta = /merge-duplicates/.test(new Headers(opts.headers).get('prefer') || '');
+   for (const n of novas) { const ja = chaves && junta && t.find(l => chaves.every(k => l[k] === n[k])); if (ja) Object.assign(ja, n, { id:ja.id }); else t.push(n); }
+   return resp(novas, 201);
   }
   if (metodo === 'PATCH'){ achadas.forEach(l => Object.assign(l, body)); return resp(achadas); }
   const [campo, sentido] = (u.searchParams.get('order') || '').split(',')[0].split('.');
@@ -42,7 +44,7 @@ export function banco({ perfil = 'admin', tabelas = {}, rpc = {} } = {}){
  return { dados,
   async call(rota, method = 'GET', body = {}){
    const res = { statusCode:0, setHeader(){}, end(s){ this.data = s ? JSON.parse(s) : null; } };
-   await handler({ url:'/api/index.js?route=' + rota, method, headers:{ host:'mock.test', authorization:'Bearer ' + TOKEN }, body }, res);
+   await handler({ url:(rota.includes('glp1') ? '/api/' : '/api/index.js?route=') + rota, method, headers:{ host:'mock.test', authorization:'Bearer ' + TOKEN }, body }, res);
    return res;
   },
   close(){ globalThis.fetch = antes;

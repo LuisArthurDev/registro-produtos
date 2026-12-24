@@ -1,7 +1,12 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V177** (dezembro/2026).
+Versão atual: **V178** (dezembro/2026).
+
+**V178 — Contagem GLP-1: digitação guardada e estoque do dia.**
+
+- O que é digitado fica guardado no aparelho (por loja, pessoa e dia) até salvar, mesmo atualizando a tela.
+- **Atualizar com o estoque**: a contagem já salva passa a usar o último saldo importado naquele dia; o físico não muda. Vale também para dias anteriores (SQL 079).
 
 **V177 — Painel inteiro sem recarregar a lista depois de cada alteração.**
 
