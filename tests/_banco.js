@@ -36,6 +36,7 @@ export function banco({ perfil = 'admin', tabelas = {}, rpc = {} } = {}){
    return resp(novas, 201);
   }
   if (metodo === 'PATCH'){ achadas.forEach(l => Object.assign(l, body)); return resp(achadas); }
+  if (metodo === 'DELETE'){ for (const l of achadas){ const i = t.indexOf(l); if (i >= 0) t.splice(i, 1); } return resp(achadas); }
   const [campo, sentido] = (u.searchParams.get('order') || '').split(',')[0].split('.');
   if (campo) achadas = achadas.slice().sort((a, b) => (a[campo] < b[campo] ? -1 : a[campo] > b[campo] ? 1 : 0) * (sentido === 'desc' ? -1 : 1));
   const [de, ate] = /^(\d+)-(\d+)$/.exec(new Headers(opts.headers).get('range') || '')?.slice(1).map(Number) || [Number(u.searchParams.get('offset') || 0), Infinity];

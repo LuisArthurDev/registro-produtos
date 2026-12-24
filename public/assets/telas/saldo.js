@@ -83,7 +83,7 @@ async function saldo(){
  const enviarLotes=async(itens,amostras)=>{
   const LOTE=300,loja=state.user.perfil==='geral'?{loja:state.loja}:{};
   const lotes=[];for(let i=0;i<itens.length;i+=LOTE)lotes.push(itens.slice(i,i+LOTE));
-  const total={importados:0,recuperados:0,duplicados:0,ignoradosTotal:0},ignorados=[...amostras];
+  const total={importados:0,recuperados:0,duplicados:0,ignoradosTotal:0,tiradosDoMapa:0},ignorados=[...amostras];
   let feitos=0,prox=0,erro=null;
   const anel=$('#progresso-anel'),pct=$('#progresso-pct'),txt=$('#progresso-texto');
   const pinta=()=>{const p=itens.length?Math.min(100,Math.round(feitos/itens.length*100)):100;anel.style.setProperty('--p',p);pct.textContent=p+'%';txt.textContent=`${num(feitos)} de ${num(itens.length)} produtos`;};
@@ -107,8 +107,9 @@ async function saldo(){
   progress.textContent=['Importação concluída.',`Saldos gravados: ${num(total.importados)}`,...linhasDoResumo(resumo),
    total.recuperados?`EANs recuperados pelo código interno: ${num(total.recuperados)}`:'',total.duplicados?`EANs repetidos: ${num(total.duplicados)}`:'',
    total.ignoradosTotal?`Recusados pelo servidor ou repetidos: ${num(total.ignoradosTotal)}`:'',
+   total.tiradosDoMapa?`Itens tirados do mapa por estoque zerado: ${num(total.tiradosDoMapa)} (confira em "Itens tirados do mapa")`:'',
    ...(ignorados.length?['','Exemplos do que ficou de fora:',...ignorados.slice(0,12).map(x=>`· ${x.codigo_interno||'sem código'} / ${x.ean||'sem EAN'}: ${x.motivo}`)]:[])].filter((x,i,v)=>x||v[i+1]?.startsWith('Exemplos')).join('\n');
-  toast(`${num(total.importados)} saldos gravados.${resumo.negativos?` ${num(resumo.negativos)} com estoque negativo.`:''}`,false);
+  toast(`${num(total.importados)} saldos gravados.${resumo.negativos?` ${num(resumo.negativos)} com estoque negativo.`:''}${total.tiradosDoMapa?` ${num(total.tiradosDoMapa)} tirado(s) do mapa por estoque zerado.`:''}`,false);
   try{registros=await carregarTodasPaginas(request,urlWithLoja('/estoque'));if(document.contains(progress)){render();avisar();}}
   catch(e){toast('Saldos gravados, mas a lista não atualizou: '+e.message,true);}
   return true;

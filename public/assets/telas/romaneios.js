@@ -240,6 +240,9 @@ export function telaRomaneios(ctx) {
    const r = await request('/romaneios/finalizar',{method:'POST',body:{conferencia_id:c.id}});
    selId = null; chaveForm = null;
    baixarTxt(c.romaneio, r.itens);
+   // V185: a finalização abate o mapa de validade (EAN + lote + validade).
+   if (r.mapa?.erro) toast(`TXT gerado, mas a baixa no mapa falhou: ${r.mapa.erro}`, true);
+   else if (r.mapa && (r.mapa.unidades || r.mapa.retirados)) toast(`Mapa atualizado: ${r.mapa.unidades} unidade(s) abatida(s), ${r.mapa.retirados} linha(s) retirada(s).`);
   } catch (err) { avisar(err.message); toast(err.message, true); }
   finally { botao.disabled = false; }
   await carregar();
