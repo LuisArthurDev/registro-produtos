@@ -44,8 +44,14 @@ export function telaGlp1(ctx) {
     ${hoje && dados.itens.length ? `<div class="form-actions" style="flex-wrap:wrap"><span class="footer-hint" id="glp1-resumo" style="flex:1 1 100%"></span><button type="button" class="btn-outline" id="glp1-descartar" data-icon-keep-label hidden>Descartar digitação</button><button type="button" class="primary" id="glp1-salvar">Salvar contagem de hoje</button></div>` : ''}
    </section>
    ${dados.pode_editar ? `<section class="card card-pad" style="margin-top:18px"><h2>Itens da contagem</h2>
-    <p class="footer-hint">${dados.itens.length} produto(s) na contagem, em ordem de código.</p>
-    <div class="form-actions"><button type="button" class="btn-outline" id="glp1-abrir-incluir">Incluir produtos</button></div></section>
+    <p class="footer-hint">${dados.itens.length} produto(s) na contagem. Use "Organizar ordem" para deixá-los na sequência da sua contagem.</p>
+    <div class="form-actions">${dados.itens.length > 1 ? '<button type="button" class="btn-outline" id="glp1-abrir-ordem" data-icon-keep-label>Organizar ordem</button>' : ''}<button type="button" class="btn-outline" id="glp1-abrir-incluir">Incluir produtos</button></div></section>
+    <dialog id="glp1-ordem-dialog" class="dialog dialog-wide"><div class="dialog-inner">
+     <h3>Organizar a ordem da contagem</h3>
+     <p class="footer-hint">Arraste pelo ⠿ ou use as setas ▲ ▼. A ordem vale para todos que contam nesta loja.</p>
+     <ul id="glp1-ordem-lista" class="ordem-lista"></ul>
+     <div class="form-actions"><button type="button" class="btn-outline" id="glp1-ordem-cancelar">Cancelar</button><button type="button" class="primary" id="glp1-ordem-salvar">Salvar ordem</button></div>
+    </div></dialog>
     <dialog id="glp1-incluir-dialog" class="dialog dialog-wide"><div class="dialog-inner">
      <h3>Incluir produtos na contagem</h3>
      <p class="footer-hint">Procure por nome, ou cole vários códigos/EANs separados por vírgula ou espaço (ex.: 71039, 71040, 92780). Eles aparecem abaixo para incluir um a um ou todos de uma vez.</p>
@@ -93,6 +99,36 @@ export function telaGlp1(ctx) {
    if (!await confirmDialog('Tirar da contagem', 'Tirar este produto da Contagem GLP-1? As contagens já salvas continuam no histórico.')) return;
    try { await request('/romaneios/glp1/itens/remover', { method:'POST', body:{ id:b.dataset.id } }); toast('Produto retirado da contagem.'); dados.itens = dados.itens.filter(i => String(i.id) !== b.dataset.id); desenhar(); } catch (err) { toast(err.message, true); }
   });
+  if ($('#glp1-abrir-ordem')) {
+   const dlg = $('#glp1-ordem-dialog');
+   let ordem = [], arrast = null;
+   const pinta = () => {
+    $('#glp1-ordem-lista').innerHTML = ordem.map((pid, n) => {
+     const it = dados.itens.find(i => i.produto_id === pid) || {};
+     return `<li class="ordem-item" draggable="true" data-id="${H(pid)}"><span class="ordem-handle" aria-hidden="true">⠿</span><span class="ordem-texto"><strong>${H(it.codigo_interno || '')}</strong> ${H(it.descricao || it.ean || '')}</span><span class="ordem-botoes"><button type="button" class="btn-outline ordem-subir" data-no-action-icon data-n="${n}" aria-label="Subir" title="Subir" ${n === 0 ? 'disabled' : ''}>▲</button><button type="button" class="btn-outline ordem-descer" data-no-action-icon data-n="${n}" aria-label="Descer" title="Descer" ${n === ordem.length - 1 ? 'disabled' : ''}>▼</button></span></li>`;
+    }).join('');
+    const mover = (de, para) => { if (para < 0 || para >= ordem.length) return; const [x] = ordem.splice(de, 1); ordem.splice(para, 0, x); pinta(); };
+    $('#glp1-ordem-lista').querySelectorAll('.ordem-subir').forEach(b => b.onclick = () => mover(+b.dataset.n, +b.dataset.n - 1));
+    $('#glp1-ordem-lista').querySelectorAll('.ordem-descer').forEach(b => b.onclick = () => mover(+b.dataset.n, +b.dataset.n + 1));
+    $('#glp1-ordem-lista').querySelectorAll('.ordem-item').forEach(li => {
+     li.ondragstart = () => { arrast = li.dataset.id; li.classList.add('arrastando'); };
+     li.ondragend = () => li.classList.remove('arrastando');
+     li.ondragover = e => e.preventDefault();
+     li.ondrop = e => { e.preventDefault(); const alvo = li.dataset.id; if (!arrast || arrast === alvo) return; const de = ordem.indexOf(arrast), para = ordem.indexOf(alvo); if (de < 0 || para < 0) return; ordem.splice(de, 1); ordem.splice(para, 0, arrast); pinta(); };
+    });
+   };
+   $('#glp1-abrir-ordem').onclick = () => { ordem = dados.itens.map(i => i.produto_id); pinta(); dlg.showModal(); };
+   $('#glp1-ordem-cancelar').onclick = () => dlg.close();
+   $('#glp1-ordem-salvar').onclick = async () => {
+    const b = $('#glp1-ordem-salvar'); b.disabled = true;
+    try {
+     await request('/romaneios/glp1/itens/ordem', { method:'POST', body:{ produto_ids:ordem } });
+     const pos = new Map(ordem.map((id, n) => [id, n]));
+     dados.itens.sort((x, y) => (pos.get(x.produto_id) ?? Infinity) - (pos.get(y.produto_id) ?? Infinity));
+     dlg.close(); toast('Ordem salva.'); desenhar();
+    } catch (err) { toast(err.message, true); b.disabled = false; }
+   };
+  }
   if ($('#glp1-abrir-incluir')) {
    const dlg = $('#glp1-incluir-dialog');
    let mudou = false;

@@ -1,7 +1,12 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V180** (dezembro/2026).
+Versão atual: **V181** (dezembro/2026).
+
+**V181 — Contagem GLP-1: organizar a ordem dos itens.**
+
+- Botão **Organizar ordem** (admin) para colocar os produtos na sequência da contagem, arrastando ou pelas setas ▲ ▼. A ordem fica salva e vale para todos que contam na loja (SQL 080).
+- A lista continua numa tela só, sem paginação.
 
 **V180 — Atualizar Estoque: importação em janela, progresso e produtos que faltavam.**
 
