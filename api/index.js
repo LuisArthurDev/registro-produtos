@@ -264,6 +264,33 @@ async function produtos(req,actor,pathname,body,query){
 }
 async function mapas(req,actor,pathname,body,query){
   const loja=actorLoja(actor,body.loja||query.get('loja'));
+  // V185: itens que saíram do mapa pela importação de estoque zerado — conferir, devolver ao mapa ou apagar do sistema.
+  // Fica antes do GET genérico do mapa (que responde a qualquer GET e retornaria antes daqui).
+  if(pathname==='/mapas/retirados-estoque'&&req.method==='GET'){
+    if(actor.perfil!=='admin')throw bad('Somente o Administrador de Loja pode ver os itens tirados do mapa.',403);
+    const bruto=await rows('mapa_lancamentos',{loja_id:`eq.${loja}`,excluido_em:'not.is.null',motivo_exclusao:'eq.estoque_zerado',
+      select:'*,produtos(codigo_interno,descricao,secao,grupo)',order:'excluido_em.desc,id.asc'},800,20);
+    const registros=(bruto||[]).map(r=>({id:r.id,ean:r.ean,lote:r.lote,validade:r.validade,quantidade:r.quantidade,mapa_nome:r.mapa_nome,tipo_mapa:r.tipo_mapa,excluido_em:r.excluido_em,
+      codigoInterno:r.produtos?.codigo_interno||'',descricao:r.produtos?.descricao||'',secao:r.produtos?.secao||''}));
+    return {sucesso:true,registros};
+  }
+  if(pathname==='/mapas/retirados-estoque/voltar'&&req.method==='POST'){
+    if(actor.perfil!=='admin')throw bad('Somente o Administrador de Loja pode devolver itens ao mapa.',403);
+    const id=norm(body.id),item=await one('mapa_lancamentos',{id:`eq.${id}`,loja_id:`eq.${loja}`,motivo_exclusao:'eq.estoque_zerado',select:'id,ean,lote,validade,quantidade,mapa_nome'});
+    if(!item)throw bad('Item não encontrado entre os tirados por estoque zerado.',404);
+    await db('mapa_lancamentos',{method:'PATCH',params:{id:`eq.${id}`,loja_id:`eq.${loja}`,motivo_exclusao:'eq.estoque_zerado'},
+      body:{excluido_em:null,excluido_por:null,motivo_exclusao:null,retirada_loja_em:null,retirada_loja_por:null,atualizado_em:new Date().toISOString()},prefer:'return=minimal'});
+    await audit(actor,'mapa_estoque_zerado_voltar',{id,ean:item.ean,lote:item.lote,validade:item.validade,mapa:item.mapa_nome});
+    return {sucesso:true};
+  }
+  if(pathname==='/mapas/retirados-estoque/apagar'&&req.method==='POST'){
+    if(actor.perfil!=='admin')throw bad('Somente o Administrador de Loja pode apagar itens do sistema.',403);
+    const id=norm(body.id),item=await one('mapa_lancamentos',{id:`eq.${id}`,loja_id:`eq.${loja}`,motivo_exclusao:'eq.estoque_zerado',select:'id,ean,lote,validade,quantidade,mapa_nome'});
+    if(!item)throw bad('Item não encontrado entre os tirados por estoque zerado.',404);
+    await db('mapa_lancamentos',{method:'DELETE',params:{id:`eq.${id}`,loja_id:`eq.${loja}`,motivo_exclusao:'eq.estoque_zerado'},prefer:'return=minimal'});
+    await audit(actor,'mapa_estoque_zerado_apagar',{id,ean:item.ean,lote:item.lote,validade:item.validade,quantidade:item.quantidade,mapa:item.mapa_nome});
+    return {sucesso:true};
+  }
   if(req.method==='GET'){
     const nome=norm(query.get('mapa'));
     if(nome)podeMapa(actor,nome);
@@ -667,8 +694,33 @@ async function importarSaldos(loja,lista,actor,limite=300){
   const saldos=itens.filter(x=>ids.has(x.ean)).map(x=>({loja_id:loja,produto_id:ids.get(x.ean),quantidade:x.quantidade,origem:'procfit',atualizado_em:new Date().toISOString()}));
   await db('estoque_saldos',{method:'POST',params:{on_conflict:'loja_id,produto_id'},body:saldos,prefer:'resolution=merge-duplicates,return=minimal'});
   await guardarEstoqueGlp1(loja,saldos);
-  await audit(actor,'importar_estoque',{quantidade:saldos.length,recuperados,duplicados,ignorados:body.itens.length-saldos.length});
-  return {sucesso:true,importados:saldos.length,recuperados,duplicados,ignorados,ignoradosTotal:body.itens.length-saldos.length};
+  // V185: produto que ficou com saldo zerado sai do mapa de validade (todos os tipos), mas fica recuperável em
+  // "Itens tirados do mapa" (motivo_exclusao='estoque_zerado') para a loja conferir antes de apagar de vez.
+  const tiradosDoMapa=await tirarDoMapaPorEstoqueZerado(loja,actor,saldos,itens);
+  await audit(actor,'importar_estoque',{quantidade:saldos.length,recuperados,duplicados,ignorados:body.itens.length-saldos.length,tiradosDoMapa});
+  return {sucesso:true,importados:saldos.length,recuperados,duplicados,ignorados,ignoradosTotal:body.itens.length-saldos.length,tiradosDoMapa};
+}
+/* V185: tira do mapa de validade (todos os tipos) as linhas ativas dos produtos que ficaram com saldo zerado.
+ * Soft-delete recuperável (motivo_exclusao='estoque_zerado'): a loja confere em "Itens tirados do mapa" e depois apaga. */
+async function tirarDoMapaPorEstoqueZerado(loja,actor,saldos,itens){
+  const ids=[...new Set(saldos.filter(s=>Number(s.quantidade)===0).map(s=>s.produto_id).filter(Boolean))];
+  const eans=[...new Set(itens.filter(x=>Number(x.quantidade)===0).map(x=>x.ean).filter(eanValido))];
+  if(!ids.length&&!eans.length)return 0;
+  const quando=new Date().toISOString();
+  let tirados=0;
+  const marcar=async(campo,valores,citar)=>{
+    for(let i=0;i<valores.length;i+=100){
+      const lista=valores.slice(i,i+100).map(v=>citar?'"'+v+'"':v).join(',');
+      const r=await db('mapa_lancamentos',{method:'PATCH',
+        params:{loja_id:`eq.${loja}`,[campo]:`in.(${lista})`,excluido_em:'is.null'},
+        body:{excluido_em:quando,excluido_por:actor.id,motivo_exclusao:'estoque_zerado',atualizado_em:quando},
+        prefer:'return=representation'});
+      tirados+=Array.isArray(r)?r.length:0;
+    }
+  };
+  if(ids.length)await marcar('produto_id',ids,false);   // primeiro por produto_id
+  if(eans.length)await marcar('ean',eans,true);          // depois por EAN (pega linhas antigas sem produto_id)
+  return tirados;
 }
 async function staff(req,actor,body,query){
   admin(actor);const loja=actor.perfil==='geral'?norm(body.loja||query.get('loja')):actor.loja_id;

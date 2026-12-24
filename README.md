@@ -1,7 +1,12 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V184** (dezembro/2026).
+Versão atual: **V185** (dezembro/2026).
+
+**V185 — Saídas automáticas do mapa (Retiradas e Estoque zerado).**
+
+- Retiradas: ao finalizar um romaneio e gerar o TXT, cada item com lote e validade abate a quantidade no mapa de validade, casando por EAN + lote + validade (vencido ou não). A linha que zera sai do mapa como retirada; a baixa é feita uma única vez por conferência.
+- Atualizar Estoque: produto que fica com saldo zerado na importação do Procfit sai de todos os mapas e vai para a tela "Itens tirados do mapa" (menu Operação), onde o Administrador de Loja confere e então devolve ao mapa ou apaga do sistema. Migração `081` adiciona `motivo_exclusao` ao mapa e `mapa_baixado_em` à conferência.
 
 **V184 — Aviso de 8h: só retirar e vencidos.**
 

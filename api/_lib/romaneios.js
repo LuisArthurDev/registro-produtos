@@ -1,6 +1,8 @@
 /* Retiradas (V172): importar romaneios com a lista de produtos, bipar os itens e finalizar no próprio site.
  * Não depende de nenhum programa no PC: a comparação com a lista é feita aqui e o TXT sai da tela.
- * Nenhuma rota daqui altera mapas, Queima, estoque ou saldo. */
+ * V185: ao finalizar, os itens com lote e validade abatem a quantidade do mapa de validade
+ * (casando por EAN + lote + validade); linha que zera sai do mapa como retirada. É a única baixa de mapa
+ * feita aqui, uma vez por conferência (mapa_baixado_em). Nada mais daqui altera Queima, estoque ou saldo. */
 import { bad, norm, db, rows, one } from './supabase.js';
 import { eanValido, dataValida } from './regras.js';
 import { audit } from './acesso.js';
@@ -207,6 +209,87 @@ export function diferencas(importado, itens){
  return [...m.values()].filter(x => x.qtde !== x.conf);
 }
 
+/** V185: EAN único de um item bipado, para casar com o mapa. Prioriza o EAN bipado; senão o único do cadastro.
+ *  Sem EAN ou com código interno ambíguo (mais de um EAN no cadastro) devolve null: não abate, para não errar o lote. */
+export function eanDoItemRetirada(item, eanPorInterno){
+ const cod = norm(item?.codigo);
+ if (eanValido(cod)) return cod;
+ const set = eanPorInterno.get(codigoInterno(item?.codigo_interno));
+ return set && set.size === 1 ? [...set][0] : null;
+}
+
+/** V185: soma a quantidade a abater por EAN + lote + validade, só dos itens que têm lote e validade. */
+export function planejarBaixaMapa(itens, eanPorInterno){
+ const pedido = new Map(), semEan = [];
+ for (const i of itens || []){
+  const lote = norm(i?.lote), validade = norm(i?.validade).slice(0, 10), qtd = Number(i?.quantidade) || 0;
+  if (!lote || !validade || qtd <= 0) continue;
+  const ean = eanDoItemRetirada(i, eanPorInterno);
+  if (!ean){ semEan.push({ codigo_interno:codigoInterno(i?.codigo_interno), lote, validade, quantidade:qtd }); continue; }
+  const chave = `${ean}\t${lote.toUpperCase()}\t${validade}`, ja = pedido.get(chave);
+  if (ja) ja.quantidade += qtd; else pedido.set(chave, { ean, lote, validade, quantidade:qtd });
+ }
+ return { pedido:[...pedido.values()], semEan };
+}
+
+/** V185: distribui a baixa entre as linhas ativas do mapa (as de menor saldo primeiro). */
+export function distribuirBaixaMapa(linhas, quantidade){
+ const ordenadas = [...linhas].sort((a, b) => (Number(a.quantidade) || 0) - (Number(b.quantidade) || 0) || String(a.id).localeCompare(String(b.id)));
+ const updates = []; let resta = quantidade, unidades = 0;
+ for (const l of ordenadas){
+  if (resta <= 0) break;
+  const atual = Number(l.quantidade) || 0;
+  if (atual <= 0) continue;
+  const tira = Math.min(atual, resta); resta -= tira; unidades += tira;
+  const novo = atual - tira;
+  updates.push({ id:l.id, quantidade:novo, remover:novo <= 0 });
+ }
+ return { updates, unidades, resta };
+}
+
+/** V185: abate do mapa de validade os itens retirados, uma única vez por conferência. */
+async function baixarMapaRetirada(loja, c, itens, actor){
+ if (c?.mapa_baixado_em) return { jaFeito:true, retirados:0, abatidos:0, unidades:0 };
+ const comLoteValidade = (itens || []).filter(i => norm(i.lote) && norm(i.validade) && (Number(i.quantidade) || 0) > 0);
+ const internos = [...new Set(comLoteValidade.map(i => codigoInterno(i.codigo_interno)).filter(Boolean))];
+ const variantes = [...new Set(internos.flatMap(comZeros))];
+ const eanPorInterno = new Map();
+ for (let i = 0; i < variantes.length; i += 65){
+  const achados = await rows('produtos', { codigo_interno:`in.(${variantes.slice(i, i + 65).join(',')})`, select:'ean,codigo_interno' }, 300, 5);
+  for (const p of achados || []){
+   const k = codigoInterno(p.codigo_interno), e = norm(p.ean);
+   if (!k || !eanValido(e)) continue;
+   if (!eanPorInterno.has(k)) eanPorInterno.set(k, new Set());
+   eanPorInterno.get(k).add(e);
+  }
+ }
+ const { pedido } = planejarBaixaMapa(comLoteValidade, eanPorInterno);
+ const quando = agora();
+ let abatidos = 0, retirados = 0, unidades = 0;
+ for (const p of pedido){
+  const ativas = await rows('mapa_lancamentos', { loja_id:`eq.${loja}`, ean:`eq.${p.ean}`, validade:`eq.${p.validade}`,
+   excluido_em:'is.null', select:'id,lote,quantidade' }, 200, 3);
+  const doLote = (ativas || []).filter(l => norm(l.lote).toUpperCase() === p.lote.toUpperCase() && (Number(l.quantidade) || 0) > 0);
+  if (!doLote.length) continue;
+  const { updates, unidades:u } = distribuirBaixaMapa(doLote, p.quantidade);
+  unidades += u;
+  for (const up of updates){
+   const base = { method:'PATCH', prefer:'return=minimal', params:{ id:`eq.${up.id}`, loja_id:`eq.${loja}`, excluido_em:'is.null' } };
+   if (up.remover){
+    await db('mapa_lancamentos', { ...base, body:{ quantidade:0, excluido_em:quando, excluido_por:actor.id,
+     retirada_loja_em:quando, retirada_loja_por:actor.id, motivo_exclusao:'retirada_romaneio', atualizado_em:quando } });
+    retirados++;
+   } else {
+    await db('mapa_lancamentos', { ...base, body:{ quantidade:up.quantidade, atualizado_em:quando } });
+   }
+   abatidos++;
+  }
+ }
+ await db('romaneio_conferencias', { method:'PATCH', params:{ id:`eq.${c.id}`, loja_id:`eq.${loja}` }, body:{ mapa_baixado_em:quando }, prefer:'return=minimal' });
+ if (abatidos) await audit(actor, 'romaneio_baixar_mapa', { romaneio:c.romaneio, abatidos, retirados, unidades });
+ return { retirados, abatidos, unidades };
+}
+
 export async function romaneiosUsuario(req, actor, pathname, body, query){
  if (!['admin','gerente'].includes(actor.perfil) || !actor.loja_id) throw bad('Retiradas: acesso do conferente ou do gerente da loja.', 403);   // V166: gerente também
  const loja = actor.loja_id, qv = k => query?.get?.(k) ?? query?.[k];
@@ -288,7 +371,11 @@ export async function romaneiosUsuario(req, actor, pathname, body, query){
   const r = await mudar(loja, c.id, ABERTAS, { situacao:difs.length ? 'divergencia' : 'finalizada', esperado:difs.length ? difs : null,
    esperado_em:quando, finalizado_em:quando, mensagem:null });
   await audit(actor, 'romaneio_finalizar', { romaneio:c.romaneio, itens:itens.length, divergencias:difs.length });
-  return { sucesso:true, conferencia:{ id:r.id, romaneio:r.romaneio, situacao:r.situacao }, diferencas:difs, itens };
+  // V185: abate do mapa de validade os itens com lote e validade. Não falha o fim do romaneio se a baixa der erro.
+  let mapa = null;
+  try { mapa = await baixarMapaRetirada(loja, c, itens, actor); }
+  catch (e) { mapa = { erro:String(e?.message || e).slice(0, 160) }; }
+  return { sucesso:true, conferencia:{ id:r.id, romaneio:r.romaneio, situacao:r.situacao }, diferencas:difs, itens, mapa };
  }
 
  // Corrigir um romaneio finalizado (faltou bipar, lote errado): volta para a conferência com os itens dele.
