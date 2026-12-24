@@ -12,16 +12,21 @@ const semSql = e => /glp1_/.test(String(e?.message || '')) ? bad('Rode a SQL 074
 const soAdmin = actor => { if (actor.perfil !== 'admin') throw bad('Só o administrador da loja altera a lista da Contagem GLP-1.', 403); };
 
 async function itensDaLoja(loja){
- const itens = await rows('glp1_itens', { loja_id:`eq.${loja}`, ativo:'is.true', select:'id,produto_id,criado_em,produtos(ean,codigo_interno,descricao)' }, 500, 2);
+ const base = { loja_id:`eq.${loja}`, ativo:'is.true' };
+ // V181: ordena pela ordem manual (coluna "ordem", SQL 080). Enquanto a SQL não roda, segue por código.
+ let itens;
+ try { itens = await rows('glp1_itens', { ...base, select:'id,produto_id,ordem,criado_em,produtos(ean,codigo_interno,descricao)' }, 500, 2); }
+ catch (e) { if (/ordem/i.test(String(e?.message)) || e?.upstreamCode === '42703' || e?.upstreamCode === 'PGRST204') itens = await rows('glp1_itens', { ...base, select:'id,produto_id,criado_em,produtos(ean,codigo_interno,descricao)' }, 500, 2); else throw e; }
  if (!itens.length) return [];
  const ids = itens.map(i => i.produto_id);
  const saldos = await db('estoque_saldos', { params:{ loja_id:`eq.${loja}`, produto_id:`in.(${ids.join(',')})`, select:'produto_id,quantidade,atualizado_em' } }) || [];
  const porProduto = new Map(saldos.map(s => [s.produto_id, s]));
+ const ordemDe = i => i.ordem === null || i.ordem === undefined ? Infinity : Number(i.ordem);
  return itens.map(i => ({
-  id:i.id, produto_id:i.produto_id, ean:i.produtos?.ean || '', codigo_interno:i.produtos?.codigo_interno || '', descricao:i.produtos?.descricao || '',
+  id:i.id, produto_id:i.produto_id, ordem:i.ordem ?? null, ean:i.produtos?.ean || '', codigo_interno:i.produtos?.codigo_interno || '', descricao:i.produtos?.descricao || '',
   sistemico:porProduto.has(i.produto_id) ? num(porProduto.get(i.produto_id).quantidade) : null,
   sistemico_em:porProduto.get(i.produto_id)?.atualizado_em || null
- })).sort((a, b) => (Number(a.codigo_interno) || Infinity) - (Number(b.codigo_interno) || Infinity) || a.descricao.localeCompare(b.descricao, 'pt-BR'));
+ })).sort((a, b) => ordemDe(a) - ordemDe(b) || (Number(a.codigo_interno) || Infinity) - (Number(b.codigo_interno) || Infinity) || a.descricao.localeCompare(b.descricao, 'pt-BR'));
 }
 
 // V178: estoque importado em cada dia, só dos produtos da contagem (SQL 079). Falha aqui não desfaz a importação do saldo.
@@ -117,6 +122,19 @@ export async function glp1Usuario(req, actor, pathname, body, query){
    await db('glp1_itens', { method:'PATCH', params:{ id:`eq.${id}`, loja_id:`eq.${loja}` }, body:{ ativo:false }, prefer:'return=minimal' });
    await audit(actor, 'glp1_item_remover', { id });
    return { sucesso:true };
+  }
+
+  // V181: ordem manual dos itens (o administrador organiza como quer contar). Guarda a posição de cada produto.
+  if (pathname === '/romaneios/glp1/itens/ordem' && req.method === 'POST'){
+   soAdmin(actor);
+   const ids = [...new Set((Array.isArray(body.produto_ids) ? body.produto_ids : []).map(norm).filter(id => /^[0-9a-f-]{36}$/i.test(id)))];
+   if (!ids.length) throw bad('Envie a ordem dos itens.', 422);
+   if (ids.length > 1000) throw bad('Lista muito grande.', 422);
+   const atuais = new Set((await rows('glp1_itens', { loja_id:`eq.${loja}`, ativo:'is.true', select:'produto_id' }, 500, 2)).map(i => i.produto_id));
+   const corpo = ids.filter(id => atuais.has(id)).map((produto_id, n) => ({ loja_id:loja, produto_id, ordem:n }));
+   if (corpo.length) await db('glp1_itens', { method:'POST', params:{ on_conflict:'loja_id,produto_id' }, prefer:'resolution=merge-duplicates,return=minimal', body:corpo });
+   await audit(actor, 'glp1_item_ordenar', { quantos:corpo.length });
+   return { sucesso:true, ordenados:corpo.length };
   }
 
   // V178: a contagem já salva (de hoje ou de outro dia) passa a usar o estoque importado naquele dia. O físico não muda.

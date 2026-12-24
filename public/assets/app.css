@@ -1215,3 +1215,11 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 .progresso-anel strong{position:relative;font-size:32px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 .progresso-inner p{margin:0;font-size:15px}
 .progresso-aviso{color:var(--muted);font-size:12px}
+/* V181: Contagem GLP-1 — organizar a ordem dos itens (arrastar ou setas). */
+.ordem-lista{list-style:none;margin:0;padding:0;max-height:62vh;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.ordem-item{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#17263a;border:1px solid var(--line);border-radius:10px}
+.ordem-item.arrastando{opacity:.4}
+.ordem-handle{cursor:grab;color:var(--muted);font-size:18px;touch-action:none;line-height:1}
+.ordem-texto{flex:1;min-width:0;font-size:13px;overflow-wrap:anywhere}
+.ordem-botoes{display:flex;gap:6px;flex-shrink:0}
+.ordem-botoes button{min-height:40px;padding:6px 13px;font-size:15px}
