@@ -1,7 +1,13 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V179** (dezembro/2026).
+Versão atual: **V180** (dezembro/2026).
+
+**V180 — Atualizar Estoque: importação em janela, progresso e produtos que faltavam.**
+
+- Colar do Procfit e importar por arquivo ficam agora num botão **Importar do Procfit**, que abre uma janela — a tela deixa de ficar ocupada.
+- Durante a gravação a tela escurece e aparece um anel de **0% a 100%** no centro. O envio passou a ser em paralelo (mais rápido).
+- Produto cujo EAN não batia com o do Código Interno deixava de entrar; agora entra: se o EAN é novo, é **cadastrado**; se já existe, o **Código Interno é atualizado**. O mesmo Código Interno pode ter mais de um EAN.
 
 **V179 — Atualizar Estoque: colar do Procfit e estoque negativo.**
 

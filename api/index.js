@@ -622,15 +622,15 @@ async function stock(req,actor,pathname,body,query){
   admin(actor);
   return importarSaldos(loja,body.itens,actor,300);
 }
-/* Importação de saldos usada pela tela (lotes de 300). Saldo 0 é aceito: zera um produto que tinha estoque.
+/* Importação de saldos usada pela tela (lotes de 300, enviados em paralelo pela V180). Saldo 0 é aceito: zera um produto que tinha estoque.
  * V179: saldo negativo também é gravado, para a loja ver e corrigir no Procfit. */
 async function importarSaldos(loja,lista,actor,limite=300){
   const body={itens:lista};
   if(!Array.isArray(body.itens)||body.itens.length>limite)throw bad(`Envie até ${limite} linhas por lote.`);
   const codigos=[...new Set(body.itens.map(x=>norm(x.codigo_interno)).filter(x=>/^\d{1,40}$/.test(x)))];
   const catalogo=new Map();
-  for(let i=0;i<codigos.length;i+=65){
-    const encontrados=await rows('produtos',{codigo_interno:`in.(${codigos.slice(i,i+65).join(',')})`,select:'ean,codigo_interno,descricao,secao,grupo'},250,6);
+  for(let i=0;i<codigos.length;i+=150){
+    const encontrados=await rows('produtos',{codigo_interno:`in.(${codigos.slice(i,i+150).join(',')})`,select:'ean,codigo_interno,descricao,secao,grupo'},250,6);
     for(const p of encontrados){
       const codigo=norm(p.codigo_interno);
       if(!catalogo.has(codigo))catalogo.set(codigo,p);
@@ -645,10 +645,9 @@ async function importarSaldos(loja,lista,actor,limite=300){
     if(existente&&(!eanValido(ean)|| (ean!==existente.ean&&existente.ean.endsWith(ean)&&/^0+$/.test(existente.ean.slice(0,-ean.length))))) {
       ean=existente.ean;recuperados++;
     }
-    if(existente&&eanValido(ean)&&ean!==existente.ean){
-      if(ignorados.length<30)ignorados.push({linha:i+1,ean,codigo_interno:codigo,motivo:'EAN não coincide com Código Interno'});
-      continue;
-    }
+    // V180: o mesmo Código Interno pode ter outro EAN no Procfit (reembalagem) ou ser produto novo.
+    // Com EAN válido, grava mesmo que não bata com o cadastro: o upsert por EAN cadastra o novo
+    // ou, se o EAN já existir, atualiza o Código Interno dele. Antes essas linhas eram descartadas.
     if(!eanValido(ean)||!Number.isFinite(qtd)){
       if(ignorados.length<30)ignorados.push({linha:i+1,ean:norm(x.ean),codigo_interno:codigo,motivo:'EAN não localizado ou saldo inválido'});
       continue;
