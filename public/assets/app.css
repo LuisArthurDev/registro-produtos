@@ -1197,3 +1197,10 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 /* V177: os selos da Situação descem de linha em vez de serem cortados; Verificar Cestão aparece também no celular. */
 #gen-list.queima-table-compacta .queima-status-inline{flex-wrap:wrap;overflow:visible}
 #gen-list.queima-table-compacta .queima-status-inline .pill.verificar-cestao{display:inline-flex}
+/* V179: Atualizar Estoque — campo de colar e aviso de estoque negativo (também no Dashboard). */
+.saldo-colar{width:100%;min-height:84px;resize:vertical}
+#saldo-previa ul{margin:8px 0 0;padding-left:20px}
+.saldo-arquivo{margin-top:16px}.saldo-arquivo summary{cursor:pointer}
+.import-report:empty{display:none}
+.aviso-negativos{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:18px}.aviso-negativos>span{flex:1 1 240px}
+.saldo-negativo{color:#ff9b9b}

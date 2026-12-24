@@ -1,6 +1,6 @@
 /* V170 — Contagem GLP-1 (categoria Rotina).
  * Lista de produtos cadastrada pelo administrador. Todo dia: digitar a contagem física, comparar com o saldo do sistema
- * (planilha importada em Saldo Procfit) e Salvar. */
+ * (planilha importada em Atualizar Estoque) e Salvar. */
 export function telaGlp1(ctx) {
  const { $, H, confirmDialog, dataBR, dtBR, header, pill, request, state, toast } = ctx;
  let dados = null, digitado = {}, antigo = null;
@@ -34,7 +34,7 @@ export function telaGlp1(ctx) {
   `<section class="card card-pad">
     <div class="filter-row" style="align-items:center;gap:10px;flex-wrap:wrap">
      ${hoje ? '' : pill('Dia ' + dataBR(dados.data), 'blue')}
-     <span class="footer-hint" style="flex:1 1 100%;grid-column:1/-1">${hoje ? `Saldo do sistema de ${maisRecente ? dtBR(maisRecente) : '—'}. Para atualizar, importe a planilha em <strong>Saldo Procfit</strong> e toque em <strong>Atualizar com o estoque</strong>.` : textoEstoque()}</span>
+     <span class="footer-hint" style="flex:1 1 100%;grid-column:1/-1">${hoje ? `Saldo do sistema de ${maisRecente ? dtBR(maisRecente) : '—'}. Para atualizar, importe a planilha em <strong>Atualizar Estoque</strong> e toque em <strong>Atualizar com o estoque</strong>.` : textoEstoque()}</span>
      ${hoje ? dados.itens.length ? '<button type="button" class="btn-outline" id="glp1-atualizar" data-icon-keep-label>Atualizar com o estoque</button>' : '' : dados.estoque?.pendentes ? '<button type="button" class="primary" id="glp1-atualizar" data-icon-keep-label>Atualizar com o estoque do dia</button>' : ''}
     </div>
     ${hoje && dados.estoque?.pendentes ? `<p class="notice warn" role="status">A contagem salva hoje ainda usa um saldo anterior ao último upload (${dtBR(dados.estoque.em)}) em ${dados.estoque.pendentes} item(ns). Toque em <strong>Atualizar com o estoque</strong>.</p>` : ''}

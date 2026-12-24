@@ -56,15 +56,15 @@ test('organização usa RPC de GRUPOS e não escreve em mapa de validade',async(
  assert.ok(!c.calls.some(x=>x.table==='rpc/resumo_organizacao_secoes'));
  assert.ok(!c.calls.some(x=>x.table==='mapa_lancamentos'&&x.method!=='GET'));}finally{c.restore();}
 });
-test('importação do ODS reconhece Produto, EAN com zero e Saldo, descarta inválidos por linha',()=>{
+test('importação do ODS reconhece Produto, EAN com zero e Saldo, linha por linha',()=>{
  const l=[['Empresa','C.Estoque','Produto','Descricao','EAN','Marca','Secao','Grupo','Grupo Compra','Descricao','Subgrupo','Comprador','Nome','Saldo'],
  ['151','151','97362','Alfajor',EAN,'Marca','CONVENIENCIA','ALIMENTICIO','','','','','','2'],
  ['151','151','97363','Sem código EAN','','Marca','CONVENIENCIA','ALIMENTICIO','','','','','','1'],
  ['151','151','97364','Inválido','123','Marca','CONVENIENCIA','ALIMENTICIO','','','','','','-1'],
  ['152','152','97365','Outra loja','7898962711477','Marca','CONVENIENCIA','ALIMENTICIO','','','','','','4']];
  const {itens,resumo}=prepararImportacaoEstoque(l,{loja:'151'});
- assert.equal(itens.length,2);assert.equal(itens[0].ean,EAN);assert.equal(itens[1].codigo_interno,'97363');
- assert.equal(resumo.saldoInvalido,1);assert.equal(resumo.outraLoja,1);
+ assert.equal(itens.length,3);assert.equal(itens[0].ean,EAN);assert.equal(itens[1].codigo_interno,'97363');
+ assert.equal(itens[2].quantidade,-1);assert.equal(resumo.negativos,1);assert.equal(resumo.saldoInvalido,0);assert.equal(resumo.outraLoja,1); // V179: negativo entra
 });
 test('importação para API recupera EAN pelo Código Interno sem inventar dígitos',async()=>{
  const c=env();try{

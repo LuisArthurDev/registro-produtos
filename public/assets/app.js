@@ -4,7 +4,7 @@ import { compararMapaSaldo } from './divergencias-saldo.js';
 import { lerODS } from './ods.js';
 import { abrirImportacaoFoto } from './foto-mapa.js?v=90';
 import { baixarArquivoBinario } from './download.js';
-import { prepararImportacaoEstoque } from './estoque-importacao.js';
+import { linhasDoTextoCopiado, prepararImportacaoEstoque, produtosConhecidos } from './estoque-importacao.js';
 import { iniciarTabelasResponsivas } from './tabelas-responsivas.js';
 import { chaveFiltros, capturarFiltros, restaurarFiltros, iniciarPersistenciaFiltros } from './filtros-persistentes.js?v=132';
 import { gerarTxtProcfit, ITENS_POR_PARTE_PADRAO } from './procfit-txt.js';
@@ -60,7 +60,7 @@ const AUTH_BRIDGE_KEY='rv_login_validado_para_lancamentos_v1';
 const special=['Estoque','Termolabil','Psicotropicos','Antibioticos'];
 // V95: menu agrupado por tarefa (só a ordem de exibição muda; rotas e permissões são as mesmas).
 // V170: menu por categorias — Rotina, Operação, Cadastros e Configurações.
-const menus=[['romaneios','box-out','Retiradas'],['imprimir-retirada','truck','Imprimir Retirada'],['contagem-glp1','syringe','Contagem GLP-1'],['dashboard','dashboard','Dashboard'],['mapas','clipboard','Mapa de Validade'],['controle-validade','calendar','Controle de Validade'],['queima','recycle','Queima'],['perdas','package-x','Perdas'],['estoque-mapa','warehouse','Estoque'],['transferencias','arrows','Transferências'],['sinalizacoes','flag','Sinalizados'],['pendencias','alert','Pendências'],['saldo','scale','Saldo Procfit'],['produtos','barcode','Produtos EAN'],['usuarios','users','Funcionários'],['organizacao-secoes','board','Seções'],['auditoria','history','Histórico'],['notificacoes','bell','Notificações']];
+const menus=[['romaneios','box-out','Retiradas'],['imprimir-retirada','truck','Imprimir Retirada'],['contagem-glp1','syringe','Contagem GLP-1'],['dashboard','dashboard','Dashboard'],['mapas','clipboard','Mapa de Validade'],['controle-validade','calendar','Controle de Validade'],['queima','recycle','Queima'],['perdas','package-x','Perdas'],['estoque-mapa','warehouse','Estoque'],['transferencias','arrows','Transferências'],['sinalizacoes','flag','Sinalizados'],['pendencias','alert','Pendências'],['saldo','scale','Atualizar Estoque'],['produtos','barcode','Produtos EAN'],['usuarios','users','Funcionários'],['organizacao-secoes','board','Seções'],['auditoria','history','Histórico'],['notificacoes','bell','Notificações']];
 const GRUPO_MENU={romaneios:'Rotina','imprimir-retirada':'Rotina','contagem-glp1':'Rotina',dashboard:'Operação',mapas:'Operação','controle-validade':'Operação',queima:'Operação',perdas:'Operação','estoque-mapa':'Operação',transferencias:'Operação',sinalizacoes:'Operação',pendencias:'Operação',saldo:'Cadastros',produtos:'Cadastros',usuarios:'Cadastros','organizacao-secoes':'Cadastros',auditoria:'Configurações',notificacoes:'Configurações'};
 // Indicadores de novidades do menu. Estado de leitura separado por usuário, loja e aba.
 const ABAS_NOVIDADES=['sinalizacoes','perdas','queima','transferencias'];
@@ -618,7 +618,7 @@ async function dashboard(){
   ...(isAdmin()||isGerente()?[
    request('/queima').catch(e=>({_erro:e.message,registros:[]})),
    request('/vencidos').catch(()=>({registros:[]})),
-   request('/estoque').catch(()=>({registros:[]}))
+   carregarTodasPaginas(request,'/estoque?comSaldo=1').then(registros=>({registros})).catch(()=>({registros:[]}))
   ]:[Promise.resolve({registros:[]}),Promise.resolve({registros:[]}),Promise.resolve({registros:[]})])
  ]);
  const ativos=base.filter(x=>Number(x.quantidade)>0);
@@ -626,6 +626,7 @@ async function dashboard(){
  const queue=queima.registros||[],removed=vencidos.registros||[],stock=estoque.registros||[];
  const mes=base.filter(x=>String(x.mes_lancamento||'').startsWith(now));
  const semMapa=stock.filter(x=>Number(x.quantidade)>0&&!ativos.some(m=>m.ean===x.ean));
+ const negativos=stock.filter(x=>Number(x.quantidade)<0).length; // V179
  const proximos=ativos.filter(x=>statusVal(x.validade,x.secao)[0]==='A vencer');
  const primeiroPrazo=proximos.length?Math.min(...proximos.map(x=>diasAteVencer(x.validade)).filter(n=>n!=null)):null;
  // Relançamento de mês anterior gera novo registro: não somar o histórico relançado duas vezes.
@@ -651,6 +652,7 @@ async function dashboard(){
  if(renderEpoch!==routeRenderEpoch||state.route!=='dashboard')return;
  $('#content').innerHTML=header('Painel Conferente','Indicadores calculados sobre os registros da loja. Mês de lançamento separado do vencimento.',
  `${isAdmin()?'<button id="dash-new" class="primary" type="button">Ir para Lançamentos</button>':''}<button id="dash-print" class="btn-outline" type="button">Imprimir resumo</button><button id="dash-refresh" class="btn-outline" type="button">Atualizar</button>`)+
+ (negativos?`<div class="notice warn aviso-negativos" role="status"><span><strong>${negativos} ${negativos===1?'produto':'produtos'} com estoque negativo</strong> na última importação do Procfit.</span><button type="button" id="dash-negativos" class="btn-outline" data-icon-keep-label="true">Ver produtos</button></div>`:'')+
  `<div class="stat-grid"><div class="card stat"><small>Total de lançamentos</small><strong>${base.length}</strong><p class="stat-subtitle">Lançamentos do mês: <b>${mes.length}</b></p></div>
  <div class="card stat"><small>Total lançado na Queima</small><strong>${queima._erro?'—':queimados}</strong><p class="stat-subtitle">${queima._erro?'Consulta indisponível':`Lançamentos do mês: <b>${queimaMes}</b>`}</p></div>
  <div class="card stat warn"><small>A vencer (até 160 dias)</small><strong>${proximos.length}</strong><p class="stat-subtitle">${primeiroPrazo===null?'Sem registros a vencer':`Próxima validade em ${primeiroPrazo} ${primeiroPrazo===1?'dia':'dias'}`}</p></div>
@@ -709,6 +711,7 @@ async function dashboard(){
    exportCsv(`acompanhamento-mapas-${d.inicio}.csv`,['Ciclo início','Ciclo fim','Funcionário','Ativo','Produtos no mapa','Bipados pela pessoa (auditoria)','Média histórica','Ciclos com histórico','Finalização sinalizada em'],
      (d.funcionarios||[]).map(u=>[d.inicio,d.fim,u.nome,u.ativo?'Sim':'Não',u.lancamentos,u.bipados,u.ciclos_com_historico?u.media_historica:'Sem referência',u.ciclos_com_historico,u.finalizado_em||'']));
  };
+ $('#dash-negativos')?.addEventListener('click',()=>{sessionStorage.setItem('rv-saldo-filtro','negativo');navigate('saldo');});
  $('#dash-refresh').onclick=()=>renderRoute(state.route);
  $('#dash-print').onclick=()=>window.print();$('#dash-control').onclick=()=>navigate('controle-validade');$('#dash-new')?.addEventListener('click',abrirNovoLancamento);$('#dash-go-maps').onclick=()=>navigate('mapas');
 }
@@ -1034,7 +1037,7 @@ function openPendingEdit(r,aoResolver){
  dialog.showModal();
 }
 
-function saldo(...args){return telaSaldo({$,H,compararMapaSaldo,confirmDialog,dtBR,exportCsv,getMaps,header,lerODS,nowBrISO,parseCSV,prepararImportacaoEstoque,request,state,table,toast,urlWithLoja},...args);} // tela em ./telas/saldo.js (V93)
+function saldo(...args){return telaSaldo({$,H,carregarTodasPaginas,compararMapaSaldo,confirmDialog,dtBR,exportCsv,getMaps,header,lerODS,linhasDoTextoCopiado,nowBrISO,parseCSV,prepararImportacaoEstoque,produtosConhecidos,request,state,table,toast,urlWithLoja},...args);} // tela em ./telas/saldo.js (V93)
 
 function parseCSV(txt){const first=(txt.split(/\r?\n/)[0]||''),sep=first.includes('\t')?'\t':first.includes(';')?';':',';const out=[];let row=[],cell='',inQuotes=false;for(let i=0;i<txt.length;i++){const c=txt[i];if(c==='"'){if(inQuotes&&txt[i+1]==='"'){cell+='"';i++;}else inQuotes=!inQuotes;}else if(!inQuotes&&c===sep){row.push(cell);cell='';}else if(!inQuotes&&(c==='\n'||c==='\r')){if(c==='\r'&&txt[i+1]==='\n')i++;row.push(cell);if(row.some(x=>x.length))out.push(row);row=[];cell='';}else cell+=c;}row.push(cell);if(row.some(x=>x.length))out.push(row);if(out[0]?.[0])out[0][0]=out[0][0].replace(/^\uFEFF/,'');return out;}
 function painelGeral(...args){return telaPainelGeral({$,H,abrirMeuPin,header,isGeral,navigate,renderRoute,request,state,table,toast},...args);} // tela em ./telas/painelGeral.js (V93)
@@ -1076,7 +1079,7 @@ function openPinReset(person){
 }
 function usuarios(...args){return telaUsuarios({$,abrirAtribuicaoPorSecao,confirmDialog,dataBR,dtBR,empty,getMaps,H,header,isAdmin,openPinReset,pill,printableTable,renderRoute,request,state,table,toast},...args);} // tela em ./telas/usuarios.js (V93)
 function diasVencimento(iso){const v=Date.parse(String(iso||'').slice(0,10)+'T12:00:00Z'),h=Date.parse(nowBrISO()+'T12:00:00Z');return Number.isFinite(v)?Math.round((v-h)/86400000):null;}
-function controleValidade(...args){return telaControleValidade({$,H,badgeValidade,confirmDialog,dataBR,diasVencimento,elegivelTentativaVenda,exportCsv,getMaps,header,isAdmin,nomesMapasComFuncionariosAtivos,nowBrISO,printableTable,renderRoute,request,state,statusVal,table,toast},...args);} // tela em ./telas/controleValidade.js (V93)
+function controleValidade(...args){return telaControleValidade({$,H,badgeValidade,carregarTodasPaginas,confirmDialog,dataBR,diasVencimento,elegivelTentativaVenda,exportCsv,getMaps,header,isAdmin,nomesMapasComFuncionariosAtivos,nowBrISO,printableTable,renderRoute,request,state,statusVal,table,toast},...args);} // tela em ./telas/controleValidade.js (V93)
 function notificacoes(...args){return telaNotificacoes({$,H,ativarPush,canManage,diagnosticarPush,escolhaPush,header,isGeral,pill,recusarPush,renderRoute,request,state,toast,urlWithLoja},...args);} // tela em ./telas/notificacoes.js (V93)
 
 async function solicitarAprovacaoQueima(registro){

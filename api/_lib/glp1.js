@@ -1,6 +1,6 @@
 /* V170 — Contagem GLP-1.
  * O administrador da loja cadastra os produtos (glp1_itens). Todo dia o admin ou o gerente conta o físico; a tela
- * compara com o saldo do sistema (estoque_saldos, da planilha importada em Saldo Procfit) e o botão Salvar grava a
+ * compara com o saldo do sistema (estoque_saldos, da planilha importada em Atualizar Estoque) e o botão Salvar grava a
  * contagem do dia (glp1_contagens) com o sistêmico daquele momento. Rotas em /romaneios/glp1/* (admin e gerente já passam pelo filtro de romaneios). */
 import { bad, norm, db, rows } from './supabase.js';
 import { hojeSaoPaulo, dataValida } from './regras.js';

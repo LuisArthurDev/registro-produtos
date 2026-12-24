@@ -1,7 +1,12 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V178** (dezembro/2026).
+Versão atual: **V179** (dezembro/2026).
+
+**V179 — Atualizar Estoque: colar do Procfit e estoque negativo.**
+
+- A aba Saldo Procfit passou a se chamar **Atualizar Estoque** e aceita o texto copiado do Procfit (CTRL + C / CTRL + V), com ou sem cabeçalho, com prévia antes de gravar. ODS/CSV continua.
+- Estoque negativo é gravado e avisado no topo da tela e no Dashboard, com filtro e CSV. Produto inativo com saldo zero só entra se o site já o conhece.
 
 **V178 — Contagem GLP-1: digitação guardada e estoque do dia.**
 
@@ -37,7 +42,7 @@ Versão atual: **V178** (dezembro/2026).
 
 - **Retiradas:** importar a planilha com os produtos, bipar (código, lote e validade), finalizar e baixar o TXT (`EAN/Produto`, `Lote`, `Validade`, `Qtd`; mesmo formato do TXT da Queima). Planilha só com os números dos romaneios é recusada.
 - **Imprimir Retirada:** romaneios (romaneio, destino, volumes) e malotes (cor, lacre, destino) digitados à mão, em folhas separadas. Os malotes saem com as 2 vias numa folha só, para destacar.
-- **Contagem GLP-1:** o saldo vem da planilha importada em Saldo Procfit.
+- **Contagem GLP-1:** o saldo vem da planilha importada em Atualizar Estoque.
 - **Queima, Conferir relatório:** corrigido o erro ao aprovar os existentes quando havia item sem preço. A SQL `supabase/075_queima_aprovar_sem_preco_v172.sql` permite aprová-los com "Preço pendente"; sem ela, só os itens com preço são aprovados.
 - As tabelas antigas do Conector no banco não foram apagadas.
 
