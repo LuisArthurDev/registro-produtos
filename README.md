@@ -1,7 +1,11 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V183** (dezembro/2026).
+Versão atual: **V184** (dezembro/2026).
+
+**V184 — Aviso de 8h: só retirar e vencidos.**
+
+- O aviso push de 8 horas passa a contar apenas produtos que devem ser retirados (prazo de retirada da loja: 15 dias em seções sensíveis, 60 dias nas demais) ou já vencidos. Os produtos "A vencer" (acima do prazo de retirada) não entram mais na contagem, e a mensagem foi ajustada.
 
 **V183 — Contagem GLP-1: preencher o Forms automaticamente.**
 
