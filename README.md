@@ -37,7 +37,7 @@ Versão atual: **V178** (dezembro/2026).
 
 - **Retiradas:** importar a planilha com os produtos, bipar (código, lote e validade), finalizar e baixar o TXT (`EAN/Produto`, `Lote`, `Validade`, `Qtd`; mesmo formato do TXT da Queima). Planilha só com os números dos romaneios é recusada.
 - **Imprimir Retirada:** romaneios (romaneio, destino, volumes) e malotes (cor, lacre, destino) digitados à mão, em folhas separadas. Os malotes saem com as 2 vias numa folha só, para destacar.
-- **Contagem GLP-1:** o saldo vem da planilha importada em Saldo Procfit.
+- **Contagem GLP-1:** o saldo vem da planilha importada em Atualizar Estoque.
 - **Queima, Conferir relatório:** corrigido o erro ao aprovar os existentes quando havia item sem preço. A SQL `supabase/075_queima_aprovar_sem_preco_v172.sql` permite aprová-los com "Preço pendente"; sem ela, só os itens com preço são aprovados.
 - As tabelas antigas do Conector no banco não foram apagadas.
 

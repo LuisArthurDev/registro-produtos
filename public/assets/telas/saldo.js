@@ -5,7 +5,7 @@ export function telaSaldo(ctx, ...args) {
   const { $, H, compararMapaSaldo, confirmDialog, dtBR, exportCsv, getMaps, header, lerODS, nowBrISO, parseCSV, prepararImportacaoEstoque, request, state, table, toast, urlWithLoja } = ctx;
 async function saldo(){
  const r=await request(urlWithLoja('/estoque'));const registros=r.registros||[];
- $('#content').innerHTML=header('Saldo importado do Procfit','Saldo por produto na loja. Independente das quantidades dos mapas de validade.')+
+ $('#content').innerHTML=header('Atualizar Estoque','Saldo do Procfit por produto na loja. Independente das quantidades dos mapas de validade.')+
  `<section class="card card-pad"><div class="filter-row"><input id="saldo-search" class="wide" placeholder="Pesquisar EAN, código ou descrição"><button type="button" class="btn-outline" id="saldo-divergencias">Conferir Mapa × Saldo (CSV)</button></div><p id="saldo-divergencias-status" class="footer-hint">Compara somente os mapas ativos dos funcionários com o saldo importado, sem alterar registros.</p><div id="saldo-table"></div></section>
  <section class="card card-pad" style="margin-top:18px"><h2>Importar saldo por CSV ou ODS</h2><p>Compatível com o relatório Procfit (Empresa, C.Estoque, Produto, EAN, Secao e Saldo). Linhas incorretas são ignoradas e relatadas, sem interromper toda a importação.</p>
  <input type="file" accept=".ods,.csv,text/csv,application/vnd.oasis.opendocument.spreadsheet" id="import-csv">
