@@ -2,9 +2,9 @@
  * As dependências chegam do app.js por parâmetro (mesmo padrão de organizacao-secoes.js e visualizacao.js).
  * Lista gerada por análise de escopo: só constantes e funções do app.js, nunca variáveis mutáveis. */
 export function telaControleValidade(ctx, ...args) {
-  const { $, H, badgeValidade, confirmDialog, dataBR, diasVencimento, elegivelTentativaVenda, exportCsv, getMaps, header, isAdmin, nomesMapasComFuncionariosAtivos, nowBrISO, printableTable, renderRoute, request, state, statusVal, table, toast } = ctx;
+  const { $, H, badgeValidade, carregarTodasPaginas, confirmDialog, dataBR, diasVencimento, elegivelTentativaVenda, exportCsv, getMaps, header, isAdmin, nomesMapasComFuncionariosAtivos, nowBrISO, printableTable, renderRoute, request, state, statusVal, table, toast } = ctx;
 async function controleValidade(){
- const [rows,stock]=await Promise.all([getMaps(),request('/estoque').catch(()=>({registros:[]}))]);
+ const [rows,stock]=await Promise.all([getMaps(),carregarTodasPaginas(request,'/estoque?comSaldo=1').then(registros=>({registros})).catch(()=>({registros:[]}))]);
  const nomesAtivosControle=await nomesMapasComFuncionariosAtivos(rows);
  const vivos=rows.filter(x=>Number(x.quantidade)>0),saldos=(stock.registros||[]).filter(x=>Number(x.quantidade)>0),emap=new Set(vivos.map(x=>x.ean));
  const falta=saldos.filter(x=>x.ean&&!emap.has(x.ean));

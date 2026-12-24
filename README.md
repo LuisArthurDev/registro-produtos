@@ -1,7 +1,12 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V178** (dezembro/2026).
+Versão atual: **V179** (dezembro/2026).
+
+**V179 — Atualizar Estoque: colar do Procfit e estoque negativo.**
+
+- A aba Saldo Procfit passou a se chamar **Atualizar Estoque** e aceita o texto copiado do Procfit (CTRL + C / CTRL + V), com ou sem cabeçalho, com prévia antes de gravar. ODS/CSV continua.
+- Estoque negativo é gravado e avisado no topo da tela e no Dashboard, com filtro e CSV. Produto inativo com saldo zero só entra se o site já o conhece.
 
 **V178 — Contagem GLP-1: digitação guardada e estoque do dia.**
 

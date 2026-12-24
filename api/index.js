@@ -607,6 +607,7 @@ async function stock(req,actor,pathname,body,query){
   const loja=actorLoja(actor,body.loja||query.get('loja'));
   if(req.method==='GET'){
     const params={loja_id:`eq.${loja}`,select:'quantidade,atualizado_em,produto_id,produtos(ean,codigo_interno,descricao,secao,grupo)',order:'atualizado_em.desc,produto_id.asc'};
+    if(query.get('comSaldo')==='1')params.quantidade='neq.0'; // V179: Dashboard e Controle não precisam dos zerados
     const pagina=parametrosPaginacaoCompleta(query);
     if(pagina){
       const r=await db('estoque_saldos',{params:{...params,limit:pagina.limit,offset:pagina.offset}});
@@ -621,7 +622,8 @@ async function stock(req,actor,pathname,body,query){
   admin(actor);
   return importarSaldos(loja,body.itens,actor,300);
 }
-/* Importação de saldos usada pela tela (lotes de 300). Saldo 0 é aceito: zera um produto que tinha estoque. */
+/* Importação de saldos usada pela tela (lotes de 300). Saldo 0 é aceito: zera um produto que tinha estoque.
+ * V179: saldo negativo também é gravado, para a loja ver e corrigir no Procfit. */
 async function importarSaldos(loja,lista,actor,limite=300){
   const body={itens:lista};
   if(!Array.isArray(body.itens)||body.itens.length>limite)throw bad(`Envie até ${limite} linhas por lote.`);
@@ -647,7 +649,7 @@ async function importarSaldos(loja,lista,actor,limite=300){
       if(ignorados.length<30)ignorados.push({linha:i+1,ean,codigo_interno:codigo,motivo:'EAN não coincide com Código Interno'});
       continue;
     }
-    if(!eanValido(ean)||!Number.isFinite(qtd)||qtd<0){
+    if(!eanValido(ean)||!Number.isFinite(qtd)){
       if(ignorados.length<30)ignorados.push({linha:i+1,ean:norm(x.ean),codigo_interno:codigo,motivo:'EAN não localizado ou saldo inválido'});
       continue;
     }
