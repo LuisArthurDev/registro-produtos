@@ -16,7 +16,7 @@ import { join, posix } from 'node:path';
 
 export const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
 export const PAGINAS = ['index.html', 'lancamentos.html', 'visualizacao.html'];
-const FIXOS = ['/', ...PAGINAS.map(p => '/' + p), '/icon-192.png', '/manifest.webmanifest'];
+const FIXOS = ['/', ...PAGINAS.map(p => '/' + p), '/icon-192.png', '/manifest.webmanifest', '/assets/forms-glp1-console.js'];
 const ler = (rel, base) => readFileSync(join(base, rel), 'utf8');
 const gravar = (rel, txt, base) => writeFileSync(join(base, rel), txt, 'utf8');
 const semQuery = url => url.split('?')[0];
