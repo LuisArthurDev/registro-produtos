@@ -21,7 +21,7 @@ export function elegiveisPorUsuario(maps,usuarios,hoje) {
     const entry=byId.get(r.funcionario_id);
     if(!entry||String(r.loja_id)!==String(entry.loja))continue;
     const secao=String(r.produtos?.secao||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
-    const limite=/ALIMENT|CONVENI|NUTRI/.test(secao)?15:30;
+    const limite=/ALIMENT|CONVENI|NUTRI/.test(secao)?15:60;   // V184: alinhado ao prazo de retirada do painel
     const dias=diasAte(r.validade,hoje);
     if(dias>limite)continue;
     entry.contagem++;
@@ -85,7 +85,8 @@ export async function tratarNotificacoes(req,{pathname,body,query,db,rows,one,au
     if(!approved.length)return {sucesso:true,janela,aparelhos:0,enviados:0,detalhe:'Nenhum usuário ativo aceitou notificações neste aparelho.'};
     const baseHoje=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     // Guardar apenas datas elegíveis; a regra específica da seção é aplicada depois.
-    const limite=new Date(Date.parse(baseHoje+'T12:00:00Z')+30*864e5).toISOString().slice(0,10);
+    // V184: janela de 60 dias (maior prazo de retirada); o filtro por seção abaixo decide o que conta.
+    const limite=new Date(Date.parse(baseHoje+'T12:00:00Z')+60*864e5).toISOString().slice(0,10);
     // Um alerta por loja: inclui os mapas de funcionários e todas as abas especiais.
     // O Administrador Geral recebe um resumo das lojas, sem detalhar dados individuais.
     const lojas=[...new Set(users.map(u=>u.loja_id).filter(Boolean))];
@@ -100,7 +101,9 @@ export async function tratarNotificacoes(req,{pathname,body,query,db,rows,one,au
     let geralTotal=0;
     for(const r of mapas){
       const secao=String(r.produtos?.secao||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
-      const limiteDias=/ALIMENT|CONVENI|NUTRI/.test(secao)?15:30;
+      // V184: conta só o que deve ser retirado ou já venceu — mesmo prazo do "A retirar" do painel
+      // (15 dias em seções sensíveis, 60 nas demais). Os "A vencer" (acima disso) ficam de fora.
+      const limiteDias=/ALIMENT|CONVENI|NUTRI/.test(secao)?15:60;
       if(diasAte(r.validade,baseHoje)>limiteDias)continue;
       const loja=String(r.loja_id||'');
       totalPorLoja.set(loja,(totalPorLoja.get(loja)||0)+1);
@@ -128,8 +131,8 @@ export async function tratarNotificacoes(req,{pathname,body,query,db,rows,one,au
       }catch(err){registrarFalha(indice,'reservar_envio',err);return;}
       const titulo='Validades — atenção';
       const mensagem=user.perfil==='geral'
-        ?`Existem ${total} registro(s) que exigem atenção nas lojas. Acesse o Painel Geral.`
-        :`A loja ${user.loja_id} tem ${total} registro(s) próximos do vencimento ou vencidos. Consulte o sistema.`;
+        ?`Existem ${total} produto(s) para retirar ou já vencidos nas lojas. Acesse o Painel Geral.`
+        :`A loja ${user.loja_id} tem ${total} produto(s) para retirar ou já vencidos. Consulte o sistema.`;
       let messageId;
       try{
         messageId=await enviarOneSignal({include_subscription_ids:[dev.subscription_id],

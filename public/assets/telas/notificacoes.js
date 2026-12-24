@@ -11,7 +11,7 @@ async function notificacoes(){
  const isManager=canManage();
  $('#content').innerHTML=header('Notificações','Avisos de validade para todos os usuários que aceitarem receber.')+
  `<section class="card card-pad"><h2>Notificações neste aparelho</h2>
- <p class="footer-hint">Você escolhe receber ou não. Não é necessário marcar Celular próprio ou solicitar aprovação. Os avisos são enviados a cada 8 horas quando há vencimentos que precisam de atenção na loja.</p>
+ <p class="footer-hint">Você escolhe receber ou não. Não é necessário marcar Celular próprio ou solicitar aprovação. Os avisos são enviados a cada 8 horas quando há produtos para retirar ou já vencidos na loja.</p>
  <div class="form-actions"><button class="primary" id="push-ativar" type="button">${enabled?'Reativar notificações':'Permitir notificações'}</button><button class="btn-outline" id="push-desativar" type="button">Não receber neste aparelho</button><button class="btn-outline" id="push-atualizar" type="button">Atualizar lista</button><button class="btn-outline" id="push-diagnosticar" type="button">Diagnosticar OneSignal</button></div>
  <p class="footer-hint" id="push-status" role="status">Preferência neste aparelho: ${enabled?'Permitir':'Não receber ou ainda não definida'}.</p></section>`+
  (isManager?`<section class="card card-pad"><h2>Aparelhos inscritos</h2><p class="footer-hint">A assinatura é voluntária e individual. O administrador pode enviar um teste, mas não autoriza outros aparelhos.</p>
