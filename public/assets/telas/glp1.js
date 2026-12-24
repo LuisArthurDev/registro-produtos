@@ -2,13 +2,26 @@
  * Lista de produtos cadastrada pelo administrador. Todo dia: digitar a contagem física, comparar com o saldo do sistema
  * (planilha importada em Saldo Procfit) e Salvar. */
 export function telaGlp1(ctx) {
- const { $, H, confirmDialog, dataBR, dtBR, header, pill, request, toast } = ctx;
- let dados = null, digitado = {};
+ const { $, H, confirmDialog, dataBR, dtBR, header, pill, request, state, toast } = ctx;
+ let dados = null, digitado = {}, antigo = null;
+ // V178: tudo o que é digitado fica neste aparelho até salvar (por loja, pessoa e dia), mesmo atualizando ou fechando a tela.
+ const CHAVE = `rv-glp1-${state.user?.loja || state.loja || ''}-${state.user?.id || ''}`;
+ const guardar = () => { try { if (antigo || Object.keys(digitado).length) localStorage.setItem(CHAVE, JSON.stringify({ data:dados.hoje, valores:digitado, antigo })); else localStorage.removeItem(CHAVE); } catch { /* sem armazenamento: vale só nesta tela */ } };
+ function recuperar(){
+  let r = null;
+  try { r = JSON.parse(localStorage.getItem(CHAVE) || 'null'); } catch { /* rascunho ilegível */ }
+  if (!r?.valores || typeof r.valores !== 'object') return;
+  const tem = Object.keys(r.valores).length > 0;
+  if (r.data === dados.hoje) { digitado = r.valores; antigo = r.antigo || null; }
+  else antigo = tem ? { data:r.data, valores:r.valores } : r.antigo || null;      // de outro dia: pergunta antes de usar
+ }
  const fmt = v => v === null || v === undefined ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits:3 });
 
+ let primeira = true;
  async function carregar(data){
   const pedido = data || dados?.data;
   dados = await request('/romaneios/glp1' + (pedido && pedido !== dados?.hoje ? `?data=${encodeURIComponent(pedido)}` : ''));
+  if (primeira) { primeira = false; recuperar(); }
   desenhar();
  }
 
@@ -20,11 +33,15 @@ export function telaGlp1(ctx) {
    `<input type="date" id="glp1-data" value="${H(dados.data)}" max="${H(dados.hoje)}" title="Ver outro dia">`) +
   `<section class="card card-pad">
     <div class="filter-row" style="align-items:center;gap:10px;flex-wrap:wrap">
-     ${hoje ? '' : pill('Dia ' + dataBR(dados.data) + ' (só consulta)', 'blue')}
-     <span class="footer-hint">Saldo do sistema de ${maisRecente ? dtBR(maisRecente) : '—'}. Para atualizar, importe a planilha em <strong>Saldo Procfit</strong>.</span>
+     ${hoje ? '' : pill('Dia ' + dataBR(dados.data), 'blue')}
+     <span class="footer-hint" style="flex:1 1 100%;grid-column:1/-1">${hoje ? `Saldo do sistema de ${maisRecente ? dtBR(maisRecente) : '—'}. Para atualizar, importe a planilha em <strong>Saldo Procfit</strong> e toque em <strong>Atualizar com o estoque</strong>.` : textoEstoque()}</span>
+     ${hoje ? dados.itens.length ? '<button type="button" class="btn-outline" id="glp1-atualizar" data-icon-keep-label>Atualizar com o estoque</button>' : '' : dados.estoque?.pendentes ? '<button type="button" class="primary" id="glp1-atualizar" data-icon-keep-label>Atualizar com o estoque do dia</button>' : ''}
     </div>
+    ${hoje && dados.estoque?.pendentes ? `<p class="notice warn" role="status">A contagem salva hoje ainda usa um saldo anterior ao último upload (${dtBR(dados.estoque.em)}) em ${dados.estoque.pendentes} item(ns). Toque em <strong>Atualizar com o estoque</strong>.</p>` : ''}
+    ${hoje && antigo ? `<div class="notice warn" role="status">Há uma contagem digitada em ${dataBR(antigo.data)} e não salva neste aparelho.
+     <button type="button" class="btn-outline" data-icon-keep-label id="glp1-antigo-usar">Usar na contagem de hoje</button> <button type="button" class="btn-outline danger" data-icon-keep-label id="glp1-antigo-descartar">Descartar</button></div>` : ''}
     <div id="glp1-tabela"></div>
-    ${hoje && dados.itens.length ? `<div class="form-actions"><span class="footer-hint" id="glp1-resumo"></span><button type="button" class="primary" id="glp1-salvar">Salvar contagem de hoje</button></div>` : ''}
+    ${hoje && dados.itens.length ? `<div class="form-actions" style="flex-wrap:wrap"><span class="footer-hint" id="glp1-resumo" style="flex:1 1 100%"></span><button type="button" class="btn-outline" id="glp1-descartar" data-icon-keep-label hidden>Descartar digitação</button><button type="button" class="primary" id="glp1-salvar">Salvar contagem de hoje</button></div>` : ''}
    </section>
    ${dados.pode_editar ? `<section class="card card-pad" style="margin-top:18px"><h2>Itens da contagem</h2>
     <p class="footer-hint">${dados.itens.length} produto(s) na contagem, em ordem de código.</p>
@@ -60,9 +77,18 @@ export function telaGlp1(ctx) {
 
   $('#glp1-data').onchange = e => carregar(e.target.value).catch(err => toast(err.message, true));
   document.querySelectorAll('.glp1-ver').forEach(b => b.onclick = () => carregar(b.dataset.data).catch(err => toast(err.message, true)));
-  document.querySelectorAll('.glp1-fisico').forEach(inp => inp.oninput = () => { digitado[inp.closest('tr').dataset.produto] = inp.value; diferencas(); });
+  document.querySelectorAll('.glp1-fisico').forEach(inp => inp.oninput = () => { digitado[inp.closest('tr').dataset.produto] = inp.value; guardar(); diferencas(); });
   document.querySelectorAll('.glp1-fisico').forEach((inp, n, todos) => inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); (todos[n + 1] || $('#glp1-salvar'))?.focus(); } });
   if ($('#glp1-salvar')) $('#glp1-salvar').onclick = salvar;
+  if ($('#glp1-atualizar')) $('#glp1-atualizar').onclick = atualizarEstoque;
+  if ($('#glp1-descartar')) $('#glp1-descartar').onclick = async () => {
+   if (!await confirmDialog('Descartar digitação', 'Apagar o que foi digitado e ainda não foi salvo? A contagem já salva não muda.')) return;
+   digitado = {}; guardar(); desenhar();
+  };
+  if ($('#glp1-antigo-usar')) {
+   $('#glp1-antigo-usar').onclick = () => { digitado = { ...antigo.valores, ...digitado }; antigo = null; guardar(); desenhar(); };
+   $('#glp1-antigo-descartar').onclick = () => { antigo = null; guardar(); desenhar(); };
+  }
   document.querySelectorAll('.glp1-remover').forEach(b => b.onclick = async () => {
    if (!await confirmDialog('Tirar da contagem', 'Tirar este produto da Contagem GLP-1? As contagens já salvas continuam no histórico.')) return;
    try { await request('/romaneios/glp1/itens/remover', { method:'POST', body:{ id:b.dataset.id } }); toast('Produto retirado da contagem.'); dados.itens = dados.itens.filter(i => String(i.id) !== b.dataset.id); desenhar(); } catch (err) { toast(err.message, true); }
@@ -103,6 +129,25 @@ export function telaGlp1(ctx) {
   }
  }
 
+ function textoEstoque(){
+  const e = dados.estoque;
+  if (!dados.contagens.length) return 'Nenhuma contagem salva neste dia.';
+  if (!e?.em) return 'Não há estoque importado neste dia para os itens contados.';
+  const faltou = e.sem_estoque ? ` ${e.sem_estoque} item(ns) não vieram na planilha desse dia.` : '';
+  return (e.pendentes ? `Estoque do dia importado em ${dtBR(e.em)}: ${e.pendentes} item(ns) da contagem usam um saldo anterior.` : `A contagem usa o estoque importado em ${dtBR(e.em)}.`) + faltou;
+ }
+
+ async function atualizarEstoque(){
+  const b = $('#glp1-atualizar'); b.disabled = true;
+  try {
+   const r = dados.contagens.length ? await request('/romaneios/glp1/atualizar-estoque', { method:'POST', body:{ data:dados.data } }) : null;
+   await carregar();
+   const em = r ? r.estoque_em : dados.itens.map(i => i.sistemico_em).filter(Boolean).sort().pop();
+   toast(!em ? 'Nenhum estoque importado neste dia para os itens da contagem.'
+    : r?.atualizados ? `Contagem atualizada: ${r.atualizados} item(ns) com o estoque de ${dtBR(em)}.` : `O saldo mostrado é o do último upload: ${dtBR(em)}.`, !em);
+  } catch (err) { toast(err.message, true); b.disabled = false; }
+ }
+
  function diferencas(){
   let preenchidos = 0, divergentes = 0;
   document.querySelectorAll('#glp1-tabela tbody tr').forEach(tr => {
@@ -117,7 +162,8 @@ export function telaGlp1(ctx) {
    cel.innerHTML = d === 0 ? pill('Confere', 'green') : pill((d > 0 ? '+' : '') + fmt(d), d > 0 ? 'amber' : 'red');
   });
   const r = $('#glp1-resumo');
-  if (r) r.textContent = `${preenchidos} de ${dados.itens.length} contados · ${divergentes} com diferença`;
+  if (r) r.textContent = `${preenchidos} de ${dados.itens.length} contados · ${divergentes} com diferença${Object.keys(digitado).length ? ' · digitação guardada neste aparelho, falta salvar' : ''}`;
+  if ($('#glp1-descartar')) $('#glp1-descartar').hidden = !Object.keys(digitado).length;
  }
 
  async function salvar(){
@@ -128,7 +174,7 @@ export function telaGlp1(ctx) {
   const b = $('#glp1-salvar'); b.disabled = true;
   try {
    const r = await request('/romaneios/glp1/contagem', { method:'POST', body:{ itens } });
-   digitado = {};
+   digitado = {}; guardar();
    toast(`Contagem salva: ${r.salvos} item(ns), ${r.divergentes} com diferença.`);
    await carregar();
   } catch (err) { toast(err.message, true); b.disabled = false; }
