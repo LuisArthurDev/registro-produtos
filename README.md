@@ -1,7 +1,11 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V181** (dezembro/2026).
+Versão atual: **V182** (dezembro/2026).
+
+**V182 — Contagem GLP-1 sem paginação.**
+
+- A lista de itens da contagem mostra todos de uma vez, numa só página (sem o seletor "Itens por página").
 
 **V181 — Contagem GLP-1: organizar a ordem dos itens.**
 
