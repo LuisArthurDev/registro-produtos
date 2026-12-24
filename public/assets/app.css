@@ -1204,3 +1204,14 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 .import-report:empty{display:none}
 .aviso-negativos{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:18px}.aviso-negativos>span{flex:1 1 240px}
 .saldo-negativo{color:#ff9b9b}
+/* V180: Atualizar Estoque — importação em modal e anel de progresso 0–100% cobrindo a tela. */
+#importar-dialog .dialog-inner h3{margin:0 0 8px;font-size:15px}
+#importar-dialog .saldo-colar{min-height:84px}
+.progresso-dialog{border:0;background:transparent;overflow:visible}
+.progresso-dialog::backdrop{background:#030a16e6}
+.progresso-inner{display:flex;flex-direction:column;align-items:center;gap:14px;color:var(--text)}
+.progresso-anel{--p:0;position:relative;width:150px;height:150px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--accent) calc(var(--p)*3.6deg),#24364d 0);transition:background .2s}
+.progresso-anel::before{content:"";position:absolute;width:112px;height:112px;border-radius:50%;background:#101a2b}
+.progresso-anel strong{position:relative;font-size:32px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.progresso-inner p{margin:0;font-size:15px}
+.progresso-aviso{color:var(--muted);font-size:12px}

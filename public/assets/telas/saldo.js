@@ -1,22 +1,31 @@
-/* Tela "saldo" — separada de app.js na V93, com o código da tela INALTERADO.
+/* Tela "saldo" (menu Atualizar Estoque) — separada de app.js na V93.
  * As dependências chegam do app.js por parâmetro (mesmo padrão de organizacao-secoes.js e visualizacao.js).
- * Lista gerada por análise de escopo: só constantes e funções do app.js, nunca variáveis mutáveis. */
+ * V180: importação (colar/arquivo) movida para um modal; barra de progresso 0–100% e envio em paralelo. */
 export function telaSaldo(ctx, ...args) {
   const { $, H, carregarTodasPaginas, compararMapaSaldo, confirmDialog, dtBR, exportCsv, getMaps, header, lerODS, linhasDoTextoCopiado, nowBrISO, parseCSV, prepararImportacaoEstoque, produtosConhecidos, request, state, table, toast, urlWithLoja } = ctx;
 async function saldo(){
 // V179: lê em páginas; o cadastro inteiro do Procfit não cabe em uma resposta só.
  let registros=await carregarTodasPaginas(request,urlWithLoja('/estoque'));
- $('#content').innerHTML=header('Atualizar Estoque','Saldo do Procfit por produto na loja. Independente das quantidades dos mapas de validade.')+
+ $('#content').innerHTML=header('Atualizar Estoque','Saldo do Procfit por produto na loja. Independente das quantidades dos mapas de validade.',
+ `<button class="primary" id="abrir-importar" type="button" data-icon-keep-label="true">Importar do Procfit</button>`)+
  `<div id="saldo-negativos"></div>
- <section class="card card-pad"><h2>Colar do Procfit (CTRL + V)</h2><p>Na consulta de estoque do Procfit, selecione tudo, use CTRL + C e cole no campo abaixo. Nada é gravado antes de você confirmar.</p>
- <textarea id="saldo-colar" class="saldo-colar" rows="3" spellcheck="false" autocomplete="off" aria-label="Colar o estoque copiado do Procfit" placeholder="Clique aqui e use CTRL + V"></textarea>
- <div id="saldo-previa" role="status" aria-live="polite"></div>
- <div class="form-actions"><button class="primary" id="colar-importar" type="button" data-icon-keep-label="true" disabled>Importar texto colado</button><button class="btn-outline" id="colar-limpar" type="button" data-icon-keep-label="true" hidden>Limpar</button></div>
- <details class="saldo-arquivo"><summary>Importar por arquivo ODS ou CSV</summary><p>Relatório do Procfit com as colunas Empresa, C.Estoque, Produto, EAN, Secao e Saldo.</p>
- <input type="file" accept=".ods,.csv,text/csv,application/vnd.oasis.opendocument.spreadsheet" id="import-csv">
- <div class="form-actions"><button class="btn-outline" id="start-import" type="button">Importar ODS / CSV</button></div></details>
- <pre id="import-progress" class="import-report" role="status" aria-live="polite"></pre></section>
- <section class="card card-pad" style="margin-top:18px"><div class="filter-row"><input id="saldo-search" class="wide" placeholder="Pesquisar EAN, código ou descrição"><select id="saldo-filtro" aria-label="Filtrar por saldo"><option value="">Todos os saldos</option><option value="negativo">Estoque negativo</option><option value="zerado">Estoque zerado</option><option value="positivo">Com estoque</option></select><button type="button" class="btn-outline" id="saldo-divergencias">Conferir Mapa × Saldo (CSV)</button></div><p id="saldo-divergencias-status" class="footer-hint">Compara somente os mapas ativos dos funcionários com o saldo importado, sem alterar registros.</p><p id="saldo-contagem" class="footer-hint"></p><div id="saldo-table"></div></section>`;
+ <section class="card card-pad"><div class="filter-row"><input id="saldo-search" class="wide" placeholder="Pesquisar EAN, código ou descrição"><select id="saldo-filtro" aria-label="Filtrar por saldo"><option value="">Todos os saldos</option><option value="negativo">Estoque negativo</option><option value="zerado">Estoque zerado</option><option value="positivo">Com estoque</option></select><button type="button" class="btn-outline" id="saldo-divergencias">Conferir Mapa × Saldo (CSV)</button></div><p id="saldo-divergencias-status" class="footer-hint">Compara somente os mapas ativos dos funcionários com o saldo importado, sem alterar registros.</p><p id="saldo-contagem" class="footer-hint"></p><div id="saldo-table"></div></section>
+ <dialog id="importar-dialog" class="dialog dialog-wide" aria-labelledby="importar-titulo">
+  <div class="modal-head"><h2 id="importar-titulo">Importar estoque do Procfit</h2><div class="modal-actions"><button type="button" class="icon-button" id="importar-fechar" aria-label="Fechar">&times;</button></div></div>
+  <div class="dialog-inner">
+   <h3>Colar do Procfit (CTRL + V)</h3><p>Na consulta de estoque do Procfit, selecione tudo, use CTRL + C e cole no campo abaixo. Nada é gravado antes de você confirmar.</p>
+   <textarea id="saldo-colar" class="saldo-colar" rows="3" spellcheck="false" autocomplete="off" aria-label="Colar o estoque copiado do Procfit" placeholder="Clique aqui e use CTRL + V"></textarea>
+   <div id="saldo-previa" role="status" aria-live="polite"></div>
+   <div class="form-actions"><button class="primary" id="colar-importar" type="button" data-icon-keep-label="true" disabled>Importar texto colado</button><button class="btn-outline" id="colar-limpar" type="button" data-icon-keep-label="true" hidden>Limpar</button></div>
+   <details class="saldo-arquivo"><summary>Importar por arquivo ODS ou CSV</summary><p>Relatório do Procfit com as colunas Empresa, C.Estoque, Produto, EAN, Secao e Saldo.</p>
+   <input type="file" accept=".ods,.csv,text/csv,application/vnd.oasis.opendocument.spreadsheet" id="import-csv">
+   <div class="form-actions"><button class="btn-outline" id="start-import" type="button">Importar ODS / CSV</button></div></details>
+   <pre id="import-progress" class="import-report" role="status" aria-live="polite"></pre>
+  </div>
+ </dialog>
+ <dialog id="import-progresso" class="progresso-dialog" aria-label="Importando estoque"><div class="progresso-inner">
+  <div class="progresso-anel" id="progresso-anel"><strong id="progresso-pct">0%</strong></div>
+  <p id="progresso-texto">Preparando…</p><p class="progresso-aviso">Não feche esta tela.</p></div></dialog>`;
  const num=n=>Number(n).toLocaleString('pt-BR');
  const negativos=()=>registros.filter(x=>Number(x.quantidade)<0).sort((a,b)=>Number(a.quantidade)-Number(b.quantidade));
  const doFiltro={negativo:q=>q<0,zerado:q=>q===0,positivo:q=>q>0};
@@ -52,7 +61,10 @@ async function saldo(){
    finally{botao.disabled=false;}
  };
 
- const progress=$('#import-progress');
+ const importDlg=$('#importar-dialog'),progress=$('#import-progress');
+ $('#abrir-importar').onclick=()=>{importDlg.showModal();$('#saldo-colar').focus();};
+ $('#importar-fechar').onclick=()=>{if(!rodandoImport)importDlg.close();};
+ importDlg.addEventListener('cancel',e=>{if(rodandoImport)e.preventDefault();});
  const linhasDoResumo=r=>[
   [r.negativos,'com estoque negativo (entram e ficam no aviso)'],[r.zerados,'com estoque zero'],
   [r.inativosZerados,'inativos com estoque zero, fora da importação'],[r.secaoIgnorada,'de seções ocultas (brinde, serviço, default)'],
@@ -64,18 +76,34 @@ async function saldo(){
   if(!p.itens.length)throw new Error(p.resumo.outraLoja?'As linhas são de outra loja. Nada foi importado.':'Nenhuma linha válida para importar.');
   return p;
  };
+ // V180: envio em paralelo (4 lotes ao mesmo tempo, 300 por lote) com a tela escurecida e o anel de 0 a 100%.
+ let rodandoImport=false;
+ const progressoDlg=$('#import-progresso');
+ progressoDlg.addEventListener('cancel',e=>{if(rodandoImport)e.preventDefault();});
+ const enviarLotes=async(itens,amostras)=>{
+  const LOTE=300,loja=state.user.perfil==='geral'?{loja:state.loja}:{};
+  const lotes=[];for(let i=0;i<itens.length;i+=LOTE)lotes.push(itens.slice(i,i+LOTE));
+  const total={importados:0,recuperados:0,duplicados:0,ignoradosTotal:0},ignorados=[...amostras];
+  let feitos=0,prox=0,erro=null;
+  const anel=$('#progresso-anel'),pct=$('#progresso-pct'),txt=$('#progresso-texto');
+  const pinta=()=>{const p=itens.length?Math.min(100,Math.round(feitos/itens.length*100)):100;anel.style.setProperty('--p',p);pct.textContent=p+'%';txt.textContent=`${num(feitos)} de ${num(itens.length)} produtos`;};
+  rodandoImport=true;progressoDlg.showModal();pinta();
+  // Repetir um lote é seguro: o servidor grava por loja e produto; cada EAN está em um lote só.
+  const worker=async()=>{while(prox<lotes.length&&!erro){const lote=lotes[prox++];
+   try{const r=await request('/estoque',{method:'POST',body:{itens:lote,...loja},timeout:60000,retries:2});
+    for(const k of Object.keys(total))total[k]+=Number(r[k])||0;
+    if(ignorados.length<30)ignorados.push(...(r.ignorados||[]).slice(0,30-ignorados.length));
+    feitos+=lote.length;pinta();
+   }catch(e){erro=e;}}};
+  try{await Promise.all(Array.from({length:Math.min(4,lotes.length)},worker));}
+  finally{rodandoImport=false;progressoDlg.close();}
+  if(erro)throw new Error(`${erro.message} Foram gravados ${num(total.importados)} de ${num(itens.length)}. Importe de novo para completar.`);
+  return {total,ignorados};
+ };
  // Caminho único do arquivo e do texto colado. Devolve true quando gravou.
  const importar=async({itens,resumo,amostras})=>{
   if(!await confirmDialog('Atualizar estoque',`Gravar o saldo de ${num(itens.length)} produtos?${resumo.negativos?` ${num(resumo.negativos)} deles estão com estoque negativo.`:''}`)){progress.textContent='Importação cancelada. Nada foi gravado.';return false;}
-  const total={importados:0,recuperados:0,duplicados:0,ignoradosTotal:0};const ignorados=[...amostras];
-  try{
-   for(let i=0;i<itens.length;i+=250){
-    progress.textContent=`Importando ${num(Math.min(i+250,itens.length))} de ${num(itens.length)}… Não feche esta tela.`;
-    const resultado=await request('/estoque',{method:'POST',body:{itens:itens.slice(i,i+250),...(state.user.perfil==='geral'?{loja:state.loja}:{})},timeout:60000,retries:2}); // repetir um lote é seguro: grava por loja e produto
-    for(const k of Object.keys(total))total[k]+=Number(resultado[k])||0;
-    ignorados.push(...(resultado.ignorados||[]).slice(0,Math.max(0,30-ignorados.length)));
-   }
-  }catch(e){throw new Error(`${e.message} Foram gravados ${num(total.importados)} de ${num(itens.length)}. Importe de novo para completar.`,{cause:e});}
+  const {total,ignorados}=await enviarLotes(itens,amostras);
   progress.textContent=['Importação concluída.',`Saldos gravados: ${num(total.importados)}`,...linhasDoResumo(resumo),
    total.recuperados?`EANs recuperados pelo código interno: ${num(total.recuperados)}`:'',total.duplicados?`EANs repetidos: ${num(total.duplicados)}`:'',
    total.ignoradosTotal?`Recusados pelo servidor ou repetidos: ${num(total.ignoradosTotal)}`:'',
