@@ -1,7 +1,11 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V182** (dezembro/2026).
+Versão atual: **V183** (dezembro/2026).
+
+**V183 — Contagem GLP-1: preencher o Forms automaticamente.**
+
+- Botão "Preencher o Forms" na contagem gera um texto (com as respostas do dia) para colar no Console do navegador na página do Microsoft Forms. O preenchedor (`public/assets/forms-glp1-console.js`) marca divergência (Sim/Não) e escolhe físico/Procfit nas listas, casando cada pergunta pelo código do produto, e não envia o formulário.
 
 **V182 — Contagem GLP-1 sem paginação.**
 

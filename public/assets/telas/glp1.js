@@ -41,8 +41,18 @@ export function telaGlp1(ctx) {
     ${hoje && antigo ? `<div class="notice warn" role="status">Há uma contagem digitada em ${dataBR(antigo.data)} e não salva neste aparelho.
      <button type="button" class="btn-outline" data-icon-keep-label id="glp1-antigo-usar">Usar na contagem de hoje</button> <button type="button" class="btn-outline danger" data-icon-keep-label id="glp1-antigo-descartar">Descartar</button></div>` : ''}
     <div id="glp1-tabela"></div>
-    ${hoje && dados.itens.length ? `<div class="form-actions" style="flex-wrap:wrap"><span class="footer-hint" id="glp1-resumo" style="flex:1 1 100%"></span><button type="button" class="btn-outline" id="glp1-descartar" data-icon-keep-label hidden>Descartar digitação</button><button type="button" class="primary" id="glp1-salvar">Salvar contagem de hoje</button></div>` : ''}
+    ${hoje && dados.itens.length ? `<div class="form-actions" style="flex-wrap:wrap"><span class="footer-hint" id="glp1-resumo" style="flex:1 1 100%"></span><button type="button" class="btn-outline" id="glp1-descartar" data-icon-keep-label hidden>Descartar digitação</button><button type="button" class="btn-outline" id="glp1-forms" data-icon-keep-label>Preencher o Forms</button><button type="button" class="primary" id="glp1-salvar">Salvar contagem de hoje</button></div>` : ''}
    </section>
+   ${hoje && dados.itens.length ? `<dialog id="glp1-forms-dialog" class="dialog dialog-wide"><div class="dialog-inner">
+     <h3>Preencher o Forms automaticamente</h3>
+     <ol class="footer-hint" style="margin:0 0 10px;padding-left:18px">
+      <li>Abra o formulário do Forms (na primeira página) e o Console do navegador (tecla F12 → aba "Console").</li>
+      <li>Cole o texto abaixo e aperte Enter.</li>
+      <li>Ele preenche sozinho e <strong>para antes de enviar</strong>: confira e clique em Enviar.</li>
+     </ol>
+     <textarea id="glp1-forms-texto" readonly rows="6" style="width:100%;font-family:monospace;font-size:12px" aria-label="Texto para colar no Console do Forms"></textarea>
+     <div class="form-actions"><button type="button" class="btn-outline" id="glp1-forms-fechar">Fechar</button><button type="button" class="primary" id="glp1-forms-copiar" data-icon-keep-label>Copiar</button></div>
+    </div></dialog>` : ''}
    ${dados.pode_editar ? `<section class="card card-pad" style="margin-top:18px"><h2>Itens da contagem</h2>
     <p class="footer-hint">${dados.itens.length} produto(s) na contagem. Use "Organizar ordem" para deixá-los na sequência da sua contagem.</p>
     <div class="form-actions">${dados.itens.length > 1 ? '<button type="button" class="btn-outline" id="glp1-abrir-ordem" data-icon-keep-label>Organizar ordem</button>' : ''}<button type="button" class="btn-outline" id="glp1-abrir-incluir">Incluir produtos</button></div></section>
@@ -86,6 +96,7 @@ export function telaGlp1(ctx) {
   document.querySelectorAll('.glp1-fisico').forEach(inp => inp.oninput = () => { digitado[inp.closest('tr').dataset.produto] = inp.value; guardar(); diferencas(); });
   document.querySelectorAll('.glp1-fisico').forEach((inp, n, todos) => inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); (todos[n + 1] || $('#glp1-salvar'))?.focus(); } });
   if ($('#glp1-salvar')) $('#glp1-salvar').onclick = salvar;
+  if ($('#glp1-forms')) $('#glp1-forms').onclick = preencherForms;
   if ($('#glp1-atualizar')) $('#glp1-atualizar').onclick = atualizarEstoque;
   if ($('#glp1-descartar')) $('#glp1-descartar').onclick = async () => {
    if (!await confirmDialog('Descartar digitação', 'Apagar o que foi digitado e ainda não foi salvo? A contagem já salva não muda.')) return;
@@ -214,6 +225,38 @@ export function telaGlp1(ctx) {
    toast(`Contagem salva: ${r.salvos} item(ns), ${r.divergentes} com diferença.`);
    await carregar();
   } catch (err) { toast(err.message, true); b.disabled = false; }
+ }
+
+ // V183 — Monta as respostas desta contagem (por código interno) para o preenchedor do Forms.
+ function respostasDaContagem(){
+  return Object.fromEntries([...document.querySelectorAll('#glp1-tabela tbody tr')].map(tr => {
+   const codigo = tr.children[0].textContent.trim();
+   const sist = tr.querySelector('[data-sist]')?.dataset.sist ?? '';
+   const fis = (tr.querySelector('.glp1-fisico')?.value || '').trim();
+   if (!codigo || fis === '') return null;
+   const procfit = sist === '' ? 0 : Number(sist), fisico = Number(fis);
+   return [codigo, { divergencia: fisico !== procfit, fisico, procfit }];
+  }).filter(Boolean));
+ }
+ async function preencherForms(){
+  const resp = respostasDaContagem();
+  const n = Object.keys(resp).length;
+  if (!n) return toast('Digite as contagens antes de gerar o preenchimento.', true);
+  const ident = { nome: state.user?.nome || '', loja: String(state.user?.loja || state.loja || '') };
+  let filler = '';
+  try { filler = await fetch('/assets/forms-glp1-console.js').then(r => r.ok ? r.text() : ''); } catch { /* offline/sem rede */ }
+  const cola = `window.RESPOSTAS_GLP1 = ${JSON.stringify(resp)};\nwindow.IDENT_GLP1 = ${JSON.stringify(ident)};\n`
+   + (filler || '/* Não consegui carregar o preenchedor. Recarregue a página e tente de novo. */');
+  const dlg = $('#glp1-forms-dialog'), ta = $('#glp1-forms-texto');
+  ta.value = cola;
+  dlg.showModal();
+  const copiar = async () => {
+   try { await navigator.clipboard.writeText(cola); toast(`Copiado: ${n} produto(s). Cole no Console do Forms.`); }
+   catch { ta.focus(); ta.select(); try { document.execCommand('copy'); toast('Copiado. Cole no Console do Forms.'); } catch { toast('Selecione o texto e copie manualmente.', true); } }
+  };
+  $('#glp1-forms-copiar').onclick = copiar;
+  $('#glp1-forms-fechar').onclick = () => dlg.close();
+  copiar();
  }
 
  return carregar();
