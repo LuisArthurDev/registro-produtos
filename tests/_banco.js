@@ -22,8 +22,13 @@ export function banco({ perfil = 'admin', tabelas = {}, rpc = {} } = {}){
  dados.usuarios = [{ id:ADM, nome:'Conferente', loja_id:'151', perfil, ativo:true }];
  dados.sessoes = [{ token_hash:createHash('sha256').update(TOKEN).digest('hex'), usuario_id:ADM, expira_em:'2099-01-01T00:00:00Z', ultima_atividade:agora(), manter_conectado:true, usuario:dados.usuarios[0] }];
  globalThis.fetch = async (url, opts = {}) => {
-  const u = new URL(url), nome = u.pathname.split('/rest/v1/')[1], metodo = opts.method || 'GET', body = opts.body ? JSON.parse(opts.body) : null;
+  const u = new URL(url);
   if (u.hostname !== 'mock.supabase.co') return antes(url, opts);
+  if (u.pathname.includes('/storage/v1/')){                 // Storage (upload/URL assinada/exclusão): resposta mínima.
+   const d = u.pathname.includes('/object/sign/') ? { signedURL:'/object/sign' + u.pathname.split('/object/sign')[1] + '?token=mock' } : { Key:'ok' };
+   return new Response(JSON.stringify(d), { status:200, headers:{ 'content-type':'application/json' } });
+  }
+  const nome = u.pathname.split('/rest/v1/')[1], metodo = opts.method || 'GET', body = opts.body ? JSON.parse(opts.body) : null;
   const resp = (d, status = 200) => new Response(d === null ? '' : JSON.stringify(d), { status, headers:{ 'content-type':'application/json' } });
   if (nome.startsWith('rpc/')) { const [d, s] = [].concat(await rpc[nome.slice(4)]?.(body) ?? [[null]]); return resp(d, s); }
   const t = dados[nome] ||= [], livres = ['select','order','limit','offset','on_conflict'];
