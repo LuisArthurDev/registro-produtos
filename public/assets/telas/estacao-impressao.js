@@ -14,10 +14,20 @@ export function telaEstacaoImpressao(ctx){
     'Deixe esta aba aberta no computador ligado à impressora. As folhas enviadas do celular (Imprimir Retirada → "Enviar para o PC") aparecem aqui e são impressas.')
     + `<section class="card card-pad">
         <label class="rom-field" style="flex-direction:row;align-items:center;gap:8px">
-          <input type="checkbox" id="est-auto"> Imprimir automaticamente quando chegar
+          <input type="checkbox" id="est-auto"> Imprimir automaticamente quando chegar (sai direto, sem clicar)
         </label>
+        <div class="form-actions"><button type="button" class="btn-outline" id="est-teste" data-icon-keep-label>Imprimir folha de teste</button></div>
         <p class="footer-hint" id="est-status">Aguardando folhas…</p>
-        <p class="footer-hint">Dica: para imprimir sem confirmar a cada folha, abra o Chrome com a opção de impressão direta (kiosk-printing). No clique normal, basta confirmar em "Imprimir".</p>
+        <details class="card card-pad" style="margin:10px 0">
+          <summary><strong>Escolher a impressora e imprimir direto, sem confirmar cada folha</strong></summary>
+          <p class="footer-hint">O navegador não deixa esta tela escolher a impressora nem pular a janela de impressão sozinho. Para sair direto na impressora que você quiser, configure o Chrome uma vez (Windows):</p>
+          <ol class="footer-hint" style="padding-left:18px;line-height:1.7">
+            <li><strong>Escolha a impressora</strong> deixando ela como <strong>padrão do Windows</strong>: Configurações → Bluetooth e dispositivos → Impressoras e scanners → desligue "Permitir que o Windows gerencie minha impressora padrão" → clique na impressora do cabo → <strong>Definir como padrão</strong>.</li>
+            <li><strong>Ligue a impressão direta no Chrome</strong>: clique com o botão direito no atalho do Chrome → Propriedades → no campo "Destino", no fim (depois das aspas, com um espaço) adicione <code>--kiosk-printing</code> → OK.</li>
+            <li>Feche o Chrome e abra de novo <strong>por esse atalho</strong>, entre no site, abra esta Estação e marque "Imprimir automaticamente".</li>
+          </ol>
+          <p class="footer-hint">Pronto: cada folha sai direto na impressora padrão, sem a janela de confirmação. Para trocar de impressora depois, basta mudar a padrão do Windows. Use o botão "Imprimir folha de teste" acima para conferir.</p>
+        </details>
         <div id="est-pendentes"></div>
         <h3 style="margin-top:18px">Últimas impressas</h3>
         <div id="est-recentes"></div>
@@ -26,6 +36,8 @@ export function telaEstacaoImpressao(ctx){
   const auto = $('#est-auto');
   auto.checked = localStorage.getItem(AUTO) === '1';
   auto.onclick = () => { localStorage.setItem(AUTO, auto.checked ? '1' : '0'); if (auto.checked) tick(); };
+  // Folha de teste: confirma se a impressão direta (kiosk-printing) está funcionando, sem precisar enviar do celular.
+  $('#est-teste').onclick = () => imprimirFolha('romaneios', [{ romaneio:'000000', destino:'TESTE', volumes:1 }], { loja, H, data:dataBR(new Date().toISOString()) });
 
   const cardJob = (j, acoes) => `<div class="notice" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
       <span><strong>${j.tipo === 'malotes' ? 'Malotes' : 'Romaneios'}</strong> · ${j.itens} item(ns)${j.de ? ` · de ${H(j.de)}` : ''} · ${dataBR(j.criado_em)} ${horaBR(j.criado_em)}${j.concluido_em ? ` · impressa ${horaBR(j.concluido_em)}` : ''}</span>

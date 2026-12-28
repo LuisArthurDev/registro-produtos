@@ -1,7 +1,9 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V186** (dezembro/2026).
+Versão atual: **V187** (dezembro/2026).
+
+**V187 — Estação de impressão: guia de impressão direta e folha de teste.** A tela **Estação de impressão** agora traz, dentro dela, o passo a passo para escolher a impressora (padrão do Windows) e imprimir direto, sem confirmar cada folha (Chrome com `--kiosk-printing`), além de um botão **"Imprimir folha de teste"** para conferir. O navegador não permite que a página escolha a impressora nem pule a janela de impressão por conta própria — por isso a configuração é feita uma vez no Chrome.
 
 **V186 — Estação de impressão (imprimir a Retirada do celular pelo PC).**
 
