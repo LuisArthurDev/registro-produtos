@@ -1,15 +1,9 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V188** (dezembro/2026).
+Versão atual: **V189** (dezembro/2026).
 
-**V188 — Fila de impressão com PDFs.** A **Estação de impressão** agora tem duas abas: **Retirada** (folhas de romaneios/malotes) e **Fila de impressão**, onde dá para enviar **PDFs por upload** (NF-e, romaneio inverso; até 3 MB), tanto do celular quanto do PC. Os arquivos ficam no Storage do Supabase (bucket privado `impressao`); o PC baixa e imprime cada um. Migração `083` cria o bucket e libera o tipo `documento` na fila.
-
-**V187 — Estação de impressão: guia de impressão direta e folha de teste.** A tela **Estação de impressão** agora traz, dentro dela, o passo a passo para escolher a impressora (padrão do Windows) e imprimir direto, sem confirmar cada folha (Chrome com `--kiosk-printing`), além de um botão **"Imprimir folha de teste"** para conferir. O navegador não permite que a página escolha a impressora nem pule a janela de impressão por conta própria — por isso a configuração é feita uma vez no Chrome.
-
-**V186 — Estação de impressão (imprimir a Retirada do celular pelo PC).**
-
-- Para quem tem a impressora ligada por cabo no computador: na aba **Imprimir Retirada**, o botão **"Enviar para o PC"** manda a folha (romaneios ou malotes) para uma fila da loja no servidor. No computador, a nova tela **Estação de impressão** (menu Rotina, conferente/gerente) fica aberta, recebe as folhas e imprime — no clique ou automaticamente, se ligado. Não precisa do Conector nem de Python; é só uma aba do site aberta no PC. Migração `082` cria a fila `impressao_fila`.
+**V189 — Reversão da Estação de impressão.** As funcionalidades da Estação de impressão e da Fila de impressão (V186–V188) foram removidas por não terem atendido ao fluxo esperado. A tela "Imprimir Retirada" volta a funcionar como antes (impressão direto pelo navegador, sem o botão "Enviar para o PC"). A migração `084` remove a fila e o bucket criados em `082`/`083`.
 
 **V185 — Saídas automáticas do mapa (Retiradas e Estoque zerado).**
 

@@ -31,7 +31,6 @@ import { telaProdutos } from './telas/produtos.js';
 import { telaPendencias } from './telas/pendencias.js';
 import { telaSaldo } from './telas/saldo.js';
 import { telaMapaRetirados } from './telas/mapa-retirados.js';   // V185
-import { telaEstacaoImpressao } from './telas/estacao-impressao.js';   // V186
 import { telaPainelGeral } from './telas/painelGeral.js';
 import { telaAdministradoresGeral } from './telas/administradoresGeral.js';
 import { telaUsuarios } from './telas/usuarios.js?v=144';
@@ -62,8 +61,8 @@ const AUTH_BRIDGE_KEY='rv_login_validado_para_lancamentos_v1';
 const special=['Estoque','Termolabil','Psicotropicos','Antibioticos'];
 // V95: menu agrupado por tarefa (só a ordem de exibição muda; rotas e permissões são as mesmas).
 // V170: menu por categorias — Rotina, Operação, Cadastros e Configurações.
-const menus=[['romaneios','box-out','Retiradas'],['imprimir-retirada','truck','Imprimir Retirada'],['estacao-impressao','printer','Estação de impressão'],['contagem-glp1','syringe','Contagem GLP-1'],['dashboard','dashboard','Dashboard'],['mapas','clipboard','Mapa de Validade'],['controle-validade','calendar','Controle de Validade'],['queima','recycle','Queima'],['perdas','package-x','Perdas'],['estoque-mapa','warehouse','Estoque'],['mapa-retirados','package-x','Itens tirados do mapa'],['transferencias','arrows','Transferências'],['sinalizacoes','flag','Sinalizados'],['pendencias','alert','Pendências'],['saldo','scale','Atualizar Estoque'],['produtos','barcode','Produtos EAN'],['usuarios','users','Funcionários'],['organizacao-secoes','board','Seções'],['auditoria','history','Histórico'],['notificacoes','bell','Notificações']];
-const GRUPO_MENU={romaneios:'Rotina','imprimir-retirada':'Rotina','estacao-impressao':'Rotina','contagem-glp1':'Rotina',dashboard:'Operação',mapas:'Operação','controle-validade':'Operação',queima:'Operação',perdas:'Operação','estoque-mapa':'Operação','mapa-retirados':'Operação',transferencias:'Operação',sinalizacoes:'Operação',pendencias:'Operação',saldo:'Cadastros',produtos:'Cadastros',usuarios:'Cadastros','organizacao-secoes':'Cadastros',auditoria:'Configurações',notificacoes:'Configurações'};
+const menus=[['romaneios','box-out','Retiradas'],['imprimir-retirada','truck','Imprimir Retirada'],['contagem-glp1','syringe','Contagem GLP-1'],['dashboard','dashboard','Dashboard'],['mapas','clipboard','Mapa de Validade'],['controle-validade','calendar','Controle de Validade'],['queima','recycle','Queima'],['perdas','package-x','Perdas'],['estoque-mapa','warehouse','Estoque'],['mapa-retirados','package-x','Itens tirados do mapa'],['transferencias','arrows','Transferências'],['sinalizacoes','flag','Sinalizados'],['pendencias','alert','Pendências'],['saldo','scale','Atualizar Estoque'],['produtos','barcode','Produtos EAN'],['usuarios','users','Funcionários'],['organizacao-secoes','board','Seções'],['auditoria','history','Histórico'],['notificacoes','bell','Notificações']];
+const GRUPO_MENU={romaneios:'Rotina','imprimir-retirada':'Rotina','contagem-glp1':'Rotina',dashboard:'Operação',mapas:'Operação','controle-validade':'Operação',queima:'Operação',perdas:'Operação','estoque-mapa':'Operação','mapa-retirados':'Operação',transferencias:'Operação',sinalizacoes:'Operação',pendencias:'Operação',saldo:'Cadastros',produtos:'Cadastros',usuarios:'Cadastros','organizacao-secoes':'Cadastros',auditoria:'Configurações',notificacoes:'Configurações'};
 // Indicadores de novidades do menu. Estado de leitura separado por usuário, loja e aba.
 const ABAS_NOVIDADES=['sinalizacoes','perdas','queima','transferencias'];
 const novidadesEstado={ultimos:{},consultando:false,temporizador:null,geracao:0};
@@ -148,9 +147,7 @@ const menuIconPaths={
  // V155: Retiradas (caixa saindo) com ícone próprio.
  'box-out':'<path d="M21 13v5l-9 4-9-4v-5M3 13l9 4 9-4M12 17v5"/><path d="M12 11V2M8 6l4-4 4 4"/>',
  // V170: Contagem GLP-1 (caneta injetora).
- syringe:'<path d="m18 2 4 4M17 7l3-3M19 9 8.7 19.3a2 2 0 0 1-2.8 0l-1.2-1.2a2 2 0 0 1 0-2.8L15 5M9 11l4 4M5 19l-3 3M14 4l6 6"/>',
- // V186: Estação de impressão (impressora).
- printer:'<path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M6 14h12v7H6z"/>'
+ syringe:'<path d="m18 2 4 4M17 7l3-3M19 9 8.7 19.3a2 2 0 0 1-2.8 0l-1.2-1.2a2 2 0 0 1 0-2.8L15 5M9 11l4 4M5 19l-3 3M14 4l6 6"/>'
 };
 function navIcon(name){return `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${menuIconPaths[name]||menuIconPaths.dashboard}</svg>`;}
 
@@ -364,7 +361,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)void mante
 function isAdmin(){return state.user?.perfil==='admin';}
 function isGerente(){return state.user?.perfil==='gerente';}
 // V166: o gerente vê no Painel só a rotina (Retiradas, Imprimir Retirada e Contagem GLP-1).
-const gerenteMenuIds=new Set(['romaneios','imprimir-retirada','estacao-impressao','contagem-glp1']);   // V170: + Contagem GLP-1; V186: + Estação de impressão
+const gerenteMenuIds=new Set(['romaneios','imprimir-retirada','contagem-glp1']);   // V170: + Contagem GLP-1
 function rotaInicial(){return isGeral()?'painel-geral':isGerente()?'romaneios':'dashboard';}
 const podeMenu=m=>isAdmin()||(isGerente()?gerenteMenuIds.has(m[0]):m[0]==='notificacoes');
 function isGeral(){return state.user?.perfil==='geral';}
@@ -582,7 +579,7 @@ async function renderRoute(route,{redesenho=false}={}){
   if(isGeral()&&!['painel-geral','admins-geral','notificacoes'].includes(route))throw new Error('Use o Painel Geral para administrar as lojas.');
   switch(route){case 'painel-geral':await painelGeral();break;case 'admins-geral':await administradoresGeral();break;
    case 'dashboard':await dashboard();break;case 'lancamentos':await lancamentos(false);break;case 'visualizacao':await renderVisualizacao({request,abrirScannerEAN,content,user:state.user,isAdmin,statusVal,badgeValidade,nowBrISO,toast,confirmDialog});break;case 'mapas':await mapas();break;case 'controle-validade':await controleValidade();break;
-   case 'perdas':await perdas();break;case 'romaneios':if(!(isAdmin()||isGerente()))throw new Error('Romaneios: acesso do conferente da loja.');await romaneios();break;case 'imprimir-retirada':if(!(isAdmin()||isGerente()))throw new Error('Imprimir Retirada: acesso do conferente da loja.');telaRetirada({$,H,confirmDialog,header,request,state,table,toast,urlWithLoja});break;case 'estacao-impressao':if(!(isAdmin()||isGerente()))throw new Error('Estação de impressão: acesso do conferente da loja.');estacaoImpressao();break;case 'contagem-glp1':if(!(isAdmin()||isGerente()))throw new Error('Contagem GLP-1: acesso do administrador e do gerente da loja.');await telaGlp1({$,H,confirmDialog,dataBR,dtBR,header,pill,request,state,toast});break;case 'transferencias':await transferenciasPainel();break;case 'estoque-mapa':await mapas('Estoque');break;case 'saldo':await saldo();break;case 'mapa-retirados':if(!isAdmin())throw new Error('Itens tirados do mapa: acesso do Administrador de Loja.');await mapaRetirados();break;
+   case 'perdas':await perdas();break;case 'romaneios':if(!(isAdmin()||isGerente()))throw new Error('Romaneios: acesso do conferente da loja.');await romaneios();break;case 'imprimir-retirada':if(!(isAdmin()||isGerente()))throw new Error('Imprimir Retirada: acesso do conferente da loja.');telaRetirada({$,H,confirmDialog,header,state,table,toast});break;case 'contagem-glp1':if(!(isAdmin()||isGerente()))throw new Error('Contagem GLP-1: acesso do administrador e do gerente da loja.');await telaGlp1({$,H,confirmDialog,dataBR,dtBR,header,pill,request,state,toast});break;case 'transferencias':await transferenciasPainel();break;case 'estoque-mapa':await mapas('Estoque');break;case 'saldo':await saldo();break;case 'mapa-retirados':if(!isAdmin())throw new Error('Itens tirados do mapa: acesso do Administrador de Loja.');await mapaRetirados();break;
    case 'produtos':await produtos();break;case 'usuarios':await usuarios();break;case 'organizacao-secoes':if(!(isAdmin()||isGerente()))throw new Error('Seções: acesso reservado ao administrador da loja.');await renderOrganizacaoSecoes({request,content,header,toast});break;case 'auditoria':await historicoPaginado();break;
    case 'pendencias':await pendencias();break;case 'notificacoes':await notificacoes();break;default:await generic(route,menus.find(m=>m[0]===route)?.[2]||route);}
   if(renderEpoch!==routeRenderEpoch||state.route!==route)return;
@@ -1043,7 +1040,6 @@ function openPendingEdit(r,aoResolver){
 
 function saldo(...args){return telaSaldo({$,H,carregarTodasPaginas,compararMapaSaldo,confirmDialog,dtBR,exportCsv,getMaps,header,lerODS,linhasDoTextoCopiado,nowBrISO,parseCSV,prepararImportacaoEstoque,produtosConhecidos,request,state,table,toast,urlWithLoja},...args);} // tela em ./telas/saldo.js (V93)
 function mapaRetirados(...args){return telaMapaRetirados({$,H,confirmDialog,dataBR,dtBR,header,request,table,toast,urlWithLoja},...args);} // tela em ./telas/mapa-retirados.js (V185)
-function estacaoImpressao(...args){return telaEstacaoImpressao({$,H,header,request,state,toast,urlWithLoja},...args);} // tela em ./telas/estacao-impressao.js (V186)
 
 function parseCSV(txt){const first=(txt.split(/\r?\n/)[0]||''),sep=first.includes('\t')?'\t':first.includes(';')?';':',';const out=[];let row=[],cell='',inQuotes=false;for(let i=0;i<txt.length;i++){const c=txt[i];if(c==='"'){if(inQuotes&&txt[i+1]==='"'){cell+='"';i++;}else inQuotes=!inQuotes;}else if(!inQuotes&&c===sep){row.push(cell);cell='';}else if(!inQuotes&&(c==='\n'||c==='\r')){if(c==='\r'&&txt[i+1]==='\n')i++;row.push(cell);if(row.some(x=>x.length))out.push(row);row=[];cell='';}else cell+=c;}row.push(cell);if(row.some(x=>x.length))out.push(row);if(out[0]?.[0])out[0][0]=out[0][0].replace(/^\uFEFF/,'');return out;}
 function painelGeral(...args){return telaPainelGeral({$,H,abrirMeuPin,header,isGeral,navigate,renderRoute,request,state,table,toast},...args);} // tela em ./telas/painelGeral.js (V93)

@@ -6,7 +6,6 @@ import { elegivelTentativaVenda } from '../public/assets/tentativa.js';
 import { chaveSecao, secaoPadraoIgnorada, secaoNaoVisivel } from './secoes.js';
 import { ordenarSugestoesQueima } from './sugestoes-queima.js';
 import { romaneiosUsuario } from './_lib/romaneios.js'; // em _lib: arquivo em api/ com nome de rota vira função própria no Vercel (V102)
-import { tratarImpressao } from './_lib/impressao.js'; // V186: Estação de impressão (fila de folhas por loja)
 import { guardarEstoqueGlp1 } from './_lib/glp1.js';   // V178
 
 import { urlBase, secret, bad, norm, json, db, rows, one, parametrosPaginacaoCompleta, requestBody } from './_lib/supabase.js';
@@ -1686,7 +1685,7 @@ async function handle(req){
   const candidate=norm(query.get('route'));
   const pathname=candidate && /^[a-z/-]+$/i.test(candidate)?'/'+candidate:url.pathname.replace(/^\/api(?:\/index\.js)?/,'')||'/';
   if(req.method==='OPTIONS')return {sucesso:true};
-  if(req.method!=='GET'&&Number(req.headers['content-length']||0)>(pathname==='/impressao/documento'?4_500_000:2_000_000))throw bad('Solicitação muito grande.',413); // V188: upload de PDF (base64) precisa de corpo maior
+  if(req.method!=='GET'&&Number(req.headers['content-length']||0)>2_000_000)throw bad('Solicitação muito grande.',413);
   const body=req.method==='GET'?{}:requestBody(req);
   if(pathname==='/health') {const configurado=!!(urlBase()&&secret());if(query.get('check')==='1'){if(!configurado)throw bad('Configuração Supabase ausente no Vercel.',503);await one('lojas',{select:'id'});return {sucesso:true,servico:'operacional',banco:'acessivel'};}return {sucesso:true,servico:'operacional',supabaseConfigurado:configurado};}
   if(pathname==='/login'&&req.method==='POST')return login(body,req);
@@ -1801,7 +1800,6 @@ async function handle(req){
   if(pathname==='/atribuicao-secoes')return atribuicaoPorSecao(req,actor,body,query);
   if(pathname==='/organizacao-secoes')return organizarSecoes(req,actor,body);
   if(pathname==='/romaneios'||pathname.startsWith('/romaneios/'))return romaneiosUsuario(req,actor,pathname,body,query);
-  if(pathname.startsWith('/impressao'))return tratarImpressao(req,actor,pathname,body,query);
   if(pathname.startsWith('/produtos'))return produtos(req,actor,pathname,body,query);
   if(pathname==='/geral'&&req.method==='GET')return painelGeral(actor);
   if(pathname==='/geral/lojas'&&req.method==='POST')return cadastrarLojaGeral(actor,body);
