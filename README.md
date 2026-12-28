@@ -1,7 +1,11 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V185** (dezembro/2026).
+Versão atual: **V186** (dezembro/2026).
+
+**V186 — Estação de impressão (imprimir a Retirada do celular pelo PC).**
+
+- Para quem tem a impressora ligada por cabo no computador: na aba **Imprimir Retirada**, o botão **"Enviar para o PC"** manda a folha (romaneios ou malotes) para uma fila da loja no servidor. No computador, a nova tela **Estação de impressão** (menu Rotina, conferente/gerente) fica aberta, recebe as folhas e imprime — no clique ou automaticamente, se ligado. Não precisa do Conector nem de Python; é só uma aba do site aberta no PC. Migração `082` cria a fila `impressao_fila`.
 
 **V185 — Saídas automáticas do mapa (Retiradas e Estoque zerado).**
 

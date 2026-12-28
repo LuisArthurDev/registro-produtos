@@ -6,6 +6,7 @@ import { elegivelTentativaVenda } from '../public/assets/tentativa.js';
 import { chaveSecao, secaoPadraoIgnorada, secaoNaoVisivel } from './secoes.js';
 import { ordenarSugestoesQueima } from './sugestoes-queima.js';
 import { romaneiosUsuario } from './_lib/romaneios.js'; // em _lib: arquivo em api/ com nome de rota vira função própria no Vercel (V102)
+import { tratarImpressao } from './_lib/impressao.js'; // V186: Estação de impressão (fila de folhas por loja)
 import { guardarEstoqueGlp1 } from './_lib/glp1.js';   // V178
 
 import { urlBase, secret, bad, norm, json, db, rows, one, parametrosPaginacaoCompleta, requestBody } from './_lib/supabase.js';
@@ -1800,6 +1801,7 @@ async function handle(req){
   if(pathname==='/atribuicao-secoes')return atribuicaoPorSecao(req,actor,body,query);
   if(pathname==='/organizacao-secoes')return organizarSecoes(req,actor,body);
   if(pathname==='/romaneios'||pathname.startsWith('/romaneios/'))return romaneiosUsuario(req,actor,pathname,body,query);
+  if(pathname.startsWith('/impressao'))return tratarImpressao(req,actor,pathname,body,query);
   if(pathname.startsWith('/produtos'))return produtos(req,actor,pathname,body,query);
   if(pathname==='/geral'&&req.method==='GET')return painelGeral(actor);
   if(pathname==='/geral/lojas'&&req.method==='POST')return cadastrarLojaGeral(actor,body);
