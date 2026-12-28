@@ -87,28 +87,14 @@ export function folhaRetirada(tipo, itens, { loja, data, H }){
  return `<style>${ESTILO_RETIRADA}</style><div${meia ? ' class="ret-meia"' : ''}>${via('1ª via')}<div class="ret-corte"></div>${via('2ª via')}</div>`;
 }
 
-/** V186: injeta a folha e manda imprimir; resolve quando a impressão termina. Usada aqui e na Estação de impressão. */
-export function imprimirFolha(tipo, itens, { loja, data, H }){
- return new Promise(resolve => {
-  document.querySelector('#ret-print')?.remove();
-  const el = document.createElement('div'); el.id = 'ret-print';
-  el.innerHTML = folhaRetirada(tipo, itens, { loja, H, data });
-  document.body.append(el); document.body.classList.add('ret-imprimindo');
-  window.addEventListener('afterprint', () => { document.body.classList.remove('ret-imprimindo'); el.remove(); resolve(); }, { once:true });
-  const img = el.querySelector('img'), ir = () => setTimeout(() => window.print(), 50);   // espera o logo carregar
-  if (img.complete) ir(); else { img.onload = ir; img.onerror = ir; }
- });
-}
-
 export function telaRetirada(ctx){
- const { $, H, confirmDialog, header, request, state, table, toast, urlWithLoja } = ctx;
+ const { $, H, confirmDialog, header, state, table, toast } = ctx;
  const loja = String(state.user?.loja || state.loja || ''), CHAVE = `rv-retirada-${loja}-${state.user?.id || ''}`;
  let r = { romaneios:[], malotes:[] };
  try { const v = JSON.parse(localStorage.getItem(CHAVE) || 'null'); if (Array.isArray(v?.malotes) && Array.isArray(v?.romaneios)) r = v; } catch { /* rascunho ilegível: começa vazio */ }
 
  const rodape = (tipo, texto) => `<div id="ret-lista-${tipo}" class="ret-lista"></div><div class="ret-rodape"><strong id="ret-total-${tipo}" aria-live="polite"></strong>
   <div class="form-actions"><button type="button" class="primary" data-ret-imprimir="${tipo}">${texto}</button>
-   <button type="button" class="btn-outline" data-ret-enviar="${tipo}" data-icon-keep-label>Enviar para o PC</button>
    <button type="button" class="btn-outline danger" data-ret-limpar="${tipo}">Limpar lista</button></div></div>`;
  $('#content').innerHTML = header('Imprimir Retirada','Romaneios e malotes saem em folhas separadas, sempre em 2 vias.') + `<div id="ret-root" class="rom-root">
  <section class="card card-pad rom-card"><h2>Romaneios</h2>
@@ -136,7 +122,6 @@ export function telaRetirada(ctx){
    $(`#ret-lista-${tipo}`).innerHTML = vazio ? '' : linhas[tipo];
    $(`#ret-total-${tipo}`).textContent = tipo === 'malotes' ? `${r.malotes.length} malote(s)` : `${r.romaneios.length} romaneio(s) · ${FOLHAS.romaneios.soma(r.romaneios)} volume(s)`;
    document.querySelector(`[data-ret-imprimir="${tipo}"]`).disabled = vazio;
-   document.querySelector(`[data-ret-enviar="${tipo}"]`).disabled = vazio;
    document.querySelector(`[data-ret-limpar="${tipo}"]`).hidden = vazio;
   }
  }
@@ -152,22 +137,19 @@ export function telaRetirada(ctx){
   salvar(); f.querySelector('input').focus();
  });
  raiz.addEventListener('click', async e => {
-  const x = e.target.closest('[data-ret-excluir]'), l = e.target.closest('[data-ret-limpar]'), p = e.target.closest('[data-ret-imprimir]'), v = e.target.closest('[data-ret-enviar]');
+  const x = e.target.closest('[data-ret-excluir]'), l = e.target.closest('[data-ret-limpar]'), p = e.target.closest('[data-ret-imprimir]');
   if (x){ r[x.dataset.retExcluir].splice(Number(x.dataset.i), 1); return salvar(); }
   if (l && await confirmDialog('Limpar lista', `Apagar todos os ${l.dataset.retLimpar} desta folha?`)){ r[l.dataset.retLimpar] = []; salvar(); }
   if (p && !p.disabled) imprimir(p.dataset.retImprimir);
-  if (v && !v.disabled) enviarPc(v.dataset.retEnviar);
  });
  function imprimir(tipo){
-  imprimirFolha(tipo, r[tipo], { loja, H, data:new Date().toLocaleDateString('pt-BR', { timeZone:'America/Sao_Paulo' }) });
- }
- // V186: manda a folha para a fila do PC; a aba "Estação de impressão" aberta no computador imprime.
- async function enviarPc(tipo){
-  if (!r[tipo].length) return;
-  try {
-   const d = await request(urlWithLoja('/impressao/enviar'), { method:'POST', body:{ tipo, itens:r[tipo] } });
-   toast(`Folha de ${tipo === 'malotes' ? 'malotes' : 'romaneios'} enviada para o PC (${d.pendentes} na fila). Abra a "Estação de impressão" no computador.`);
-  } catch (err) { toast(err.message || 'Não foi possível enviar para o PC.', true); }
+  document.querySelector('#ret-print')?.remove();
+  const el = document.createElement('div'); el.id = 'ret-print';
+  el.innerHTML = folhaRetirada(tipo, r[tipo], { loja, H, data:new Date().toLocaleDateString('pt-BR', { timeZone:'America/Sao_Paulo' }) });
+  document.body.append(el); document.body.classList.add('ret-imprimindo');
+  window.addEventListener('afterprint', () => { document.body.classList.remove('ret-imprimindo'); el.remove(); }, { once:true });
+  const img = el.querySelector('img'), ir = () => setTimeout(() => window.print(), 50);   // espera o logo carregar
+  if (img.complete) ir(); else { img.onload = ir; img.onerror = ir; }
  }
  desenhar();
 }

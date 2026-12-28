@@ -14,10 +14,10 @@ test('V170: SQL 074 cria as tabelas e a coluna codigos do pedido', () => {
 
 test('V170: menu em categorias Rotina / Operação / Cadastros / Configurações', () => {
  const app = ler('public/assets/app.js');
- assert.match(app, /romaneios:'Rotina','imprimir-retirada':'Rotina','estacao-impressao':'Rotina','contagem-glp1':'Rotina'/);
+ assert.match(app, /romaneios:'Rotina','imprimir-retirada':'Rotina','contagem-glp1':'Rotina'/);
  assert.match(app, /auditoria:'Configurações',notificacoes:'Configurações'/);
  assert.match(app, /\['contagem-glp1','syringe','Contagem GLP-1'\]/);
- // gerente também usa a Contagem GLP-1 e a Estação de impressão (V186).
- assert.match(app, /gerenteMenuIds=new Set\(\['romaneios','imprimir-retirada','estacao-impressao','contagem-glp1'\]\)/);
+ // gerente também usa a Contagem GLP-1.
+ assert.match(app, /gerenteMenuIds=new Set\(\['romaneios','imprimir-retirada','contagem-glp1'\]\)/);
 });
 
