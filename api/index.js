@@ -1686,7 +1686,7 @@ async function handle(req){
   const candidate=norm(query.get('route'));
   const pathname=candidate && /^[a-z/-]+$/i.test(candidate)?'/'+candidate:url.pathname.replace(/^\/api(?:\/index\.js)?/,'')||'/';
   if(req.method==='OPTIONS')return {sucesso:true};
-  if(req.method!=='GET'&&Number(req.headers['content-length']||0)>2_000_000)throw bad('Solicitação muito grande.',413);
+  if(req.method!=='GET'&&Number(req.headers['content-length']||0)>(pathname==='/impressao/documento'?4_500_000:2_000_000))throw bad('Solicitação muito grande.',413); // V188: upload de PDF (base64) precisa de corpo maior
   const body=req.method==='GET'?{}:requestBody(req);
   if(pathname==='/health') {const configurado=!!(urlBase()&&secret());if(query.get('check')==='1'){if(!configurado)throw bad('Configuração Supabase ausente no Vercel.',503);await one('lojas',{select:'id'});return {sucesso:true,servico:'operacional',banco:'acessivel'};}return {sucesso:true,servico:'operacional',supabaseConfigurado:configurado};}
   if(pathname==='/login'&&req.method==='POST')return login(body,req);
