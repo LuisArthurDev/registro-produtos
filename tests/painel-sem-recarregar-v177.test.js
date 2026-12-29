@@ -11,7 +11,8 @@ const produtos = () => [{ id:'p1', ean:'7891000000017', codigo_interno:'10', des
 
 test('recarregar a tela inteira só em Atualizar, importação e casos sem resposta do servidor', () => {
  const n = Object.fromEntries(readdirSync(dir).filter(f => f.endsWith('.js')).map(f => [f, (ler(f).match(/renderRoute\(/g) || []).length]).filter(([, v]) => v));
- assert.deepEqual(n, { 'controleValidade.js':1, 'generic.js':5, 'mapas.js':2, 'notificacoes.js':2, 'painelGeral.js':1, 'transferenciasPainel.js':2 });
+ // painelGeral re-renderiza a tela após mudanças estruturais na lista de lojas: cadastrar (1) e excluir (1).
+ assert.deepEqual(n, { 'controleValidade.js':1, 'generic.js':5, 'mapas.js':2, 'notificacoes.js':2, 'painelGeral.js':2, 'transferenciasPainel.js':2 });
 });
 test('editar o mapa devolve só o que mudou e, com outro EAN, os dados do produto novo', async () => {
  const b = banco({ tabelas:{ produtos:produtos(), mapa_lancamentos:[{ id:ID, loja_id:'151', mapa_nome:'Ana', tipo_mapa:'funcionario', ean:'7891000000017', lote:'A', validade:'2027-05-01', quantidade:2, excluido_em:null }] } });

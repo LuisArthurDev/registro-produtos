@@ -1,7 +1,9 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V193** (dezembro/2026).
+Versão atual: **V194** (dezembro/2026).
+
+**V194 — Excluir loja em cascata (Painel Geral).** O Administrador Geral agora pode excluir uma loja e **todos os seus dados** (mapas, lançamentos, funcionários, administradores, histórico, queima, vencidos, transferências). A ação é **irreversível** e exige digitar o número exato da loja para confirmar. Roda uma rotina **transacional** no banco (`excluir_loja_cascata_v193`, migração 085): se qualquer passo falhar, nada é apagado — a operação falha de forma segura, nunca pela metade. Registro de auditoria global é mantido. ⚠️ Teste com uma loja de testes descartável logo após publicar, antes de usar em lojas reais.
 
 **V193 — Perfil clicável e Dashboard progressivo.** O bloco do perfil (acima de "Ir para lançamentos") ficou clicável e abre o diálogo "Meu perfil": trocar o próprio PIN (antes só o Administrador Geral podia), editar o nome e incluir a matrícula. Mudar o nome mantém os mapas vinculados (mesma cascata da rotina de renomear). No Dashboard, a consulta mais pesada (estoque completo) saiu do caminho crítico: o painel aparece assim que os mapas chegam e os números que dependem do estoque (saldo sem mapa, negativos, "Sem informação no mapa") são preenchidos logo depois. O esqueleto de carregamento já aparece imediatamente em todas as telas.
 

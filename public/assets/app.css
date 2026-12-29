@@ -1334,3 +1334,8 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 .sidebar-collapsed .user-profile.clickable-profile{margin:0}
 #perfil-dialog .perfil-sep{border:0;border-top:1px solid var(--line);margin:20px 0}
 #perfil-dialog .form-grid{margin-top:14px}
+/* V194 — Botão compacto (ações em tabela, ex.: excluir loja no Painel Geral) */
+.btn-sm{padding:4px 12px;font-size:13px;min-height:auto}
+.btn-outline.danger{border-color:#f6a3a3;color:#f6a3a3}
+.btn-outline.danger:hover{background:#3a1d22;border-color:#f6a3a3}
+#geral-del-dialog .notice.warn{margin:0 0 14px}

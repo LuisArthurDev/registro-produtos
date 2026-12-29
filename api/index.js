@@ -1382,6 +1382,25 @@ async function cadastrarLojaGeral(actor,body){
   return {sucesso:true,loja:{id,nome}};
 }
 
+// Exclusão GLOBAL de loja em cascata (V193): apaga a loja e TODOS os seus dados.
+// Irreversível. A rotina no banco (excluir_loja_cascata_v193) é transacional:
+// se faltar alguma tabela, faz rollback e nada é apagado (falha segura).
+async function excluirLojaGeral(actor,body){
+  geral(actor); // exige a conta titular do Painel Geral
+  const id=norm(body.codigo??body.id),confirmacao=norm(body.confirmacao);
+  if(!/^\d{1,12}$/.test(id))throw bad('Código de loja inválido.',422);
+  // Dupla confirmação: é preciso digitar o número exato da loja.
+  if(confirmacao!==id)throw bad('Para confirmar, digite o número exato da loja.',422);
+  const loja=await one('lojas',{id:`eq.${id}`,select:'id,nome'});
+  if(!loja)throw bad(`A loja ${id} não existe ou já foi removida.`,404);
+  const res=await db('rpc/excluir_loja_cascata_v193',{method:'POST',body:{p_ator:actor.id,p_loja:id}});
+  const resumo=Array.isArray(res)?res[0]:res;
+  // A loja (e sua auditoria) já foram apagadas; este registro é global (loja_id null).
+  try{await db('auditoria',{method:'POST',body:{loja_id:null,usuario_id:actor.id,acao:'excluir_loja_cascata',dados:{codigo:id,nome:loja.nome,registros_apagados:resumo&&resumo.registros_apagados}},prefer:'return=minimal'});}
+  catch(err){console.error('Falha ao auditar exclusão de loja:',err.message);}
+  return {sucesso:true,loja:{id,nome:loja.nome},resumo};
+}
+
 async function painelGeral(actor) {
   geral(actor);
   const [lojas,admins,usuarios]=await Promise.all([
@@ -1857,6 +1876,7 @@ async function handle(req){
   if(pathname.startsWith('/produtos'))return produtos(req,actor,pathname,body,query);
   if(pathname==='/geral'&&req.method==='GET')return painelGeral(actor);
   if(pathname==='/geral/lojas'&&req.method==='POST')return cadastrarLojaGeral(actor,body);
+  if(pathname==='/geral/lojas/excluir'&&req.method==='POST')return excluirLojaGeral(actor,body);
   if(pathname==='/mapas/excluir-lote'&&req.method==='DELETE'){
     if(actor.perfil!=='admin')throw bad('Exclusão em lote exclusiva do administrador da loja.',403);
     const ids=body.ids,uid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
