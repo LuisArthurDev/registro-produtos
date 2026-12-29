@@ -1339,3 +1339,29 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 .btn-outline.danger{border-color:#f6a3a3;color:#f6a3a3}
 .btn-outline.danger:hover{background:#3a1d22;border-color:#f6a3a3}
 #geral-del-dialog .notice.warn{margin:0 0 14px}
+/* V195 — Dropdown do perfil (Meu perfil, Ir para lançamentos, Sair da conta) */
+.profile-caret{margin-left:auto;color:var(--muted);display:inline-flex}
+.profile-caret .ui-icon{width:16px;height:16px}
+.user-profile[aria-expanded="true"] .profile-caret{transform:rotate(180deg)}
+.sidebar-collapsed .profile-caret{display:none}
+.profile-menu{position:fixed;width:238px;max-width:calc(100vw - 24px);background:#17263a;border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:0 18px 44px #000a;z-index:120;display:grid;gap:2px}
+.profile-menu[hidden]{display:none}
+.sidebar .profile-menu .side-launch,.sidebar .profile-menu .side-logout,.profile-menu .profile-menu-item{display:flex;align-items:center;gap:11px;width:100%;justify-content:flex-start;text-align:left;padding:11px 12px;margin:0;border:0;border-radius:9px;background:transparent;color:#d6e6f6;font-weight:600;font-size:13px;text-decoration:none;cursor:pointer}
+.sidebar .profile-menu .side-launch:hover,.sidebar .profile-menu .side-logout:hover,.profile-menu .profile-menu-item:hover,.profile-menu .side-launch:focus-visible,.profile-menu .side-logout:focus-visible,.profile-menu .profile-menu-item:focus-visible{background:#243750;outline:none}
+.profile-menu .side-action-icon{display:inline-flex;color:var(--accent)}
+.profile-menu .side-action-icon .ui-icon{width:18px;height:18px}
+.profile-menu .side-logout,.profile-menu .side-logout .side-action-icon{color:#f0b7bd}
+.profile-menu .side-launch-label,.profile-menu .side-logout-label,.profile-menu .profile-menu-label{display:inline;font-size:13px}
+/* Itens continuam visíveis mesmo com o menu lateral recolhido */
+.sidebar-collapsed .profile-menu .side-logout{display:flex}
+.sidebar-collapsed .profile-menu .side-launch{font-size:13px;padding:11px 12px}
+.sidebar-collapsed .profile-menu .side-launch span{font-size:13px}
+/* Modal Meu perfil */
+#perfil-dialog .perfil-head{display:flex;align-items:center;gap:13px;margin-bottom:4px}
+#perfil-dialog .perfil-avatar{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:#256b77;color:#fff;font-weight:800;font-size:20px;flex:0 0 46px}
+#perfil-dialog .perfil-head-info{flex:1;min-width:0}
+#perfil-dialog .perfil-head h3{margin:0}
+#perfil-dialog .perfil-sub{margin:4px 0 0;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#perfil-dialog .perfil-x{margin-left:auto;align-self:flex-start;font-size:24px;line-height:1;color:var(--muted);background:transparent;border:0}
+#perfil-dialog .perfil-x:hover{color:var(--text)}
+#perfil-dialog .form-section-title{margin-top:18px}

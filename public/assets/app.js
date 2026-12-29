@@ -249,8 +249,11 @@ function paginarTabelasSimples(){
 // Mantém um único acesso a Lançamentos mesmo se uma versão antiga adicionar botões repetidos.
 // A página de destino é própria do Vercel; não duplica o formulário nem o estado da SPA.
 function garantirAcessoUnicoAoLancamento(){
-  const sidebar=$('#sidebar'),bottom=sidebar?.querySelector('.side-bottom');
-  if(!sidebar||!bottom)return;
+  const sidebar=$('#sidebar');
+  if(!sidebar)return;
+  // O link de lançamentos e o Sair vivem no dropdown do perfil (#profile-menu) desde a V195.
+  const container=sidebar.querySelector('#profile-menu')||sidebar.querySelector('.side-bottom');
+  if(!container)return;
   const found=[...sidebar.querySelectorAll('#side-open-launch, .side-launch')];
   if(!found.length)return;
   const principal=found.find(el=>el.tagName==='A')||found[0];
@@ -258,8 +261,9 @@ function garantirAcessoUnicoAoLancamento(){
   if(principal.tagName==='A'){
     if(principal.getAttribute('href')!=='/lancamentos.html')principal.setAttribute('href','/lancamentos.html');
   }
-  const logout=bottom.querySelector('#btn-logout');
-  if(logout&&principal.nextElementSibling!==logout)bottom.insertBefore(principal,logout);
+  const logout=container.querySelector('#btn-logout');
+  // Só reordena quando ambos estão no mesmo contêiner (evita insertBefore inválido).
+  if(logout&&principal.parentElement===container&&logout.parentElement===container&&principal.nextElementSibling!==logout)container.insertBefore(principal,logout);
 }
 const observerAcessoLancamentos=new MutationObserver(garantirAcessoUnicoAoLancamento);
 observerAcessoLancamentos.observe($('#sidebar'),{childList:true,subtree:true});
@@ -476,14 +480,31 @@ function showApp(fromLogin=false){
   $('#user-name').textContent=state.user.nome;
   $('#user-role').textContent=({admin:'Administrador de loja',gerente:'Gerente',geral:'Administrador Geral',funcionario:'Funcionário'})[state.user.perfil]||state.user.perfil;
   $('#avatar').textContent=(state.user.nome||'U').slice(0,1).toUpperCase();
-  const perfilBox=document.querySelector('.user-profile');
-  if(perfilBox){
+  const perfilBox=document.querySelector('.user-profile'),perfilMenu=$('#profile-menu');
+  if(perfilBox&&perfilMenu){
     perfilBox.classList.add('clickable-profile');
     perfilBox.setAttribute('role','button');perfilBox.setAttribute('tabindex','0');
-    perfilBox.setAttribute('title','Meu perfil — nome, matrícula e PIN');
-    perfilBox.setAttribute('aria-label','Abrir meu perfil');
-    perfilBox.onclick=abrirMeuPerfil;
-    perfilBox.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();abrirMeuPerfil();}};
+    perfilBox.setAttribute('aria-haspopup','menu');perfilBox.setAttribute('aria-expanded','false');
+    perfilBox.setAttribute('title','Abrir menu do perfil');
+    perfilBox.setAttribute('aria-label','Abrir menu do perfil');
+    const fecharMenu=()=>{if(perfilMenu.hidden)return;perfilMenu.hidden=true;perfilBox.setAttribute('aria-expanded','false');};
+    const abrirMenu=()=>{
+      // Posiciona o dropdown logo acima do perfil (position:fixed evita cortes do menu recolhido).
+      const r=perfilBox.getBoundingClientRect();
+      perfilMenu.style.left=Math.max(8,r.left)+'px';
+      perfilMenu.style.bottom=(window.innerHeight-r.top+8)+'px';
+      perfilMenu.hidden=false;perfilBox.setAttribute('aria-expanded','true');
+    };
+    const alternarMenu=()=>{perfilMenu.hidden?abrirMenu():fecharMenu();};
+    perfilBox.onclick=alternarMenu;
+    perfilBox.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();alternarMenu();}else if(e.key==='Escape')fecharMenu();};
+    // Fecha ao clicar fora, ao rolar e no Escape.
+    document.addEventListener('click',e=>{if(!perfilMenu.hidden&&!perfilMenu.contains(e.target)&&!perfilBox.contains(e.target))fecharMenu();});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape')fecharMenu();});
+    window.addEventListener('scroll',fecharMenu,true);
+    $('#profile-menu-perfil').onclick=()=>{fecharMenu();abrirMeuPerfil();};
+    $('#side-open-launch')?.addEventListener('click',fecharMenu);
+    $('#btn-logout')?.addEventListener('click',fecharMenu);
   }
   $('#launch-to-panel').hidden=!(isAdmin()||isGerente());$('#side-open-launch').hidden=isGeral();
   const items=isGeral()?menusGeral:menus.filter(podeMenu);
@@ -1124,16 +1145,22 @@ function configurarMinhaSenha(){
 function abrirMeuPerfil(){
  let dlg=$('#perfil-dialog');
  if(!dlg){dlg=document.createElement('dialog');dlg.id='perfil-dialog';dlg.className='dialog';document.body.appendChild(dlg);}
+ const papel=({admin:'Administrador de loja',gerente:'Gerente',geral:'Administrador Geral',funcionario:'Funcionário'})[state.user.perfil]||state.user.perfil;
+ const inicial=H((state.user.nome||'U').slice(0,1).toUpperCase());
  dlg.innerHTML=`<div class="dialog-inner">
-  <h3>Meu perfil</h3>
-  <p class="footer-hint">Atualize seu nome e matrícula, ou troque seu PIN de acesso.</p>
+  <div class="perfil-head">
+   <span class="perfil-avatar">${inicial}</span>
+   <div class="perfil-head-info"><h3>Meu perfil</h3><p class="perfil-sub">${H(state.user.nome||'')} · ${H(papel)}</p></div>
+   <button type="button" class="icon-button perfil-x" id="perfil-cancel" data-no-action-icon aria-label="Fechar">×</button>
+  </div>
   <form id="perfil-form" autocomplete="off">
+   <p class="form-section-title">Dados da conta</p>
    <div class="form-grid">
     <label class="full">Nome<input id="perfil-nome" maxlength="120" value="${H(state.user.nome||'')}"></label>
     <label class="full">Matrícula <span class="subtle">(opcional, só números)</span><input id="perfil-matricula" inputmode="numeric" maxlength="20" value="${H(state.user.matricula||'')}"></label>
    </div>
    <p id="perfil-erro" class="error-note" hidden></p>
-   <div class="form-actions"><button type="button" class="btn-outline" id="perfil-cancel">Fechar</button><button type="submit" class="primary">Salvar dados</button></div>
+   <div class="form-actions"><button type="submit" class="primary">Salvar dados</button></div>
   </form>
   <hr class="perfil-sep">
   <form id="perfil-pin-form" autocomplete="off">
