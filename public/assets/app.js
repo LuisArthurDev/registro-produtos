@@ -475,7 +475,6 @@ function showApp(fromLogin=false){
   configurarBotaoDuploPerfil();
   $('#user-name').textContent=state.user.nome;
   $('#user-role').textContent=({admin:'Administrador de loja',gerente:'Gerente',geral:'Administrador Geral',funcionario:'Funcionário'})[state.user.perfil]||state.user.perfil;
-  $('#workspace-store').textContent=isGeral()?'Administração geral':'Loja '+state.user.loja;
   $('#avatar').textContent=(state.user.nome||'U').slice(0,1).toUpperCase();
   $('#launch-to-panel').hidden=!(isAdmin()||isGerente());$('#side-open-launch').hidden=isGeral();
   const items=isGeral()?menusGeral:menus.filter(podeMenu);
@@ -1016,7 +1015,7 @@ function openMapEdit(registro,aoSalvar){
  dialog.showModal();
 }
 
-function pendencias(...args){return telaPendencias({$,H,header,openPendingActions,pill,request,table},...args);} // tela em ./telas/pendencias.js (V93)
+function pendencias(...args){return telaPendencias({$,H,header,openPendingActions,pill,request,state,table},...args);} // tela em ./telas/pendencias.js (V93)
 function openPendingActions(registro,aoResolver){
  const dlg=$('#pending-actions-dialog'),info=$('#pending-action-info'),title=$('#pending-action-title'),details=$('#pending-action-details');
  const isCatalog=registro._tipo==='catalogo',d=registro.dados||{};

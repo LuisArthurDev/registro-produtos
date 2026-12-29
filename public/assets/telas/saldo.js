@@ -4,8 +4,10 @@
 export function telaSaldo(ctx, ...args) {
   const { $, H, carregarTodasPaginas, compararMapaSaldo, confirmDialog, dtBR, exportCsv, getMaps, header, lerODS, linhasDoTextoCopiado, nowBrISO, parseCSV, prepararImportacaoEstoque, produtosConhecidos, request, state, table, toast, urlWithLoja } = ctx;
 async function saldo(){
+ const rotaAlvo=state.route;
 // V179: lê em páginas; o cadastro inteiro do Procfit não cabe em uma resposta só.
  let registros=await carregarTodasPaginas(request,urlWithLoja('/estoque'));
+ if(state.route!==rotaAlvo)return;   // trocou de aba enquanto carregava
  $('#content').innerHTML=header('Atualizar Estoque','Saldo do Procfit por produto na loja. Independente das quantidades dos mapas de validade.',
  `<button class="primary" id="abrir-importar" type="button" data-icon-keep-label="true">Importar do Procfit</button>`)+
  `<div id="saldo-negativos"></div>

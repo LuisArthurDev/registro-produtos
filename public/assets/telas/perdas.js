@@ -2,9 +2,11 @@
  * As dependências chegam do app.js por parâmetro (mesmo padrão de organizacao-secoes.js e visualizacao.js).
  * Lista gerada por análise de escopo: só constantes e funções do app.js, nunca variáveis mutáveis. */
 export function telaPerdas(ctx, ...args) {
-  const { $, H, confirmDialog, dataBR, dtBR, getMaps, header, pill, printableTable, request, statusVal, table, toast } = ctx;
+  const { $, H, confirmDialog, dataBR, dtBR, getMaps, header, pill, printableTable, request, state, statusVal, table, toast } = ctx;
 async function perdas(){
+ const rotaAlvo=state.route;
  const [v,m]=await Promise.all([request('/vencidos'),getMaps()]),items=v.registros||[],salon=m.filter(x=>statusVal(x.validade,x.secao)[0]==='Vencido'&&Number(x.quantidade)>0);
+ if(state.route!==rotaAlvo)return;   // trocou de aba enquanto carregava
  let tab='retirados',q='';const danificado=x=>x.motivo==='danificado';
  const showEan=x=>x.ean_resolvido||x.ean||'Não informado';
  $('#content').innerHTML=header('Perdas e retiradas','Registros de produtos vencidos, danificados e produtos vencidos ainda em mapas.',

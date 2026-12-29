@@ -25,8 +25,10 @@ export function telaUsuarios(ctx, ...args) {
   const { $, H, abrirAtribuicaoPorSecao, confirmDialog, dataBR, dtBR, empty, getMaps, header, isAdmin, openPinReset, pill, printableTable, request, state, table, toast } = ctx;
 async function usuarios(){
  if(!isAdmin())throw new Error('Funcionários podem ser gerenciados somente por administradores de loja.');
+ const rotaAlvo=state.route;
  // V94: situação do mapa no ciclo atual (20 → 19). Se a consulta falhar, a tela abre normalmente sem a coluna preenchida.
  const [resp,mapasAtivos,ciclo]=await Promise.all([request('/usuarios'),getMaps(),request('/mapa-ciclo').catch(err=>({erro:err.message}))]);
+ if(state.route!==rotaAlvo)return;   // trocou de aba enquanto carregava
  const finalizadoEm=new Map((ciclo?.funcionarios||[]).filter(x=>x.finalizado_em).map(x=>[x.usuario_id,x.finalizado_em]));
  // V96: pedidos de finalização feitos pelo próprio funcionário (aguardando aceite / revisão pedida).
  const pedidoDe=new Map((ciclo?.funcionarios||[]).filter(x=>x.pedido_situacao).map(x=>[x.usuario_id,{situacao:x.pedido_situacao,em:x.pedido_em}]));

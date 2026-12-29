@@ -4,7 +4,9 @@
 export function telaControleValidade(ctx, ...args) {
   const { $, H, badgeValidade, carregarTodasPaginas, confirmDialog, dataBR, diasVencimento, elegivelTentativaVenda, exportCsv, getMaps, header, isAdmin, nomesMapasComFuncionariosAtivos, nowBrISO, printableTable, renderRoute, request, state, statusVal, table, toast } = ctx;
 async function controleValidade(){
+ const rotaAlvo=state.route;
  const [rows,stock]=await Promise.all([getMaps(),carregarTodasPaginas(request,'/estoque?comSaldo=1').then(registros=>({registros})).catch(()=>({registros:[]}))]);
+ if(state.route!==rotaAlvo)return;   // trocou de aba enquanto carregava: não sobrepor a nova tela
  const nomesAtivosControle=await nomesMapasComFuncionariosAtivos(rows);
  const vivos=rows.filter(x=>Number(x.quantidade)>0),saldos=(stock.registros||[]).filter(x=>Number(x.quantidade)>0),emap=new Set(vivos.map(x=>x.ean));
  const falta=saldos.filter(x=>x.ean&&!emap.has(x.ean));

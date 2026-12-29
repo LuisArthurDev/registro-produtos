@@ -1,7 +1,9 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V191** (dezembro/2026).
+Versão atual: **V192** (dezembro/2026).
+
+**V192 — Correções de navegação e menu.** O menu recolhido (desktop) parou de reabrir sozinho ao passar o mouse ou receber foco — ao clicar no símbolo para recolher, ele permanece recolhido. Removido o bloco "Loja ativa / Loja 151" do menu (ocupava espaço sem utilidade). E corrigida a **sobreposição ao trocar de aba**: se uma tela ainda estava carregando e o usuário mudava de aba, a resposta atrasada agora é descartada em vez de escrever por cima da tela nova (guarda por rota em Dashboard, Controle de Validade, Mapas, Estoque, Perdas, Funcionários, Transferências, Pendências, Painel Geral, Queima e Vencidos).
 
 **V191 — Correção dos cards de indicador.** Na V190, ao tornar os cartões de indicador clicáveis (botões), o sistema de ícones de ação os transformava em ícones, escondendo os números (Dashboard) e, no Controle de Validade, chegava a quebrar a tela. Os cartões-botão agora usam `data-no-action-icon` e voltam a mostrar título e número normalmente.
 
