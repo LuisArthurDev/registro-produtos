@@ -1223,3 +1223,138 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 .ordem-texto{flex:1;min-width:0;font-size:13px;overflow-wrap:anywhere}
 .ordem-botoes{display:flex;gap:6px;flex-shrink:0}
 .ordem-botoes button{min-height:40px;padding:6px 13px;font-size:15px}
+
+/* ====================================================================
+   V190 — Melhorias de fluidez e design (itens 1 a 27 da lista entregue)
+   ==================================================================== */
+
+/* (1,18,21) Skeletons: no lugar do texto "Consultando servidor…" mostramos
+   um esqueleto animado (cards + linhas), para a sensação de abrir na hora. */
+.sk-wrap{display:grid;gap:22px}
+.sk-line,.sk-box,.sk-row{background:linear-gradient(90deg,#182742 25%,#24395a 37%,#182742 63%);background-size:400% 100%;animation:sk-shimmer 1.4s ease infinite;border-radius:8px}
+@media(prefers-reduced-motion:reduce){.sk-line,.sk-box,.sk-row{animation:none}}
+@keyframes sk-shimmer{0%{background-position:100% 0}100%{background-position:0 0}}
+.sk-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px}
+.sk-stat{padding:22px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.sk-stat .sk-line{height:12px;width:60%;margin-bottom:16px}
+.sk-stat .sk-box{height:30px;width:45%}
+.sk-table{padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.sk-table .sk-line{height:14px;width:35%;margin-bottom:18px}
+.sk-row{height:15px;margin:15px 0}
+.sk-row:nth-child(2n){width:92%}
+.sk-row:nth-child(3n){width:84%}
+@media(max-width:1150px){.sk-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:580px){.sk-stats{grid-template-columns:1fr}}
+
+/* (2,15) Tabelas viram cartões no celular. O data-label é posto por
+   tabelas-responsivas.js em cada célula a partir do cabeçalho. Vale para
+   todas as tabelas em .table-wrap; para manter a rolagem use .no-cards. */
+@media(max-width:620px){
+ .table-wrap:not(.no-cards) table,
+ .table-wrap:not(.no-cards) thead,
+ .table-wrap:not(.no-cards) tbody,
+ .table-wrap:not(.no-cards) th,
+ .table-wrap:not(.no-cards) td,
+ .table-wrap:not(.no-cards) tr{display:block}
+ .table-wrap:not(.no-cards) table{min-width:0}
+ .table-wrap:not(.no-cards) thead{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);border:0}
+ .table-wrap:not(.no-cards) tbody tr{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 12px}
+ .table-wrap:not(.no-cards) tbody tr:hover{background:var(--panel)}
+ .table-wrap:not(.no-cards) tbody tr:last-child td{border-bottom:0}
+ .table-wrap:not(.no-cards) td{border:0;padding:7px 0;display:flex;justify-content:space-between;gap:14px;align-items:baseline;font-size:13px;white-space:normal}
+ .table-wrap:not(.no-cards) td::before{content:attr(data-label);color:var(--muted);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.04em;flex:0 0 auto;max-width:42%;text-align:left}
+ .table-wrap:not(.no-cards) td[data-label=""]::before,
+ .table-wrap:not(.no-cards) td:not([data-label])::before{display:none}
+ .table-wrap:not(.no-cards) td[data-label=""]{justify-content:flex-start}
+ .table-wrap:not(.no-cards) td .product-name{max-width:none;white-space:normal;text-align:right;overflow:visible}
+ .table-wrap:not(.no-cards) td .second{text-align:right}
+ /* última célula (ações / seleção) numa faixa própria com alvos grandes */
+ .table-wrap:not(.no-cards) tbody td:last-child{border-top:1px solid var(--line);margin-top:8px;padding-top:11px;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+ .table-wrap:not(.no-cards) tbody td:last-child::before{align-self:center;margin-right:auto}
+ .table-wrap:not(.no-cards) td .action-link,
+ .table-wrap:not(.no-cards) td button{min-height:40px}
+}
+
+/* (5,17,22) Cards de indicador (KPI) clicáveis levam à lista já filtrada. */
+.stat{position:relative}
+.stat.clickable{cursor:pointer;text-align:left;width:100%;font:inherit;color:inherit;transition:border-color .15s,transform .06s,background .15s}
+.stat.clickable:hover{border-color:var(--accent);background:var(--panel2)}
+.stat.clickable:active{transform:scale(.995)}
+.stat.clickable::after{content:"›";position:absolute;top:14px;right:16px;color:var(--muted);font-size:20px;line-height:1}
+.stat.clickable:hover::after{color:var(--accent)}
+
+/* (4,26) Menu recolhido (desktop): expande ao passar o mouse, revelando os
+   nomes; e foco de teclado sempre visível. */
+@media(min-width:901px){
+ .shell.sidebar-collapsed .sidebar{transition:width .14s ease}
+ .shell.sidebar-collapsed .sidebar:hover,
+ .shell.sidebar-collapsed .sidebar:focus-within{position:fixed;top:0;bottom:0;left:0;width:252px;z-index:40;padding:27px 15px 20px;overflow:auto;box-shadow:16px 0 46px #0008;background:#101a2b}
+ .shell.sidebar-collapsed .sidebar:hover .nav-label,
+ .shell.sidebar-collapsed .sidebar:focus-within .nav-label,
+ .shell.sidebar-collapsed .sidebar:hover .side-launch-label,
+ .shell.sidebar-collapsed .sidebar:focus-within .side-launch-label,
+ .shell.sidebar-collapsed .sidebar:hover .side-logout-label,
+ .shell.sidebar-collapsed .sidebar:focus-within .side-logout-label,
+ .shell.sidebar-collapsed .sidebar:hover .sidebar-brand>div,
+ .shell.sidebar-collapsed .sidebar:focus-within .sidebar-brand>div,
+ .shell.sidebar-collapsed .sidebar:hover .workspace>div,
+ .shell.sidebar-collapsed .sidebar:focus-within .workspace>div,
+ .shell.sidebar-collapsed .sidebar:hover .user-profile>div,
+ .shell.sidebar-collapsed .sidebar:focus-within .user-profile>div{display:block}
+ .shell.sidebar-collapsed .sidebar:hover .nav-group,
+ .shell.sidebar-collapsed .sidebar:focus-within .nav-group{height:auto;background:none;font-size:10px;margin:18px 12px 8px}
+ .shell.sidebar-collapsed .sidebar:hover .nav-item,
+ .shell.sidebar-collapsed .sidebar:focus-within .nav-item{justify-content:flex-start;gap:12px;padding:12px 13px}
+ .shell.sidebar-collapsed .sidebar:hover .nav-icon,
+ .shell.sidebar-collapsed .sidebar:focus-within .nav-icon{width:21px;height:21px;flex:0 0 21px}
+ .shell.sidebar-collapsed .sidebar:hover .workspace,
+ .shell.sidebar-collapsed .sidebar:focus-within .workspace{justify-content:flex-start;padding:13px}
+ .shell.sidebar-collapsed .sidebar:hover .sidebar-brand,
+ .shell.sidebar-collapsed .sidebar:focus-within .sidebar-brand{justify-content:flex-start;padding:0 10px 24px}
+ .shell.sidebar-collapsed .sidebar:hover .side-logout,
+ .shell.sidebar-collapsed .sidebar:focus-within .side-logout{justify-content:flex-start;padding:10px;font-size:inherit}
+ .shell.sidebar-collapsed .sidebar:hover .side-action-icon,
+ .shell.sidebar-collapsed .sidebar:focus-within .side-action-icon{font-size:inherit}
+}
+:focus-visible{outline:2px solid var(--v81-focus,#82eadd);outline-offset:2px}
+.nav-item:focus-visible,.side-logout:focus-visible{outline-offset:-2px}
+
+/* (6,9) Filtros recolhíveis no celular, com contador de filtros ativos. */
+.filtros-toggle{display:none}
+@media(max-width:620px){
+ .filtros-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;margin-bottom:14px;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:12px 14px;font-weight:700}
+ .filtros-toggle .filtros-count{background:var(--accent);color:#06242a;border-radius:99px;padding:2px 9px;font-size:12px;font-weight:800}
+ .filtros-toggle .filtros-count:empty{display:none}
+ .filtros-toggle .chev{transition:transform .15s;color:var(--muted)}
+ .filtros-toggle[aria-expanded="true"] .chev{transform:rotate(180deg)}
+ .filter-row.recolhiveis{display:none}
+ .filter-row.recolhiveis.aberto{display:grid}
+}
+
+/* (7) No celular o aviso (toast) vai para o topo, para nunca cobrir os
+   campos do formulário nem a barra fixa de salvar no rodapé. */
+@media(max-width:620px){
+ .toast,.toast[popover]{inset:calc(10px + env(safe-area-inset-top,0px)) 10px auto 10px;left:10px;right:10px;width:auto;max-width:none;transform:translateY(-16px)}
+ .toast.show{transform:none}
+}
+
+/* (10) Ação principal fixa no rodapé no celular: salvar lançamento e ações em lote. */
+@media(max-width:600px){
+ .launch-route #form-launch .form-actions{position:sticky;bottom:0;z-index:4;background:#0d1727f2;backdrop-filter:blur(6px);margin:14px -12px 0;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line)}
+}
+@media(max-width:620px){
+ .formula-bulk-controls{position:sticky;bottom:0;z-index:6;padding:12px 14px calc(12px + env(safe-area-inset-bottom,0px));background:#0d1727f2;border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(6px)}
+}
+
+/* (3) Pergunta de notificações como banner discreto, sem bloquear a tela. */
+.push-consent-dialog.as-banner{position:fixed;inset:auto 16px calc(16px + env(safe-area-inset-bottom,0px)) auto;margin:0;max-width:min(400px,calc(100vw - 32px));border:1px solid var(--line);box-shadow:var(--shadow);animation:banner-in .25s ease}
+.push-consent-dialog.as-banner::backdrop{background:transparent}
+.push-consent-dialog.as-banner .dialog-inner{padding:18px 20px}
+.push-consent-dialog.as-banner .push-consent-symbol{font-size:22px;margin-bottom:4px}
+.push-consent-dialog.as-banner h2{font-size:16px}
+@keyframes banner-in{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@media(max-width:620px){.push-consent-dialog.as-banner{inset:calc(10px + env(safe-area-inset-top,0px)) 10px auto 10px;left:10px;right:10px;max-width:none}}
+
+/* (25) Contraste: textos auxiliares um tom mais claro. */
+:root{--muted:#a7b8d0}
+.stat small,.breadcrumb-start,.subtle,.footer-hint{color:#aebfd6}

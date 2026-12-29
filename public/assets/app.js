@@ -195,7 +195,32 @@ function badgeValidade(iso,secao='',emQueima=false){
  return pill(texto,classe);
 }
 
-function loading(label='Consultando servidor…'){return `<section class="card card-pad"><div class="notice">${H(label)} Se sua conexão estiver lenta, esta operação pode levar alguns segundos.</div></section>`;}
+// V190: esqueleto animado no lugar da tela em branco "Consultando servidor…".
+function loading(label='Consultando servidor…'){
+ const stat='<div class="sk-stat"><div class="sk-line"></div><div class="sk-box"></div></div>';
+ const row='<div class="sk-row"></div>';
+ return `<div class="sk-wrap" role="status" aria-busy="true" aria-label="${H(label)}"><div class="sk-stats">${stat.repeat(4)}</div><div class="sk-table"><div class="sk-line"></div>${row.repeat(7)}</div></div>`;
+}
+// V190: no celular, agrupa cada barra de filtros num acordeão "Filtros (n)".
+// Só alterna uma classe CSS; os campos continuam no DOM (não quebra restauração nem eventos).
+function aplicarFiltrosRecolhiveis(root){
+ try{
+  if(!root?.querySelectorAll||!window.matchMedia('(max-width:620px)').matches)return;
+  for(const row of root.querySelectorAll('.filter-row')){
+   if(row.dataset.recolhivelPronto)continue;
+   if(row.querySelectorAll('input,select').length<3)continue;
+   row.dataset.recolhivelPronto='1';row.classList.add('recolhiveis');
+   const btn=document.createElement('button');btn.type='button';btn.className='filtros-toggle';btn.setAttribute('aria-expanded','false');
+   btn.innerHTML='<span>Filtros <span class="filtros-count"></span></span><span class="chev" aria-hidden="true">▾</span>';
+   const contar=()=>{let n=0;for(const c of row.querySelectorAll('input,select')){if(c.type==='checkbox'||c.type==='radio'){if(c.checked)n++;}else if(c.tagName==='SELECT'){if(c.selectedIndex>0)n++;}else if((c.value||'').trim())n++;}
+    const alvo=btn.querySelector('.filtros-count');alvo.textContent=n?String(n):'';};
+   row.addEventListener('input',contar);row.addEventListener('change',contar);
+   row.parentNode.insertBefore(btn,row);
+   btn.onclick=()=>{const aberto=row.classList.toggle('aberto');btn.setAttribute('aria-expanded',String(aberto));};
+   contar();
+  }
+ }catch(e){console.warn('Filtros recolhíveis:',e.message);}
+}
 function empty(label='Nenhum registro encontrado.'){return `<div class="empty"><span class="empty-icon">◎</span><strong>${H(label)}</strong><span>Altere os filtros ou consulte novamente.</span></div>`;}
 function header(title,subtitle,extra=''){return `<div class="page-head"><div><h1>${H(title)}</h1><p class="page-sub" title="${H(subtitle)}">${H(subtitle)}</p></div><div class="toolbar">${extra}</div></div>`;}
 function table(headers,rows){if(!rows.length)return empty();return `<div class="table-wrap"><table><thead><tr>${headers.map(x=>`<th scope="col">${H(x)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;}
@@ -454,7 +479,7 @@ function showApp(fromLogin=false){
   $('#avatar').textContent=(state.user.nome||'U').slice(0,1).toUpperCase();
   $('#launch-to-panel').hidden=!(isAdmin()||isGerente());$('#side-open-launch').hidden=isGeral();
   const items=isGeral()?menusGeral:menus.filter(podeMenu);
-  $('#menu').innerHTML=items.map(([id,icon,title],i)=>`${GRUPO_MENU[id]&&GRUPO_MENU[id]!==GRUPO_MENU[items[i-1]?.[0]]?'<div class="nav-group">'+GRUPO_MENU[id]+'</div>':''}<button class="nav-item" data-route="${id}" type="button" title="${H(title)}"><span class="nav-icon" aria-hidden="true">${navIcon(icon)}</span><span class="nav-label">${H(title)}</span></button>`).join('');
+  $('#menu').innerHTML=items.map(([id,icon,title],i)=>`${GRUPO_MENU[id]&&GRUPO_MENU[id]!==GRUPO_MENU[items[i-1]?.[0]]?'<div class="nav-group">'+GRUPO_MENU[id]+'</div>':''}<button class="nav-item" data-route="${id}" type="button" title="${H(title)}" aria-label="${H(title)}"><span class="nav-icon" aria-hidden="true">${navIcon(icon)}</span><span class="nav-label">${H(title)}</span></button>`).join('');
   $('#menu').onclick=e=>{const btn=e.target.closest('[data-route]');if(btn)navigate(btn.dataset.route);};
   iniciarNovidades();
   const p=localStorage.getItem(PENDING_KEY);if(p){try{const saved=JSON.parse(p);state.pending=(!saved.ownerId||saved.ownerId===state.user.id)?saved:null;}catch{localStorage.removeItem(PENDING_KEY);}}
@@ -590,6 +615,7 @@ async function renderRoute(route,{redesenho=false}={}){
   content.dataset.filtrosRota=route;
   if(coletorGets===coletor)coletorGets=null;
   content.__getsDaTela=[...coletor];content.dataset.telaPronta=route;   // V167: pronta para entrar na memória
+  aplicarFiltrosRecolhiveis(content);   // V190: no celular, filtros em acordeão com contador
   if(id){
     try{await restaurarFiltros(content,{storage:localStorage,key:chaveFiltros(id,loja,route)});}
     catch(err){console.warn('Não foi possível restaurar todos os filtros:',err.message);}
@@ -654,10 +680,11 @@ async function dashboard(){
  $('#content').innerHTML=header('Painel Conferente','Indicadores calculados sobre os registros da loja. Mês de lançamento separado do vencimento.',
  `${isAdmin()?'<button id="dash-new" class="primary" type="button">Ir para Lançamentos</button>':''}<button id="dash-print" class="btn-outline" type="button">Imprimir resumo</button><button id="dash-refresh" class="btn-outline" type="button">Atualizar</button>`)+
  (negativos?`<div class="notice warn aviso-negativos" role="status"><span><strong>${negativos} ${negativos===1?'produto':'produtos'} com estoque negativo</strong> na última importação do Procfit.</span><button type="button" id="dash-negativos" class="btn-outline" data-icon-keep-label="true">Ver produtos</button></div>`:'')+
- `<div class="stat-grid"><div class="card stat"><small>Total de lançamentos</small><strong>${base.length}</strong><p class="stat-subtitle">Lançamentos do mês: <b>${mes.length}</b></p></div>
- <div class="card stat"><small>Total lançado na Queima</small><strong>${queima._erro?'—':queimados}</strong><p class="stat-subtitle">${queima._erro?'Consulta indisponível':`Lançamentos do mês: <b>${queimaMes}</b>`}</p></div>
- <div class="card stat warn"><small>A vencer (até 160 dias)</small><strong>${proximos.length}</strong><p class="stat-subtitle">${primeiroPrazo===null?'Sem registros a vencer':`Próxima validade em ${primeiroPrazo} ${primeiroPrazo===1?'dia':'dias'}`}</p></div>
- <div class="card stat danger"><small>A retirar (regras da loja)</small><strong>${status.vencido}</strong><p>Inclui limite de retirada antecipada</p></div></div>
+ `<div class="stat-grid"><button type="button" class="card stat clickable" data-dash-rota="mapas"><small>Total de lançamentos</small><strong>${base.length}</strong><p class="stat-subtitle">Lançamentos do mês: <b>${mes.length}</b></p></button>
+ <button type="button" class="card stat clickable" data-dash-rota="queima"><small>Total lançado na Queima</small><strong>${queima._erro?'—':queimados}</strong><p class="stat-subtitle">${queima._erro?'Consulta indisponível':`Lançamentos do mês: <b>${queimaMes}</b>`}</p></button>
+ <button type="button" class="card stat warn clickable" data-dash-rota="controle-validade"><small>A vencer (até 160 dias)</small><strong>${proximos.length}</strong><p class="stat-subtitle">${primeiroPrazo===null?'Sem registros a vencer':`Próxima validade em ${primeiroPrazo} ${primeiroPrazo===1?'dia':'dias'}`}</p></button>
+ <button type="button" class="card stat danger clickable" data-dash-rota="controle-validade"><small>A retirar (regras da loja)</small><strong>${status.vencido}</strong><p>Inclui limite de retirada antecipada</p></button></div>
+ <p class="footer-hint dash-atualizado">Atualizado às ${new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}).format(new Date())}. Toque num indicador para abrir a lista.</p>
  <section class="card card-pad dashboard-fast-checks"><div class="page-head"><div><h2>Prazos reais e pendências</h2><p>Contagem de registros ativos pela data de vencimento, sem aplicar antecipações de retirada.</p></div><button type="button" id="dash-go-maps" class="btn-outline">Abrir Mapa de Validade</button></div>
  <div class="stat-grid"><div class="card stat"><small>Vencidos de fato</small><strong>${vencidosReais}</strong></div><div class="card stat"><small>Até 7 dias</small><strong>${prazos[0]}</strong></div><div class="card stat"><small>Até 15 dias</small><strong>${prazos[1]}</strong></div><div class="card stat"><small>Até 30 dias</small><strong>${prazos[2]}</strong></div></div>
  <p class="footer-hint">Registros em mais de um mapa com o mesmo EAN, lote e validade: <strong>${repetidos}</strong> combinação(ões). Produtos sem responsável: <strong>${semResponsavel}</strong>.</p></section>
@@ -685,6 +712,8 @@ async function dashboard(){
  $('#dash-table').innerHTML=table(['Produto / EAN','Mapa','Lote','Validade','Quantidade','Situação'],items.slice(0,200).map(r=>`<tr><td><strong>${H(r.descricao||r.ean)}</strong><span class="second">${H(r.ean)}</span></td><td>${H(r.mapa_nome)}</td><td>${H(r.lote)}</td><td>${dataBR(r.validade)}</td><td>${H(r.quantidade)}</td><td>${badgeValidade(r.validade,r.secao)}</td></tr>`));};
  $('#dash-search').oninput=draw;$('#dash-status').onchange=draw;draw();
  $('#dash-central-novidades')?.addEventListener('click',e=>{const rota=e.target.closest('[data-central-rota]')?.dataset.centralRota;if(rota)navigate(rota);});
+ // V190: cards do Dashboard clicáveis abrem a tela correspondente.
+ for(const b of $('#content').querySelectorAll('[data-dash-rota]'))b.onclick=()=>navigate(b.dataset.dashRota);
  let cicloDadosExportacao=null;
  const mostrarCiclo=d=>{
    const linhas=$('#dash-ciclo-linhas');if(state.route!=='dashboard'||!linhas?.isConnected)return;
@@ -1192,7 +1221,12 @@ prepararPush();
 // Primeiro acesso em qualquer página: pergunta clara antes de pedir permissão nativa.
 // Não exige aceitar para usar o sistema e não insiste após uma escolha no dispositivo.
 const consentDialog=$('#push-consent-dialog');
-function exibirConsentimento(){if(!escolhaPush(state.user)&&!consentDialog.open)consentDialog.showModal();}
+// V190: pergunta de notificações como banner discreto (não bloqueia a tela) e só depois da primeira olhada.
+function exibirConsentimento(){
+ if(escolhaPush(state.user)||consentDialog.open)return;
+ consentDialog.classList.add('as-banner');
+ setTimeout(()=>{if(state.user&&!escolhaPush(state.user)&&!consentDialog.open)consentDialog.show();},2500);
+}
 $('#push-consent-yes').onclick=async()=>{
  const b=$('#push-consent-yes'),msg=$('#push-consent-feedback');b.disabled=true;msg.textContent='Solicitando permissão ao navegador…';
  try{const r=await ativarPush(state.user, state.user?request:null);msg.textContent=r.detalhe||'Permissão registrada.';consentDialog.close();toast(r.detalhe||'Notificações ativadas.');}

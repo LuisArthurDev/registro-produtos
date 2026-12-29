@@ -1,7 +1,9 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V189** (dezembro/2026).
+Versão atual: **V190** (dezembro/2026).
+
+**V190 — Fluidez e design (celular e PC).** Melhorias de interface sem mudar regras de negócio: telas pesadas abrem com _skeleton_ animado no lugar do texto "Consultando servidor…"; no celular, as tabelas viram cartões (um por item, com rótulos); os cartões de indicador (Dashboard, Controle de Validade e Visualização) passam a ser clicáveis e abrem a lista já filtrada; no computador, o menu recolhido mostra os nomes ao passar o mouse e os botões ganharam `aria-label`; no celular, cada barra de filtros vira um acordeão "Filtros (n)"; o pedido de notificações passou de janela bloqueante para um banner discreto; o aviso (toast) vai para o topo no celular para não cobrir campos; a barra de salvar do lançamento e as ações em lote ficam fixas no rodapé; foco de teclado sempre visível e contraste um pouco maior. Sem alterações de banco.
 
 **V189 — Reversão da Estação de impressão.** As funcionalidades da Estação de impressão e da Fila de impressão (V186–V188) foram removidas por não terem atendido ao fluxo esperado. A tela "Imprimir Retirada" volta a funcionar como antes (impressão direto pelo navegador, sem o botão "Enviar para o PC"). A migração `084` remove a fila e o bucket criados em `082`/`083`.
 
