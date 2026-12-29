@@ -476,6 +476,15 @@ function showApp(fromLogin=false){
   $('#user-name').textContent=state.user.nome;
   $('#user-role').textContent=({admin:'Administrador de loja',gerente:'Gerente',geral:'Administrador Geral',funcionario:'Funcionário'})[state.user.perfil]||state.user.perfil;
   $('#avatar').textContent=(state.user.nome||'U').slice(0,1).toUpperCase();
+  const perfilBox=document.querySelector('.user-profile');
+  if(perfilBox){
+    perfilBox.classList.add('clickable-profile');
+    perfilBox.setAttribute('role','button');perfilBox.setAttribute('tabindex','0');
+    perfilBox.setAttribute('title','Meu perfil — nome, matrícula e PIN');
+    perfilBox.setAttribute('aria-label','Abrir meu perfil');
+    perfilBox.onclick=abrirMeuPerfil;
+    perfilBox.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();abrirMeuPerfil();}};
+  }
   $('#launch-to-panel').hidden=!(isAdmin()||isGerente());$('#side-open-launch').hidden=isGeral();
   const items=isGeral()?menusGeral:menus.filter(podeMenu);
   $('#menu').innerHTML=items.map(([id,icon,title],i)=>`${GRUPO_MENU[id]&&GRUPO_MENU[id]!==GRUPO_MENU[items[i-1]?.[0]]?'<div class="nav-group">'+GRUPO_MENU[id]+'</div>':''}<button class="nav-item" data-route="${id}" type="button" title="${H(title)}" aria-label="${H(title)}"><span class="nav-icon" aria-hidden="true">${navIcon(icon)}</span><span class="nav-label">${H(title)}</span></button>`).join('');
@@ -1095,6 +1104,59 @@ function configurarMinhaSenha(){
   }catch(err){error.textContent=err.message;error.hidden=false;}
   finally{submit.disabled=false;}
  };
+}
+function abrirMeuPerfil(){
+ let dlg=$('#perfil-dialog');
+ if(!dlg){dlg=document.createElement('dialog');dlg.id='perfil-dialog';dlg.className='dialog';document.body.appendChild(dlg);}
+ dlg.innerHTML=`<div class="dialog-inner">
+  <h3>Meu perfil</h3>
+  <p class="footer-hint">Atualize seu nome e matrícula, ou troque seu PIN de acesso.</p>
+  <form id="perfil-form" autocomplete="off">
+   <div class="form-grid">
+    <label class="full">Nome<input id="perfil-nome" maxlength="120" value="${H(state.user.nome||'')}"></label>
+    <label class="full">Matrícula <span class="subtle">(opcional, só números)</span><input id="perfil-matricula" inputmode="numeric" maxlength="20" value="${H(state.user.matricula||'')}"></label>
+   </div>
+   <p id="perfil-erro" class="error-note" hidden></p>
+   <div class="form-actions"><button type="button" class="btn-outline" id="perfil-cancel">Fechar</button><button type="submit" class="primary">Salvar dados</button></div>
+  </form>
+  <hr class="perfil-sep">
+  <form id="perfil-pin-form" autocomplete="off">
+   <p class="form-section-title">Trocar PIN</p>
+   <div class="form-grid">
+    <label class="full">PIN atual<input id="perfil-pin-atual" class="pin-mascarado" inputmode="numeric" autocomplete="off"></label>
+    <label>Novo PIN<input id="perfil-pin-novo" class="pin-mascarado" inputmode="numeric" autocomplete="off"></label>
+    <label>Confirmar<input id="perfil-pin-conf" class="pin-mascarado" inputmode="numeric" autocomplete="off"></label>
+   </div>
+   <p class="footer-hint">De 6 a 12 dígitos. As demais sessões serão encerradas.</p>
+   <p id="perfil-pin-erro" class="error-note" hidden></p>
+   <div class="form-actions"><button type="submit" class="btn-outline">Alterar PIN</button></div>
+  </form>
+ </div>`;
+ $('#perfil-cancel').onclick=()=>dlg.close();
+ $('#perfil-form').onsubmit=async e=>{
+  e.preventDefault();const err=$('#perfil-erro');err.hidden=true;
+  const nome=$('#perfil-nome').value.trim(),matricula=$('#perfil-matricula').value.trim();
+  const body={};
+  if(nome!==(state.user.nome||''))body.nome=nome;
+  if(matricula!==(state.user.matricula||''))body.matricula=matricula;
+  if(!Object.keys(body).length){err.textContent='Nenhuma alteração para salvar.';err.hidden=false;return;}
+  const btn=e.target.querySelector('[type=submit]');btn.disabled=true;
+  try{const r=await request('/conta/perfil',{method:'PATCH',body,retries:0,timeout:40000});
+   if(r.usuario){state.user=r.usuario;$('#user-name').textContent=state.user.nome;$('#avatar').textContent=(state.user.nome||'U').slice(0,1).toUpperCase();}
+   toast('Perfil atualizado.');dlg.close();
+  }catch(x){err.textContent=x.message;err.hidden=false;}finally{btn.disabled=false;}
+ };
+ $('#perfil-pin-form').onsubmit=async e=>{
+  e.preventDefault();const err=$('#perfil-pin-erro');err.hidden=true;
+  const pinAtual=$('#perfil-pin-atual').value,pinNovo=$('#perfil-pin-novo').value,confirmacao=$('#perfil-pin-conf').value;
+  if(!/^\d{6,12}$/.test(pinNovo)){err.textContent='O novo PIN deve conter de 6 a 12 dígitos.';err.hidden=false;return;}
+  if(pinNovo!==confirmacao){err.textContent='A confirmação não corresponde ao novo PIN.';err.hidden=false;return;}
+  const btn=e.target.querySelector('[type=submit]');btn.disabled=true;
+  try{const r=await request('/conta/senha',{method:'POST',body:{pinAtual,pinNovo,confirmacao},retries:0,timeout:40000});
+   toast(r.mensagem||'PIN atualizado.');e.target.reset();
+  }catch(x){err.textContent=x.message;err.hidden=false;}finally{btn.disabled=false;}
+ };
+ if(!dlg.open)dlg.showModal();
 }
 function administradoresGeral(...args){return telaAdministradoresGeral({$,H,confirmDialog,header,isGeral,openPinReset,pill,renderRoute,request,state,table,toast},...args);} // tela em ./telas/administradoresGeral.js (V93)
 function openPinReset(person){
