@@ -4,11 +4,11 @@
 export function telaProdutos(ctx, ...args) {
   const { $, H, confirmDialog, header, isAdmin, request, table, toast } = ctx;
 async function produtos(){
- const d=await request('/produtos?limite=200');
  const selecionados=new Set();let apresentados=[];
+ let pagina=0,termoAtual='',temMais=false;const TAM=50;   // V190: paginação no servidor
  $('#content').innerHTML=header('Produtos EAN','Catálogo com EAN, Código Interno, Descrição, Seção e Grupo do relatório ODS.',isAdmin()?'<button class="primary" id="add-product" type="button">Adicionar produto</button>':'')+
  `<section class="card card-pad"><div class="filter-row"><input id="product-search" class="wide" placeholder="EAN, código, descrição ou grupo"><button id="product-go" class="primary" type="button">Pesquisar</button><button id="product-multi-ean" class="btn-outline" type="button" title="Códigos Internos que têm mais de um EAN cadastrado">Códigos com vários EANs</button></div>
- ${isAdmin()?'<div class="panel-actions formula-bulk-controls"><label class="toolbar-checkbox"><input id="product-select-page" type="checkbox"> Selecionar resultados desta busca</label><button type="button" class="btn-outline" id="product-formula-on" data-icon-keep-label disabled>Marcar Fórmulas Especiais</button><button type="button" class="btn-outline" id="product-formula-off" data-icon-keep-label disabled>Desmarcar Fórmulas Especiais</button><button type="button" class="btn-outline" id="product-unselect" disabled>Limpar seleção</button><span id="product-selected-count" role="status" aria-live="polite">0 selecionado(s)</span></div>':''}<div id="product-list"></div></section>`;
+ ${isAdmin()?'<div class="panel-actions formula-bulk-controls"><label class="toolbar-checkbox"><input id="product-select-page" type="checkbox"> Selecionar resultados desta página</label><button type="button" class="btn-outline" id="product-formula-on" data-icon-keep-label disabled>Marcar Fórmulas Especiais</button><button type="button" class="btn-outline" id="product-formula-off" data-icon-keep-label disabled>Desmarcar Fórmulas Especiais</button><button type="button" class="btn-outline" id="product-unselect" disabled>Limpar seleção</button><span id="product-selected-count" role="status" aria-live="polite">0 selecionado(s)</span></div>':''}<div id="product-list"></div><div class="pager" id="product-pager" hidden><button id="product-prev" class="btn-outline" type="button">Anterior</button><span id="product-page-label"></span><button id="product-next" class="btn-outline" type="button">Próxima</button></div></section>`;
  const atualizarSelecao=()=>{
   if(!isAdmin())return;
   const cb=$('#product-select-page');if(!cb)return;
@@ -36,14 +36,19 @@ async function produtos(){
     try{await request('/produtos/formula-especial',{method:'POST',body:{ean,formula_especial:valor}});toast('Fórmula Especial atualizada.');for(const p of a)if(p.ean===ean)p.formula_especial=valor;render(a);}catch(err){toast(err.message,true);}
   }));
  };
- render(d.produtos||[]);
- const search=async()=>{try{const q=$('#product-search').value.trim(),r=await request('/produtos?q='+encodeURIComponent(q)+'&limite=100');render(r.produtos||[]);}catch(e){toast(e.message,true);}};
+ const atualizarPager=()=>{const pg=$('#product-pager');if(!pg)return;pg.hidden=false;$('#product-prev').disabled=pagina===0;$('#product-next').disabled=!temMais;$('#product-page-label').textContent=`Página ${pagina+1}`;};
+ const carregar=async()=>{try{const r=await request('/produtos?q='+encodeURIComponent(termoAtual)+'&limite='+TAM+'&pagina='+pagina);temMais=!!r.temMais;render(r.produtos||[]);atualizarPager();}catch(e){toast(e.message,true);}};
+ const search=()=>{termoAtual=$('#product-search').value.trim();pagina=0;return carregar();};
+ await carregar();
+ $('#product-prev')?.addEventListener('click',()=>{if(pagina>0){pagina--;void carregar();window.scrollTo(0,0);}});
+ $('#product-next')?.addEventListener('click',()=>{if(temMais){pagina++;void carregar();window.scrollTo(0,0);}});
  // V127: lista os Códigos Internos com mais de um EAN no catálogo (SQL 056).
  $('#product-multi-ean').onclick=async()=>{
   const btn=$('#product-multi-ean');btn.disabled=true;
   try{
    const r=await request('/produtos/varios-eans',{timeout:60000,retries:0}),lista=r.codigos||[];
    apresentados=[];
+   const pg=$('#product-pager');if(pg)pg.hidden=true;
    $('#product-list').innerHTML=`<p class="notice">${lista.length} Código(s) Interno(s) com mais de um EAN${lista.length>=5000?' (mostrando os 5000 primeiros)':''}. Todos os EANs do mesmo código são tratados como o mesmo produto na Queima, no TXT e na conferência de saldo.</p>`+
     table(['Cód. interno','Qtd. EANs','EANs','Descrição','Ações'],lista.map(x=>`<tr><td>${H(x.codigo)}</td><td>${H(x.total)}</td><td>${H(x.eans.join(', '))}</td><td>${H(x.descricoes.join(' / ')||'—')}</td><td><button class="action-link" type="button" data-search-code="${H(x.codigo)}">Ver EANs</button></td></tr>`));
    $('#product-list').querySelectorAll('[data-search-code]').forEach(b=>b.addEventListener('click',()=>{$('#product-search').value=b.dataset.searchCode;search();}));
