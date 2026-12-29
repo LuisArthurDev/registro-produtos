@@ -5,8 +5,10 @@ import { abrirGondola, abrirItemCestao, lerPreco, noCestao, precoParaCampo, veri
 export function telaGeneric(ctx, ...args) {
   const { $, H, abrirAtribuicaoPorSecao, abrirScannerEAN, confirmDialog, dataBR, dtBR, executarQueimaEmLotes, exportCsv, header, lerArquivoQueimaOds, lerRelatorioQueimaXlsx, limiteMinimoQueima, mesBrasil, newId, nowBrISO, pill, prazoInsuficienteParaQueima, printableTable, renderRoute, request, solicitarAprovacaoQueima, staffList, state, table, toast, urlWithLoja } = ctx;
 async function generic(pathname,title){
+ const rotaAlvo=state.route;
  const d=await request(urlWithLoja('/'+pathname)),rows=d.registros||[];
  if(pathname==='queima'){try{await staffList();}catch(error){console.warn('Nomes dos responsáveis indisponíveis:',error.message);}}
+ if(state.route!==rotaAlvo)return;   // trocou de aba enquanto carregava
  const isQueima=pathname==='queima',isVenc=pathname==='vencidos',isAudit=pathname==='auditoria',isSinal=pathname==='sinalizacoes',isTrans=pathname==='transferencias';
  // Responsável da Queima: registro importado atribuído prevalece sobre o mapa de origem.
  // Inclui funcionários ativos (mesmo sem itens) e nomes históricos presentes na Queima.

@@ -785,6 +785,51 @@ async function staff(req,actor,body,query){
   }
   throw bad('Método não permitido.',405);
 }
+// Auto-edição do próprio perfil (qualquer usuário autenticado): nome e/ou matrícula.
+// O nome é chave dos mapas do funcionário, então mantemos a mesma cascata da rotina de renomear.
+async function editarMeuPerfil(actor,body){
+  const patch={};
+  const tem=k=>Object.prototype.hasOwnProperty.call(body||{},k);
+  if(tem('matricula'))patch.matricula=matriculaNormalizada(body.matricula);
+  let nomeNovo=null;const nomeAntigo=actor.nome;
+  if(tem('nome')){
+    const novo=norm(body.nome),normalizado=normalizarNome(novo);
+    if(novo.length<2||novo.length>120)throw bad('Nome inválido.',422);
+    if(specials.some(x=>normalizarNome(x)===normalizado)||normalizado==='sem responsavel')throw bad('Nome reservado para mapa especial ou pendências.',422);
+    const existe=await one('usuarios',{loja_id:`eq.${actor.loja_id}`,nome_normalizado:`eq.${normalizado}`,id:`neq.${actor.id}`,select:'id'});
+    if(existe)throw bad('Já existe outro usuário com esse nome na loja.',409);
+    patch.nome=novo;patch.nome_normalizado=normalizado;nomeNovo=novo;
+  }
+  if(!Object.keys(patch).length)throw bad('Nenhuma alteração informada.',422);
+  const agora=new Date().toISOString();patch.atualizado_em=agora;
+  await db('usuarios',{method:'PATCH',params:{id:`eq.${actor.id}`},body:patch});
+  if(nomeNovo){
+    // Mapas vinculados por id e mapas legados (sem funcionario_id) que ainda usam o nome antigo.
+    await db('mapa_lancamentos',{method:'PATCH',params:{loja_id:`eq.${actor.loja_id}`,tipo_mapa:'eq.funcionario',excluido_em:'is.null',funcionario_id:`eq.${actor.id}`},body:{mapa_nome:nomeNovo,atualizado_em:agora}});
+    await db('mapa_lancamentos',{method:'PATCH',params:{loja_id:`eq.${actor.loja_id}`,tipo_mapa:'eq.funcionario',excluido_em:'is.null',funcionario_id:'is.null',mapa_nome:`eq.${nomeAntigo}`},body:{funcionario_id:actor.id,mapa_nome:nomeNovo,atualizado_em:agora}});
+  }
+  await audit(actor,'editar_proprio_perfil',{campos:Object.keys(patch).filter(k=>k!=='atualizado_em'),...(nomeNovo?{nome_anterior:nomeAntigo,nome_novo:nomeNovo}:{})});
+  const atualizado=await one('usuarios',{id:`eq.${actor.id}`});
+  return {sucesso:true,usuario:cleanUser(atualizado)};
+}
+// Troca do próprio PIN para qualquer usuário (a rotina /conta/pin é exclusiva do Geral).
+async function alterarMinhaSenha(actor,sessao,body){
+  const atual=String(body?.pinAtual??''),novo=String(body?.pinNovo??''),confirmacao=String(body?.confirmacao??'');
+  if(!/^\d{6,12}$/.test(novo))throw bad('O novo PIN deve conter de 6 a 12 dígitos.',422);
+  if(novo!==confirmacao)throw bad('A confirmação não corresponde ao novo PIN.',422);
+  if(novo===atual)throw bad('Escolha um PIN diferente do atual.',422);
+  if(actor.bloqueado_ate&&Date.parse(actor.bloqueado_ate)>Date.now())throw bad('Aguarde o fim do bloqueio temporário antes de alterar o PIN.',429);
+  if(!validarPin(atual,actor.pin_hash)){
+    const n=(Number(actor.tentativas)||0)+1;
+    await db('usuarios',{method:'PATCH',params:{id:`eq.${actor.id}`},body:{tentativas:n>=5?0:n,bloqueado_ate:n>=5?new Date(Date.now()+15*60000).toISOString():null}});
+    throw bad(n>=5?'Muitas tentativas incorretas. Aguarde 15 minutos.':'PIN atual incorreto.',n>=5?429:422);
+  }
+  await db('usuarios',{method:'PATCH',params:{id:`eq.${actor.id}`},body:{pin_hash:hashPin(novo),tentativas:0,bloqueado_ate:null}});
+  // Encerra as demais sessões, preservando a atual.
+  await db('sessoes',{method:'DELETE',params:{usuario_id:`eq.${actor.id}`,token_hash:`neq.${sessao.token_hash}`}});
+  await audit(actor,'alterar_proprio_pin',{outras_sessoes_encerradas:true});
+  return {sucesso:true,mensagem:'Seu PIN foi atualizado e as demais sessões foram encerradas.'};
+}
 function validarMesTitularidade(mes){const valor=norm(mes);if(!valor)return null;if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(valor))throw bad('Mês inválido: informe AAAA-MM ou deixe em branco para todos os meses.',422);return valor+'-01';}
 async function listarLancamentosTitularidade(actor,query){
   if(actor.perfil!=='admin')throw bad('Somente o administrador da loja pode transferir lançamentos.',403);
@@ -1337,6 +1382,25 @@ async function cadastrarLojaGeral(actor,body){
   return {sucesso:true,loja:{id,nome}};
 }
 
+// Exclusão GLOBAL de loja em cascata (V193): apaga a loja e TODOS os seus dados.
+// Irreversível. A rotina no banco (excluir_loja_cascata_v193) é transacional:
+// se faltar alguma tabela, faz rollback e nada é apagado (falha segura).
+async function excluirLojaGeral(actor,body){
+  geral(actor); // exige a conta titular do Painel Geral
+  const id=norm(body.codigo??body.id),confirmacao=norm(body.confirmacao);
+  if(!/^\d{1,12}$/.test(id))throw bad('Código de loja inválido.',422);
+  // Dupla confirmação: é preciso digitar o número exato da loja.
+  if(confirmacao!==id)throw bad('Para confirmar, digite o número exato da loja.',422);
+  const loja=await one('lojas',{id:`eq.${id}`,select:'id,nome'});
+  if(!loja)throw bad(`A loja ${id} não existe ou já foi removida.`,404);
+  const res=await db('rpc/excluir_loja_cascata_v193',{method:'POST',body:{p_ator:actor.id,p_loja:id}});
+  const resumo=Array.isArray(res)?res[0]:res;
+  // A loja (e sua auditoria) já foram apagadas; este registro é global (loja_id null).
+  try{await db('auditoria',{method:'POST',body:{loja_id:null,usuario_id:actor.id,acao:'excluir_loja_cascata',dados:{codigo:id,nome:loja.nome,registros_apagados:resumo&&resumo.registros_apagados}},prefer:'return=minimal'});}
+  catch(err){console.error('Falha ao auditar exclusão de loja:',err.message);}
+  return {sucesso:true,loja:{id,nome:loja.nome},resumo};
+}
+
 async function painelGeral(actor) {
   geral(actor);
   const [lojas,admins,usuarios]=await Promise.all([
@@ -1769,7 +1833,11 @@ async function handle(req){
     if(aceitouPedido)await responderPedido('aceito');
     await audit(actor,'finalizar_mapa_mensal',{ciclo_inicio:inicioAtual,funcionario_id:func.id,funcionario_nome:func.nome,aceitou_pedido:aceitouPedido});
     return {sucesso:true,finalizado_em:final?.finalizado_em,aceitouPedido};
-  }  if(actor.perfil==='gerente'){
+  }
+  // Perfil próprio: disponível a qualquer usuário autenticado (antes do portão do gerente).
+  if(pathname==='/conta/perfil'&&req.method==='PATCH')return editarMeuPerfil(actor,body);
+  if(pathname==='/conta/senha'&&req.method==='POST')return alterarMinhaSenha(actor,sessao,body);
+  if(actor.perfil==='gerente'){
     const permitidasLeitura=['/sessao','/abas/novidades','/mapas','/mapas/sinalizacoes-queima','/produtos','/produtos/secoes','/produtos/formulas','/organizacao-secoes','/vencidos','/queima','/sinalizacoes','/transferencias','/estoque','/pendencias'];
     const consulta=req.method==='GET'&&permitidasLeitura.some(v=>pathname===v||pathname.startsWith(v+'/'));
     const lancamento=req.method==='POST'&&pathname==='/mapas';
@@ -1808,6 +1876,7 @@ async function handle(req){
   if(pathname.startsWith('/produtos'))return produtos(req,actor,pathname,body,query);
   if(pathname==='/geral'&&req.method==='GET')return painelGeral(actor);
   if(pathname==='/geral/lojas'&&req.method==='POST')return cadastrarLojaGeral(actor,body);
+  if(pathname==='/geral/lojas/excluir'&&req.method==='POST')return excluirLojaGeral(actor,body);
   if(pathname==='/mapas/excluir-lote'&&req.method==='DELETE'){
     if(actor.perfil!=='admin')throw bad('Exclusão em lote exclusiva do administrador da loja.',403);
     const ids=body.ids,uid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;

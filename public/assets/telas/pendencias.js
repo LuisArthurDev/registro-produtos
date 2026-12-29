@@ -2,9 +2,11 @@
  * As dependências chegam do app.js por parâmetro (mesmo padrão de organizacao-secoes.js e visualizacao.js).
  * Lista gerada por análise de escopo: só constantes e funções do app.js, nunca variáveis mutáveis. */
 export function telaPendencias(ctx, ...args) {
-  const { $, H, header, openPendingActions, pill, request, table } = ctx;
+  const { $, H, header, openPendingActions, pill, request, state, table } = ctx;
 async function pendencias(){
+ const rotaAlvo=state.route;
  const data=await request('/pendencias',{timeout:55000});
+ if(state.route!==rotaAlvo)return;   // trocou de aba enquanto carregava
  const catalogo=data.catalogo||[], migracao=data.migracao||[], lacunas=data.lancamentos||[];
  const all=[...lacunas.map(v=>({...v,_tipo:'lancamento',_id:v.id,tabela_origem:'mapa_lancamentos',
    motivo:'EAN não encontrado no catálogo',dados:{...v.mapa_lancamentos,loja_id:v.loja_id,ean:v.ean,lancamento_id:v.lancamento_id}})),

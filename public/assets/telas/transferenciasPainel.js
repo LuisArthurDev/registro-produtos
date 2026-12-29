@@ -5,7 +5,9 @@ export function telaTransferenciasPainel(ctx, ...args) {
   const { $, H, confirmDialog, dataBR, dtBR, exportCsv, header, isAdmin, newId, nowBrISO, printableTable, renderRoute, request, state, table, toast } = ctx;
 async function transferenciasPainel(){
  if(!isAdmin())throw new Error('Somente o Administrador de Loja acessa Transferências.');
+ const rotaAlvo=state.route;
  const response=await request('/transferencias');const registros=response.registros||[];
+ if(state.route!==rotaAlvo)return;   // trocou de aba enquanto carregava
  let page=0,filtered=[];
  $('#content').innerHTML=header('Transferências','Transferências recebidas pela sua loja; todos os movimentos são auditados.',
  '<button class="primary" id="transfer-new" type="button">Registrar Transferência</button><button class="btn-outline" id="transfer-print" type="button">Imprimir</button><button class="btn-outline" id="transfer-csv" type="button">Exportar CSV</button>')+

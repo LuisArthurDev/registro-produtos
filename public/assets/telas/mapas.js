@@ -18,7 +18,9 @@ export function passaSituacao(filtro,situacao,validade,hoje){
 export function telaMapas(ctx, ...args) {
   const { $, H, ITENS_POR_PARTE_PADRAO, abrirNovoLancamento, baixarArquivoBinario, carregarTodasPaginas, conciliarMapaComEstoque, confirmDialog, dataBR, dtBR, exportCsv, filtrarMapasParaConferencia, gerarTxtProcfit, getMaps, header, isAdmin, mapsTable, mesReferenciaMapa, newId, nomesMapasComFuncionariosAtivos, nowBrISO, opcoesMesesMapa, openMapEdit, prazoInsuficienteParaQueima, printableTable, renderRoute, request, solicitarRegistroQueima, special, staffList, state, statusVal, table, toast, urlWithLoja } = ctx;
 async function mapas(forced=''){
+ const rotaAlvo=state.route;
  const rows=await getMaps(forced),tipo=forced==='Estoque'?[]:await nomesMapasComFuncionariosAtivos(rows);
+ if(state.route!==rotaAlvo)return;   // trocou de aba enquanto carregava
  try{const sinal=await request('/mapas/sinalizacoes-queima',{timeout:120000,retries:0});state.mapaEmQueima=new Set((sinal.mapa_ids||[]).map(String));state.mapaEmQueimaDisponivel=true;}catch(err){console.warn('Não foi possível carregar badges Queima:',err.message);state.mapaEmQueima=new Set();state.mapaEmQueimaDisponivel=false;toast('Não foi possível consultar os produtos no Queima. O filtro ficará indisponível até atualizar.',true);}
  const isStock=forced==='Estoque',able=isAdmin();let page=0,selected=new Set(),filtered=[],grupoMapaAtivo='funcionarios';
  const ehMapaEspecial=r=>special.includes(String(r.mapa_nome||''))||special.includes(String(r.tipo_mapa||''))||String(r.tipo_mapa||'').toLowerCase()==='especial';

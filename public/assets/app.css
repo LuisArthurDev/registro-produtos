@@ -1283,39 +1283,8 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 .stat.clickable::after{content:"›";position:absolute;top:14px;right:16px;color:var(--muted);font-size:20px;line-height:1}
 .stat.clickable:hover::after{color:var(--accent)}
 
-/* (4,26) Menu recolhido (desktop): expande ao passar o mouse, revelando os
-   nomes; e foco de teclado sempre visível. */
-@media(min-width:901px){
- .shell.sidebar-collapsed .sidebar{transition:width .14s ease}
- .shell.sidebar-collapsed .sidebar:hover,
- .shell.sidebar-collapsed .sidebar:focus-within{position:fixed;top:0;bottom:0;left:0;width:252px;z-index:40;padding:27px 15px 20px;overflow:auto;box-shadow:16px 0 46px #0008;background:#101a2b}
- .shell.sidebar-collapsed .sidebar:hover .nav-label,
- .shell.sidebar-collapsed .sidebar:focus-within .nav-label,
- .shell.sidebar-collapsed .sidebar:hover .side-launch-label,
- .shell.sidebar-collapsed .sidebar:focus-within .side-launch-label,
- .shell.sidebar-collapsed .sidebar:hover .side-logout-label,
- .shell.sidebar-collapsed .sidebar:focus-within .side-logout-label,
- .shell.sidebar-collapsed .sidebar:hover .sidebar-brand>div,
- .shell.sidebar-collapsed .sidebar:focus-within .sidebar-brand>div,
- .shell.sidebar-collapsed .sidebar:hover .workspace>div,
- .shell.sidebar-collapsed .sidebar:focus-within .workspace>div,
- .shell.sidebar-collapsed .sidebar:hover .user-profile>div,
- .shell.sidebar-collapsed .sidebar:focus-within .user-profile>div{display:block}
- .shell.sidebar-collapsed .sidebar:hover .nav-group,
- .shell.sidebar-collapsed .sidebar:focus-within .nav-group{height:auto;background:none;font-size:10px;margin:18px 12px 8px}
- .shell.sidebar-collapsed .sidebar:hover .nav-item,
- .shell.sidebar-collapsed .sidebar:focus-within .nav-item{justify-content:flex-start;gap:12px;padding:12px 13px}
- .shell.sidebar-collapsed .sidebar:hover .nav-icon,
- .shell.sidebar-collapsed .sidebar:focus-within .nav-icon{width:21px;height:21px;flex:0 0 21px}
- .shell.sidebar-collapsed .sidebar:hover .workspace,
- .shell.sidebar-collapsed .sidebar:focus-within .workspace{justify-content:flex-start;padding:13px}
- .shell.sidebar-collapsed .sidebar:hover .sidebar-brand,
- .shell.sidebar-collapsed .sidebar:focus-within .sidebar-brand{justify-content:flex-start;padding:0 10px 24px}
- .shell.sidebar-collapsed .sidebar:hover .side-logout,
- .shell.sidebar-collapsed .sidebar:focus-within .side-logout{justify-content:flex-start;padding:10px;font-size:inherit}
- .shell.sidebar-collapsed .sidebar:hover .side-action-icon,
- .shell.sidebar-collapsed .sidebar:focus-within .side-action-icon{font-size:inherit}
-}
+/* (26) Foco de teclado sempre visível. (O menu recolhido do desktop permanece
+   recolhido — sem reabrir sozinho ao passar o mouse ou receber foco.) */
 :focus-visible{outline:2px solid var(--v81-focus,#82eadd);outline-offset:2px}
 .nav-item:focus-visible,.side-logout:focus-visible{outline-offset:-2px}
 
@@ -1358,3 +1327,15 @@ td[data-label]:not([data-label=""])::before{font-size:11px}
 /* (25) Contraste: textos auxiliares um tom mais claro. */
 :root{--muted:#a7b8d0}
 .stat small,.breadcrumb-start,.subtle,.footer-hint{color:#aebfd6}
+
+/* V193 — Perfil clicável (nome, matrícula e PIN) */
+.user-profile.clickable-profile{cursor:pointer;border-radius:10px;padding:8px;margin:-2px -4px;transition:background .15s}
+.user-profile.clickable-profile:hover,.user-profile.clickable-profile:focus-visible{background:#1c2a3b;outline:none}
+.sidebar-collapsed .user-profile.clickable-profile{margin:0}
+#perfil-dialog .perfil-sep{border:0;border-top:1px solid var(--line);margin:20px 0}
+#perfil-dialog .form-grid{margin-top:14px}
+/* V194 — Botão compacto (ações em tabela, ex.: excluir loja no Painel Geral) */
+.btn-sm{padding:4px 12px;font-size:13px;min-height:auto}
+.btn-outline.danger{border-color:#f6a3a3;color:#f6a3a3}
+.btn-outline.danger:hover{background:#3a1d22;border-color:#f6a3a3}
+#geral-del-dialog .notice.warn{margin:0 0 14px}

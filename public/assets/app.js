@@ -475,8 +475,16 @@ function showApp(fromLogin=false){
   configurarBotaoDuploPerfil();
   $('#user-name').textContent=state.user.nome;
   $('#user-role').textContent=({admin:'Administrador de loja',gerente:'Gerente',geral:'Administrador Geral',funcionario:'Funcionário'})[state.user.perfil]||state.user.perfil;
-  $('#workspace-store').textContent=isGeral()?'Administração geral':'Loja '+state.user.loja;
   $('#avatar').textContent=(state.user.nome||'U').slice(0,1).toUpperCase();
+  const perfilBox=document.querySelector('.user-profile');
+  if(perfilBox){
+    perfilBox.classList.add('clickable-profile');
+    perfilBox.setAttribute('role','button');perfilBox.setAttribute('tabindex','0');
+    perfilBox.setAttribute('title','Meu perfil — nome, matrícula e PIN');
+    perfilBox.setAttribute('aria-label','Abrir meu perfil');
+    perfilBox.onclick=abrirMeuPerfil;
+    perfilBox.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();abrirMeuPerfil();}};
+  }
   $('#launch-to-panel').hidden=!(isAdmin()||isGerente());$('#side-open-launch').hidden=isGeral();
   const items=isGeral()?menusGeral:menus.filter(podeMenu);
   $('#menu').innerHTML=items.map(([id,icon,title],i)=>`${GRUPO_MENU[id]&&GRUPO_MENU[id]!==GRUPO_MENU[items[i-1]?.[0]]?'<div class="nav-group">'+GRUPO_MENU[id]+'</div>':''}<button class="nav-item" data-route="${id}" type="button" title="${H(title)}" aria-label="${H(title)}"><span class="nav-icon" aria-hidden="true">${navIcon(icon)}</span><span class="nav-label">${H(title)}</span></button>`).join('');
@@ -640,20 +648,27 @@ async function dashboard(){
  const inicioCiclo=new Date(Date.UTC(anoCiclo,mesCiclo-1-(diaCiclo<20?1:0),20)).toISOString().slice(0,10);
  const fimCiclo=new Date(Date.UTC(Number(inicioCiclo.slice(0,4)),Number(inicioCiclo.slice(5,7)),19)).toISOString().slice(0,10);
  const cicloResumo={inicio:inicioCiclo,fim:fimCiclo,funcionarios:null};
- const [base,queima,vencidos,estoque]=await Promise.all([
+ const podeExtras=isAdmin()||isGerente();
+ // V193 — Carregamento progressivo: o estoque completo (comSaldo) é a consulta mais pesada e
+ // sai do caminho crítico. O painel aparece assim que os mapas chegam; os números que dependem
+ // do estoque (saldo sem mapa, negativos, "Sem informação no mapa") entram logo depois.
+ const estoquePromise=podeExtras
+   ? carregarTodasPaginas(request,'/estoque?comSaldo=1').then(registros=>({registros})).catch(()=>({registros:[]}))
+   : Promise.resolve({registros:[]});
+ const [base,queima,vencidos]=await Promise.all([
   getMaps(),
-  ...(isAdmin()||isGerente()?[
+  ...(podeExtras?[
    request('/queima').catch(e=>({_erro:e.message,registros:[]})),
-   request('/vencidos').catch(()=>({registros:[]})),
-   carregarTodasPaginas(request,'/estoque?comSaldo=1').then(registros=>({registros})).catch(()=>({registros:[]}))
-  ]:[Promise.resolve({registros:[]}),Promise.resolve({registros:[]}),Promise.resolve({registros:[]})])
+   request('/vencidos').catch(()=>({registros:[]}))
+  ]:[Promise.resolve({registros:[]}),Promise.resolve({registros:[]})])
  ]);
  const ativos=base.filter(x=>Number(x.quantidade)>0);
  const now=nowBrISO().slice(0,7),status=counts(ativos);
- const queue=queima.registros||[],removed=vencidos.registros||[],stock=estoque.registros||[];
+ const queue=queima.registros||[],removed=vencidos.registros||[];
  const mes=base.filter(x=>String(x.mes_lancamento||'').startsWith(now));
- const semMapa=stock.filter(x=>Number(x.quantidade)>0&&!ativos.some(m=>m.ean===x.ean));
- const negativos=stock.filter(x=>Number(x.quantidade)<0).length; // V179
+ // Dependem do estoque: começam vazios e são recalculados quando o estoque chega (progressivo).
+ let stock=[],semMapa=[],negativos=0,estoquePronto=false;
+ const calcularEstoque=()=>{semMapa=stock.filter(x=>Number(x.quantidade)>0&&!ativos.some(m=>m.ean===x.ean));negativos=stock.filter(x=>Number(x.quantidade)<0).length;};
  const proximos=ativos.filter(x=>statusVal(x.validade,x.secao)[0]==='A vencer');
  const primeiroPrazo=proximos.length?Math.min(...proximos.map(x=>diasAteVencer(x.validade)).filter(n=>n!=null)):null;
  // Relançamento de mês anterior gera novo registro: não somar o histórico relançado duas vezes.
@@ -674,12 +689,14 @@ async function dashboard(){
  for(const item of ativos){const chave=[item.ean,String(item.lote||'').toUpperCase().trim(),String(item.validade||'').slice(0,10)].join('|');duplicadosGrupo.set(chave,(duplicadosGrupo.get(chave)||0)+1);}
  const repetidos=[...duplicadosGrupo.values()].filter(n=>n>1).length;
  const produtividade=resumoLancamentosPorFuncionario(ativos);
- const countStatus={dentro:ativos.filter(x=>statusVal(x.validade,x.secao)[0]==='Vendável').length,proximos:proximos.length,vencidos:status.vencido,sem:semMapa.length},total=Object.values(countStatus).reduce((a,b)=>a+b,0)||1;
+ const dentro=ativos.filter(x=>statusVal(x.validade,x.secao)[0]==='Vendável').length;
+ const negBannerHTML=()=>negativos?`<div class="notice warn aviso-negativos" role="status"><span><strong>${negativos} ${negativos===1?'produto':'produtos'} com estoque negativo</strong> na última importação do Procfit.</span><button type="button" id="dash-negativos" class="btn-outline" data-icon-keep-label="true">Ver produtos</button></div>`:'';
+ const resumoKpisHTML=()=>{const cs={dentro,proximos:proximos.length,vencidos:status.vencido,sem:semMapa.length},tot=Object.values(cs).reduce((a,b)=>a+b,0)||1;return [['Dentro da validade',cs.dentro],['A vencer',cs.proximos],['Vencidos',cs.vencidos],['Sem informação no mapa',cs.sem]].map(([label,n])=>`<div><span>${H(label)}${label==='A vencer'&&primeiroPrazo!==null?`<small class="validade-minima">Próximo: ${primeiroPrazo} ${primeiroPrazo===1?'dia':'dias'}</small>`:''}</span><strong>${n} (${Math.round(n/tot*100)}%)</strong></div>`).join('');};
  // A resposta atrasada do Dashboard nunca pode substituir uma rota mais recente.
  if(renderEpoch!==routeRenderEpoch||state.route!=='dashboard')return;
  $('#content').innerHTML=header('Painel Conferente','Indicadores calculados sobre os registros da loja. Mês de lançamento separado do vencimento.',
  `${isAdmin()?'<button id="dash-new" class="primary" type="button">Ir para Lançamentos</button>':''}<button id="dash-print" class="btn-outline" type="button">Imprimir resumo</button><button id="dash-refresh" class="btn-outline" type="button">Atualizar</button>`)+
- (negativos?`<div class="notice warn aviso-negativos" role="status"><span><strong>${negativos} ${negativos===1?'produto':'produtos'} com estoque negativo</strong> na última importação do Procfit.</span><button type="button" id="dash-negativos" class="btn-outline" data-icon-keep-label="true">Ver produtos</button></div>`:'')+
+ `<div id="dash-neg-slot">${negBannerHTML()}</div>`+
  `<div class="stat-grid"><button type="button" data-no-action-icon class="card stat clickable" data-dash-rota="mapas"><small>Total de lançamentos</small><strong>${base.length}</strong><p class="stat-subtitle">Lançamentos do mês: <b>${mes.length}</b></p></button>
  <button type="button" data-no-action-icon class="card stat clickable" data-dash-rota="queima"><small>Total lançado na Queima</small><strong>${queima._erro?'—':queimados}</strong><p class="stat-subtitle">${queima._erro?'Consulta indisponível':`Lançamentos do mês: <b>${queimaMes}</b>`}</p></button>
  <button type="button" data-no-action-icon class="card stat warn clickable" data-dash-rota="controle-validade"><small>A vencer (até 160 dias)</small><strong>${proximos.length}</strong><p class="stat-subtitle">${primeiroPrazo===null?'Sem registros a vencer':`Próxima validade em ${primeiroPrazo} ${primeiroPrazo===1?'dia':'dias'}`}</p></button>
@@ -692,10 +709,9 @@ async function dashboard(){
  <div class="queima-progress-layout"><div class="queima-donut" role="img" aria-label="${grafico.naoLancados} não lançados na Queima, ${grafico.pendentes} lançados e não aprovados, ${grafico.aprovados} aprovados. Total ${grafico.total} registros." style="--percentual-aprovado:${fimAprovado}%;--percentual-pendente:${fimPendente}%">
  <div class="queima-donut-center"><strong>${grafico.total}</strong><small>Registros</small></div></div>
  <div class="queima-donut-legend"><div><span class="queima-key nao-lancado"></span><span>Não lançados na Queima</span><strong>${grafico.naoLancados} <small>(${grafico.percentuais.naoLancados}%)</small></strong></div><div><span class="queima-key pendente"></span><span>Lançados, não aprovados</span><strong>${grafico.pendentes} <small>(${grafico.percentuais.pendentes}%)</small></strong></div><div><span class="queima-key aprovado"></span><span>Aprovados</span><strong>${grafico.aprovados} <small>(${grafico.percentuais.aprovados}%)</small></strong></div><div class="queima-legend-total"><span>Total de registros acompanhados</span><strong>${grafico.total}</strong></div><small>Base: lançamentos ativos dos mapas + lançamentos sem mapa vinculado na Queima. Cada lançamento é contado uma vez; os estados históricos “Relançado” não são somados.</small></div></div></section>`}
- <div class="split"><section class="card card-pad"><h2>Resumo de validade</h2><div class="kpi-list">
- ${[['Dentro da validade',countStatus.dentro],['A vencer',countStatus.proximos],['Vencidos',countStatus.vencidos],['Sem informação no mapa',countStatus.sem]].map(([label,n])=>`<div><span>${H(label)}${label==='A vencer'&&primeiroPrazo!==null?`<small class="validade-minima">Próximo: ${primeiroPrazo} ${primeiroPrazo===1?'dia':'dias'}</small>`:''}</span><strong>${n} (${Math.round(n/total*100)}%)</strong></div>`).join('')}</div>
+ <div class="split"><section class="card card-pad"><h2>Resumo de validade</h2><div class="kpi-list" id="dash-resumo-kpis">${resumoKpisHTML()}</div>
  <div class="footer-hint">Regras de corte operacional preservadas: padrão 60 dias, alimentos/nutrição/conveniência 15 dias, Queima sensível 3 dias; faixa de atenção até 160 dias.</div></section>
- <section class="card card-pad"><h2>Totais operacionais</h2><div class="kpi-list"><div><span>Produtos registrados em mapas</span><strong>${ativos.length}</strong></div><div><span>Unidades em mapas</span><strong>${status.total}</strong></div><div><span>Vencidos e retiradas</span><strong>${removed.length}</strong></div><div><span>Saldo Procfit sem mapa</span><strong>${semMapa.length}</strong></div></div></section></div>
+ <section class="card card-pad"><h2>Totais operacionais</h2><div class="kpi-list"><div><span>Produtos registrados em mapas</span><strong>${ativos.length}</strong></div><div><span>Unidades em mapas</span><strong>${status.total}</strong></div><div><span>Vencidos e retiradas</span><strong>${removed.length}</strong></div><div><span>Saldo Procfit sem mapa</span><strong id="dash-semmapa">${estoquePronto?semMapa.length:'…'}</strong></div></div></section></div>
  <section class="card card-pad"><div class="page-head"><div><h2>Registros ativos por funcionário</h2><p>Distribuição dos lançamentos ainda presentes nos mapas, não um indicador de desempenho individual. Abas especiais não entram neste resumo.</p></div></div>
  <div class="table-wrap"><table><thead><tr><th>Funcionário / mapa</th><th>Registros ativos</th><th>Unidades</th></tr></thead><tbody>${produtividade.slice(0,15).map(p=>`<tr><td>${H(p.funcionario)}</td><td>${H(p.registros)}</td><td>${H(p.unidades)}</td></tr>`).join('')||'<tr><td colspan="3">Sem lançamentos de funcionários ativos.</td></tr>'}</tbody></table></div>
  <p class="footer-hint">Até 15 mapas com mais registros ativos. Para consultas históricas utilize o Histórico de operações.</p></section>
@@ -744,6 +760,14 @@ async function dashboard(){
  $('#dash-negativos')?.addEventListener('click',()=>{sessionStorage.setItem('rv-saldo-filtro','negativo');navigate('saldo');});
  $('#dash-refresh').onclick=()=>renderRoute(state.route);
  $('#dash-print').onclick=()=>window.print();$('#dash-control').onclick=()=>navigate('controle-validade');$('#dash-new')?.addEventListener('click',abrirNovoLancamento);$('#dash-go-maps').onclick=()=>navigate('mapas');
+ // V193 — Carregamento progressivo: o estoque chega depois e preenche seus números sem travar o painel.
+ estoquePromise.then(e=>{
+   if(renderEpoch!==routeRenderEpoch||state.route!=='dashboard')return;
+   stock=e.registros||[];estoquePronto=true;calcularEstoque();
+   const neg=$('#dash-neg-slot');if(neg){neg.innerHTML=negBannerHTML();$('#dash-negativos')?.addEventListener('click',()=>{sessionStorage.setItem('rv-saldo-filtro','negativo');navigate('saldo');});}
+   const resumo=$('#dash-resumo-kpis');if(resumo)resumo.innerHTML=resumoKpisHTML();
+   const sm=$('#dash-semmapa');if(sm)sm.textContent=semMapa.length;
+ }).catch(err=>console.warn('Estoque do Dashboard (progressivo):',err.message));
 }
 
 async function staffList(){
@@ -1016,7 +1040,7 @@ function openMapEdit(registro,aoSalvar){
  dialog.showModal();
 }
 
-function pendencias(...args){return telaPendencias({$,H,header,openPendingActions,pill,request,table},...args);} // tela em ./telas/pendencias.js (V93)
+function pendencias(...args){return telaPendencias({$,H,header,openPendingActions,pill,request,state,table},...args);} // tela em ./telas/pendencias.js (V93)
 function openPendingActions(registro,aoResolver){
  const dlg=$('#pending-actions-dialog'),info=$('#pending-action-info'),title=$('#pending-action-title'),details=$('#pending-action-details');
  const isCatalog=registro._tipo==='catalogo',d=registro.dados||{};
@@ -1096,6 +1120,59 @@ function configurarMinhaSenha(){
   }catch(err){error.textContent=err.message;error.hidden=false;}
   finally{submit.disabled=false;}
  };
+}
+function abrirMeuPerfil(){
+ let dlg=$('#perfil-dialog');
+ if(!dlg){dlg=document.createElement('dialog');dlg.id='perfil-dialog';dlg.className='dialog';document.body.appendChild(dlg);}
+ dlg.innerHTML=`<div class="dialog-inner">
+  <h3>Meu perfil</h3>
+  <p class="footer-hint">Atualize seu nome e matrícula, ou troque seu PIN de acesso.</p>
+  <form id="perfil-form" autocomplete="off">
+   <div class="form-grid">
+    <label class="full">Nome<input id="perfil-nome" maxlength="120" value="${H(state.user.nome||'')}"></label>
+    <label class="full">Matrícula <span class="subtle">(opcional, só números)</span><input id="perfil-matricula" inputmode="numeric" maxlength="20" value="${H(state.user.matricula||'')}"></label>
+   </div>
+   <p id="perfil-erro" class="error-note" hidden></p>
+   <div class="form-actions"><button type="button" class="btn-outline" id="perfil-cancel">Fechar</button><button type="submit" class="primary">Salvar dados</button></div>
+  </form>
+  <hr class="perfil-sep">
+  <form id="perfil-pin-form" autocomplete="off">
+   <p class="form-section-title">Trocar PIN</p>
+   <div class="form-grid">
+    <label class="full">PIN atual<input id="perfil-pin-atual" class="pin-mascarado" inputmode="numeric" autocomplete="off"></label>
+    <label>Novo PIN<input id="perfil-pin-novo" class="pin-mascarado" inputmode="numeric" autocomplete="off"></label>
+    <label>Confirmar<input id="perfil-pin-conf" class="pin-mascarado" inputmode="numeric" autocomplete="off"></label>
+   </div>
+   <p class="footer-hint">De 6 a 12 dígitos. As demais sessões serão encerradas.</p>
+   <p id="perfil-pin-erro" class="error-note" hidden></p>
+   <div class="form-actions"><button type="submit" class="btn-outline">Alterar PIN</button></div>
+  </form>
+ </div>`;
+ $('#perfil-cancel').onclick=()=>dlg.close();
+ $('#perfil-form').onsubmit=async e=>{
+  e.preventDefault();const err=$('#perfil-erro');err.hidden=true;
+  const nome=$('#perfil-nome').value.trim(),matricula=$('#perfil-matricula').value.trim();
+  const body={};
+  if(nome!==(state.user.nome||''))body.nome=nome;
+  if(matricula!==(state.user.matricula||''))body.matricula=matricula;
+  if(!Object.keys(body).length){err.textContent='Nenhuma alteração para salvar.';err.hidden=false;return;}
+  const btn=e.target.querySelector('[type=submit]');btn.disabled=true;
+  try{const r=await request('/conta/perfil',{method:'PATCH',body,retries:0,timeout:40000});
+   if(r.usuario){state.user=r.usuario;$('#user-name').textContent=state.user.nome;$('#avatar').textContent=(state.user.nome||'U').slice(0,1).toUpperCase();}
+   toast('Perfil atualizado.');dlg.close();
+  }catch(x){err.textContent=x.message;err.hidden=false;}finally{btn.disabled=false;}
+ };
+ $('#perfil-pin-form').onsubmit=async e=>{
+  e.preventDefault();const err=$('#perfil-pin-erro');err.hidden=true;
+  const pinAtual=$('#perfil-pin-atual').value,pinNovo=$('#perfil-pin-novo').value,confirmacao=$('#perfil-pin-conf').value;
+  if(!/^\d{6,12}$/.test(pinNovo)){err.textContent='O novo PIN deve conter de 6 a 12 dígitos.';err.hidden=false;return;}
+  if(pinNovo!==confirmacao){err.textContent='A confirmação não corresponde ao novo PIN.';err.hidden=false;return;}
+  const btn=e.target.querySelector('[type=submit]');btn.disabled=true;
+  try{const r=await request('/conta/senha',{method:'POST',body:{pinAtual,pinNovo,confirmacao},retries:0,timeout:40000});
+   toast(r.mensagem||'PIN atualizado.');e.target.reset();
+  }catch(x){err.textContent=x.message;err.hidden=false;}finally{btn.disabled=false;}
+ };
+ if(!dlg.open)dlg.showModal();
 }
 function administradoresGeral(...args){return telaAdministradoresGeral({$,H,confirmDialog,header,isGeral,openPinReset,pill,renderRoute,request,state,table,toast},...args);} // tela em ./telas/administradoresGeral.js (V93)
 function openPinReset(person){
