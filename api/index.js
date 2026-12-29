@@ -190,14 +190,19 @@ async function produtos(req,actor,pathname,body,query){
    const bate=p=>!soCodigo||p.ean===digitos||sz(p.codigo_interno)===semZeros||String(p.descricao||'').includes(filtro)||String(p.grupo||'').includes(filtro);
    const exclusoes=await exclusoesDaLoja(actor.loja_id);
    const limite=Math.max(1,Math.min(Number(query.get('limite'))||80,200));
+   // V190: paginação no servidor. "pagina" (base 0) devolve a faixa [pagina*limite, +limite);
+   // um registro a mais indica se há próxima página. Sem "pagina", comporta-se como antes (página 0).
+   const paginaPedida=Math.max(0,Math.min(Number(query.get('pagina'))||0,10000));
+   const alvo=(paginaPedida+1)*limite;
    const encontrados=[];
-   for(let pagina=0;pagina<20&&encontrados.length<limite;pagina++){
-     const lote=await db('produtos',{params:{...params,limit:250,offset:pagina*250}});
+   for(let dbPagina=0;dbPagina<200&&encontrados.length<=alvo;dbPagina++){
+     const lote=await db('produtos',{params:{...params,limit:250,offset:dbPagina*250}});
      if(!Array.isArray(lote))throw bad('Resposta inválida do catálogo.',502);
      encontrados.push(...lote.filter(p=>bate(p)&&!produtoOculto(p,exclusoes)));
      if(lote.length<250)break;
    }
-   const produtos=encontrados.slice(0,limite);
+   const temMais=encontrados.length>alvo;
+   const produtos=encontrados.slice(paginaPedida*limite,alvo);
    // V127: lista todos os EANs do mesmo Código Interno (um código pode ter vários EANs no catálogo).
    const codigos=[...new Set(produtos.flatMap(p=>[norm(p.codigo_interno),sz(p.codigo_interno)]).filter(c=>/^\d{1,40}$/.test(c)))],porCodigo=new Map();
    for(let i=0;i<codigos.length;i+=65){
@@ -205,7 +210,7 @@ async function produtos(req,actor,pathname,body,query){
        const c=sz(p.codigo_interno);if(!porCodigo.has(c))porCodigo.set(c,new Set());porCodigo.get(c).add(p.ean);
      }
    }
-   return {sucesso:true,produtos:produtos.map(p=>({...p,eans_do_codigo:[...(porCodigo.get(sz(p.codigo_interno))||[p.ean])]}))};
+   return {sucesso:true,pagina:paginaPedida,temMais,limite,produtos:produtos.map(p=>({...p,eans_do_codigo:[...(porCodigo.get(sz(p.codigo_interno))||[p.ean])]}))};
  }
  admin(actor);
  if(pathname==='/produtos/formulas-lote'){
