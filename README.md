@@ -1,7 +1,9 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V195** (dezembro/2026).
+Versão atual: **V196** (dezembro/2026).
+
+**V196 — Ajustes do menu do perfil.** Removida a seta (caret) ao lado do perfil, que ficava destacada demais. O papel do Administrador de loja agora aparece como **Conferente** (no perfil e no diálogo "Meu perfil"), em linha com o nome do painel.
 
 **V195 — Menu do perfil.** Clicar no perfil (no rodapé do menu lateral) agora abre um menu suspenso com **Meu perfil**, **Ir para lançamentos** e **Sair da conta**, em vez de abrir o perfil direto. O diálogo "Meu perfil" foi redesenhado com cabeçalho (avatar, nome e papel) e seções mais claras: "Dados da conta" (nome e matrícula) e "Trocar PIN". O menu funciona também com a barra lateral recolhida.
 

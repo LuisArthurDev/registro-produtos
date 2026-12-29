@@ -478,7 +478,7 @@ function showApp(fromLogin=false){
   $('#login-screen').hidden=true;$('#app-shell').hidden=false;
   configurarBotaoDuploPerfil();
   $('#user-name').textContent=state.user.nome;
-  $('#user-role').textContent=({admin:'Administrador de loja',gerente:'Gerente',geral:'Administrador Geral',funcionario:'Funcionário'})[state.user.perfil]||state.user.perfil;
+  $('#user-role').textContent=({admin:'Conferente',gerente:'Gerente',geral:'Administrador Geral',funcionario:'Funcionário'})[state.user.perfil]||state.user.perfil;
   $('#avatar').textContent=(state.user.nome||'U').slice(0,1).toUpperCase();
   const perfilBox=document.querySelector('.user-profile'),perfilMenu=$('#profile-menu');
   if(perfilBox&&perfilMenu){
@@ -1145,7 +1145,7 @@ function configurarMinhaSenha(){
 function abrirMeuPerfil(){
  let dlg=$('#perfil-dialog');
  if(!dlg){dlg=document.createElement('dialog');dlg.id='perfil-dialog';dlg.className='dialog';document.body.appendChild(dlg);}
- const papel=({admin:'Administrador de loja',gerente:'Gerente',geral:'Administrador Geral',funcionario:'Funcionário'})[state.user.perfil]||state.user.perfil;
+ const papel=({admin:'Conferente',gerente:'Gerente',geral:'Administrador Geral',funcionario:'Funcionário'})[state.user.perfil]||state.user.perfil;
  const inicial=H((state.user.nome||'U').slice(0,1).toUpperCase());
  dlg.innerHTML=`<div class="dialog-inner">
   <div class="perfil-head">
