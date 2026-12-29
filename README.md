@@ -1,7 +1,9 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V192** (dezembro/2026).
+Versão atual: **V193** (dezembro/2026).
+
+**V193 — Perfil clicável e Dashboard progressivo.** O bloco do perfil (acima de "Ir para lançamentos") ficou clicável e abre o diálogo "Meu perfil": trocar o próprio PIN (antes só o Administrador Geral podia), editar o nome e incluir a matrícula. Mudar o nome mantém os mapas vinculados (mesma cascata da rotina de renomear). No Dashboard, a consulta mais pesada (estoque completo) saiu do caminho crítico: o painel aparece assim que os mapas chegam e os números que dependem do estoque (saldo sem mapa, negativos, "Sem informação no mapa") são preenchidos logo depois. O esqueleto de carregamento já aparece imediatamente em todas as telas.
 
 **V192 — Correções de navegação e menu.** O menu recolhido (desktop) parou de reabrir sozinho ao passar o mouse ou receber foco — ao clicar no símbolo para recolher, ele permanece recolhido. Removido o bloco "Loja ativa / Loja 151" do menu (ocupava espaço sem utilidade). E corrigida a **sobreposição ao trocar de aba**: se uma tela ainda estava carregando e o usuário mudava de aba, a resposta atrasada agora é descartada em vez de escrever por cima da tela nova (guarda por rota em Dashboard, Controle de Validade, Mapas, Estoque, Perdas, Funcionários, Transferências, Pendências, Painel Geral, Queima e Vencidos).
 
