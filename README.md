@@ -1,7 +1,9 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V190** (dezembro/2026).
+Versão atual: **V191** (dezembro/2026).
+
+**V191 — Correção dos cards de indicador.** Na V190, ao tornar os cartões de indicador clicáveis (botões), o sistema de ícones de ação os transformava em ícones, escondendo os números (Dashboard) e, no Controle de Validade, chegava a quebrar a tela. Os cartões-botão agora usam `data-no-action-icon` e voltam a mostrar título e número normalmente.
 
 **V190 — Fluidez e design (celular e PC).** Melhorias de interface sem mudar regras de negócio: telas pesadas abrem com _skeleton_ animado no lugar do texto "Consultando servidor…"; no celular, as tabelas viram cartões (um por item, com rótulos); os cartões de indicador (Dashboard, Controle de Validade e Visualização) passam a ser clicáveis e abrem a lista já filtrada; no computador, o menu recolhido mostra os nomes ao passar o mouse e os botões ganharam `aria-label`; no celular, cada barra de filtros vira um acordeão "Filtros (n)"; o pedido de notificações passou de janela bloqueante para um banner discreto; o aviso (toast) vai para o topo no celular para não cobrir campos; a barra de salvar do lançamento e as ações em lote ficam fixas no rodapé; foco de teclado sempre visível e contraste um pouco maior. **Produtos EAN** passou a paginar no servidor (botões Anterior/Próxima, 50 por página) em vez de limitar a 200 resultados. Controle de Validade e Queima continuam carregando tudo de propósito, porque dependem dos totais, da exportação completa e do "selecionar todos filtrados". Sem alterações de banco.
 
