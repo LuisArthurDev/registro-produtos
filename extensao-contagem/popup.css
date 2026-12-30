@@ -1,0 +1,43 @@
+* { box-sizing: border-box; }
+body {
+  width: 320px;
+  margin: 0;
+  padding: 14px;
+  font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  color: #0f1b2d;
+  background: #fff;
+}
+header h1 { margin: 0; font-size: 16px; }
+header .sub { margin: 2px 0 10px; font-size: 12px; color: #5a6b80; }
+
+.status {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  background: #eef2f7;
+  color: #33475e;
+}
+.status.ok { background: #e7f6ec; color: #1c6b3a; }
+.status.aviso { background: #fdf0e3; color: #8a5213; }
+
+.acoes { display: grid; gap: 8px; }
+button {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:disabled { opacity: .55; cursor: default; }
+.primaria { background: #1f6feb; color: #fff; }
+.primaria:not(:disabled):hover { background: #1a5fd0; }
+.secundaria { background: #fff; color: #1f3a5f; border-color: #ccd6e2; }
+.secundaria:hover { background: #f3f6fb; }
+
+.ajuda { margin-top: 12px; font-size: 12px; color: #4a5a6e; }
+.ajuda summary { cursor: pointer; font-weight: 600; }
+.ajuda ol { margin: 8px 0 0; padding-left: 18px; }
+.ajuda li { margin-bottom: 6px; }

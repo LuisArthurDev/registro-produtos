@@ -224,6 +224,7 @@ export function telaGlp1(ctx) {
    digitado = {}; guardar();
    toast(`Contagem salva: ${r.salvos} item(ns), ${r.divergentes} com diferença.`);
    await carregar();
+   const resp = respostasDaContagem(); if (Object.keys(resp).length) publicarParaExtensao(resp, identDaContagem());
   } catch (err) { toast(err.message, true); b.disabled = false; }
  }
 
@@ -238,11 +239,17 @@ export function telaGlp1(ctx) {
    return [codigo, { divergencia: fisico !== procfit, fisico, procfit }];
   }).filter(Boolean));
  }
+ // V198 — Guarda a contagem mais recente para a extensão de navegador (preenchimento do Forms sem F12).
+ function identDaContagem(){ return { nome: state.user?.nome || '', loja: String(state.user?.loja || state.loja || '') }; }
+ function publicarParaExtensao(resp, ident){
+  try { localStorage.setItem('rv_glp1_forms', JSON.stringify({ respostas: resp, ident, em: new Date().toISOString() })); } catch { /* sem localStorage */ }
+ }
  async function preencherForms(){
   const resp = respostasDaContagem();
   const n = Object.keys(resp).length;
   if (!n) return toast('Digite as contagens antes de gerar o preenchimento.', true);
-  const ident = { nome: state.user?.nome || '', loja: String(state.user?.loja || state.loja || '') };
+  const ident = identDaContagem();
+  publicarParaExtensao(resp, ident);
   let filler = '';
   try { filler = await fetch('/assets/forms-glp1-console.js').then(r => r.ok ? r.text() : ''); } catch { /* offline/sem rede */ }
   const cola = `window.RESPOSTAS_GLP1 = ${JSON.stringify(resp)};\nwindow.IDENT_GLP1 = ${JSON.stringify(ident)};\n`
