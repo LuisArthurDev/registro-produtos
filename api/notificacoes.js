@@ -94,6 +94,7 @@ export async function tratarNotificacoes(req,{pathname,body,query,db,rows,one,au
     for(const loja of lojas){
       const chunk=await rows('mapa_lancamentos',{
         loja_id:`eq.${loja}`,quantidade:'gt.0',validade:`lte.${limite}`,
+        excluido_em:'is.null', // V197: ignora itens já retirados/baixados; conta só os ativos no mapa
         select:'loja_id,quantidade,validade,produtos(secao)'},500,20);
       mapas.push(...chunk);
     }

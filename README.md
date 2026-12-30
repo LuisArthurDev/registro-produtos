@@ -1,7 +1,9 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V196** (dezembro/2026).
+Versão atual: **V197** (dezembro/2026).
+
+**V197 — Correção do aviso de 8h.** A notificação de vencimentos estava contando produtos já **retirados/baixados** (registros com `excluido_em` preenchido). Agora a busca filtra só os itens ativos no mapa, então o aviso considera apenas o que está "a retirar" ou já vencido e ainda presente.
 
 **V196 — Ajustes do menu do perfil.** Removida a seta (caret) ao lado do perfil, que ficava destacada demais. O papel do Administrador de loja agora aparece como **Conferente** (no perfil e no diálogo "Meu perfil"), em linha com o nome do painel.
 
