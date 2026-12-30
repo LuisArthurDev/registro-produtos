@@ -27,3 +27,9 @@ test('o cron usa o prazo de retirada (15/60) e a mensagem fala em retirar/vencid
  assert.doesNotMatch(src, /pr[oó]ximos do vencimento/i);        // texto antigo removido
  assert.match(src, /\+60\*864e5/);                              // janela de busca de 60 dias
 });
+
+test('V197: a busca de mapas ignora itens já retirados (excluido_em null)', () => {
+ // A query de mapa_lancamentos do aviso de 8h deve filtrar só os ativos, para não
+ // contar produtos já retirados/baixados e disparar notificação indevida.
+ assert.match(src, /mapa_lancamentos'[\s\S]{0,160}excluido_em:'is\.null'/);
+});
