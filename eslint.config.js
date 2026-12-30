@@ -30,5 +30,7 @@ export default [
     // html5-qrcode é carregado sob demanda por <script> (scanner.js) e expõe estes globais.
     Html5Qrcode: 'readonly', Html5QrcodeSupportedFormats: 'readonly' } }, rules: erros },
   { files: ['public/sw.js'], languageOptions: { sourceType: 'script', globals: { ...globals.serviceworker } }, rules: erros },
-  { files: ['api/**/*.js', 'scripts/**/*.{js,mjs}', 'tests/**/*.js', 'eslint.config.js'], languageOptions: { ecmaVersion: 2023, sourceType: 'module', globals: { ...globals.node } }, rules: erros }
+  { files: ['api/**/*.js', 'scripts/**/*.{js,mjs}', 'tests/**/*.js', 'eslint.config.js'], languageOptions: { ecmaVersion: 2023, sourceType: 'module', globals: { ...globals.node } }, rules: erros },
+  // Extensão de navegador (Chrome/Edge): scripts com os globais chrome.* e do navegador.
+  { files: ['extensao-contagem/**/*.js'], languageOptions: { ecmaVersion: 2023, sourceType: 'script', globals: { ...globals.browser, ...globals.webextensions } }, rules: erros }
 ];

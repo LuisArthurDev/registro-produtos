@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contagem GLP-1</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <h1>Contagem GLP-1</h1>
+    <p class="sub">Preenche o Microsoft Forms com a contagem mais recente.</p>
+  </header>
+
+  <p id="status" class="status" role="status">Verificando…</p>
+
+  <div class="acoes">
+    <button id="btn-preencher" type="button" class="primaria" disabled>Preencher o Forms</button>
+    <button id="btn-estoque" type="button" class="secundaria">Abrir Atualizar Estoque</button>
+  </div>
+
+  <details class="ajuda">
+    <summary>Como usar</summary>
+    <ol>
+      <li>No sistema, faça a Contagem GLP-1 e toque em <strong>Preencher o Forms</strong> (ou salve a contagem). Deixe a aba do sistema aberta.</li>
+      <li>Abra a página do <strong>Microsoft Forms</strong> na primeira pergunta.</li>
+      <li>Clique na extensão e em <strong>Preencher o Forms</strong>. Ele preenche tudo e <strong>para antes de enviar</strong> — confira e clique em Enviar.</li>
+    </ol>
+  </details>
+
+  <script src="popup.js"></script>
+</body>
+</html>

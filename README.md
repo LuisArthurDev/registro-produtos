@@ -1,7 +1,9 @@
 # Registro de Validades
 
 Sistema da loja para mapas de validade por funcionário, Queima, Vencidos, Estoque, catálogo EAN e conferência com o saldo do Procfit.
-Versão atual: **V197** (dezembro/2026).
+Versão atual: **V198** (dezembro/2026).
+
+**V198 — Base para a extensão de navegador (Contagem GLP-1).** Ao tocar em "Preencher o Forms" (ou salvar a contagem), o sistema guarda a contagem mais recente no navegador (`localStorage`, chave `rv_glp1_forms`). Isso permite que a extensão **Chrome/Edge** em `extensao-contagem/` preencha o Microsoft Forms com 1 clique, **sem precisar abrir o Console (F12) e colar nada**. Veja `extensao-contagem/README.md` para instalar. Nada muda para quem não usa a extensão.
 
 **V197 — Correção do aviso de 8h.** A notificação de vencimentos estava contando produtos já **retirados/baixados** (registros com `excluido_em` preenchido). Agora a busca filtra só os itens ativos no mapa, então o aviso considera apenas o que está "a retirar" ou já vencido e ainda presente.
 

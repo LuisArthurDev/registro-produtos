@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Contagem GLP-1 — Preenchedor do Forms",
+  "description": "Preenche o Microsoft Forms da Contagem GLP-1 com a contagem mais recente, sem precisar abrir o Console (F12).",
+  "version": "1.0.0",
+  "permissions": ["scripting", "tabs", "storage"],
+  "host_permissions": [
+    "https://vconferencia.vercel.app/*",
+    "https://conferencia-ecru.vercel.app/*",
+    "https://forms.office.com/*",
+    "https://forms.microsoft.com/*",
+    "https://forms.cloud.microsoft/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_title": "Contagem GLP-1",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icones/icone-16.png",
+      "48": "icones/icone-48.png",
+      "128": "icones/icone-128.png"
+    }
+  },
+  "icons": {
+    "16": "icones/icone-16.png",
+    "48": "icones/icone-48.png",
+    "128": "icones/icone-128.png"
+  }
+}
